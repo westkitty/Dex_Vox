@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Local Voice Pilot</title><style>body{font:17px system-ui,sans-serif;margin:0;background:#15191d;color:#e8ecee}main{max-width:35rem;margin:9vh auto;padding:24px}h1{font-size:1.7rem}p{line-height:1.55;color:#bdc6cd}button{font:inherit;padding:14px 18px;border:1px solid #869198;border-radius:9px;background:#28343b;color:#fff;margin:6px 8px 6px 0}button:disabled{opacity:.45}#state{padding:18px 0}small{color:#b9c4cb}</style></head><body><main><h1>Local Voice Pilot</h1><p>One connection. Speak and listen naturally. Use headphones during the first experiment.</p><button id="start">Start conversation</button><button id="stop" disabled>Stop microphone</button><div role="status" aria-live="polite" id="state">Disconnected. Microphone off.</div><p><small>Big Mac local inference. No external voice APIs. This is an experimental prototype.</small></p></main>
+<script>
+const start=document.querySelector('#start'),stop=document.querySelector('#stop'),state=document.querySelector('#state');
+let ctx=null,ws=null,stream=null,node=null,source=null,muted=null,gen=0,ready=false,nextTime=0,playing=new Set(),samples=[];
+function clearPlayback(){for(const s of playing){try{s.stop()}catch{}}playing.clear();nextTime=ctx?ctx.currentTime:0}
+function close(msg='Disconnected. Microphone off.'){gen++;ready=false;samples=[];clearPlayback();if(node){node.port.onmessage=null;node.disconnect()}if(source)source.disconnect();if(muted)muted.disconnect();if(stream)stream.getTracks().forEach(t=>t.stop());if(ws){ws.onclose=null;ws.close()}if(ctx)ctx.close().catch(()=>{});ws=stream=ctx=node=source=muted=null;start.disabled=false;stop.disabled=true;state.textContent=msg}
+stop.onclick=()=>close();
+start.onclick=async()=>{
+ const mine=++gen;start.disabled=true;stop.disabled=false;state.textContent='Requesting microphone permission...';
+ try{
+  const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+  if(gen!==mine){media.getTracks().forEach(t=>t.stop());return}stream=media;
+  ctx=new AudioContext({sampleRate:16000});await ctx.resume();
+  if(ctx.sampleRate!==16000)throw Error('This browser could not provide 16 kHz audio');
+  const worklet="class Capture extends AudioWorkletProcessor {process(i){if(i[0]&&i[0][0])this.port.postMessage(i[0][0].slice());return true}}registerProcessor('capture',Capture);";
+  const u=URL.createObjectURL(new Blob([worklet],{type:'text/javascript'}));try{await ctx.audioWorklet.addModule(u)}finally{URL.revokeObjectURL(u)}
+  if(gen!==mine)return;
+  source=ctx.createMediaStreamSource(stream);node=new AudioWorkletNode(ctx,'capture');muted=ctx.createGain();muted.gain.value=0;source.connect(node);node.connect(muted);muted.connect(ctx.destination);
+  const sock=new WebSocket((location.protocol==='https:'?'wss:':'ws:')+'//'+location.host+'/voice');ws=sock;sock.binaryType='arraybuffer';
+  state.textContent='Starting local speech models...';
+  node.port.onmessage=e=>{if(gen!==mine||!ready||sock.readyState!==WebSocket.OPEN)return;for(const x of e.data)samples.push(Math.max(-32768,Math.min(32767,Math.round(x*32767))));while(samples.length>=320){if(sock.bufferedAmount>96000){close('Audio connection stalled. Microphone off.');return}sock.send(new Int16Array(samples.splice(0,320)).buffer)}};
+  sock.onmessage=e=>{if(gen!==mine)return;if(typeof e.data==='string'){if(e.data==='ready'){ready=true;state.textContent='Listening. Speak naturally.'}else if(e.data==='clear')clearPlayback();return}if(!ctx||!ready)return;const a=new Int16Array(e.data),b=ctx.createBuffer(1,a.length,24000),d=b.getChannelData(0);for(let i=0;i<a.length;i++)d[i]=a[i]/32768;const s=ctx.createBufferSource();s.buffer=b;s.connect(ctx.destination);playing.add(s);s.onended=()=>playing.delete(s);const t=Math.max(ctx.currentTime+.035,nextTime);s.start(t);nextTime=t+b.duration};
+  sock.onerror=()=>{if(gen===mine)close('Connection failed. Microphone off.')};sock.onclose=()=>{if(gen===mine)close('Connection closed. Microphone off.')};
+ }catch(e){if(gen===mine)close('Failed: '+e.message+'. Microphone off.')}
+};
+window.addEventListener('pagehide',()=>close());
+</script></body></html>

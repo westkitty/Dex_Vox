@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Local Voice Pilot</title>
+<style>body{font:17px system-ui,sans-serif;margin:0;background:#15191d;color:#e7e9ea}main{max-width:36rem;margin:8vh auto;padding:24px}h1{font-size:1.7rem}p{line-height:1.5;color:#b8c0c6}button{font:inherit;padding:14px 19px;border:1px solid #869198;border-radius:8px;background:#26333b;color:white;margin:6px 8px 6px 0}button:disabled{opacity:.45}#status{padding:15px 0;color:#d3dedf}audio{display:block;width:100%;margin-top:12px}small{color:#b8c0c6}</style></head>
+<body><main><h1>Local Voice Pilot</h1><p>Speak naturally. The agent listens after you connect. Try headphones for the first test.</p><button id="start">Start conversation</button><button id="stop" disabled>Stop microphone</button><div id="status" role="status" aria-live="polite">Disconnected. Microphone off.</div><audio id="reply" autoplay controls></audio><p><small>Local Big Mac inference. No cloud speech services. No external ICE servers. This is an experimental client, not a finished assistant.</small></p></main>
+<script>
+let pc=null,stream=null,generation=0;
+const start=document.querySelector('#start'),stop=document.querySelector('#stop'),status=document.querySelector('#status'),reply=document.querySelector('#reply');
+function set(s){status.textContent=s}
+function close(message='Disconnected. Microphone off.'){generation++;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(pc){pc.onconnectionstatechange=null;pc.close()}pc=null;reply.srcObject=null;start.disabled=false;stop.disabled=true;set(message)}
+stop.onclick=()=>close();
+start.onclick=async()=>{
+  const mine=++generation;start.disabled=true;stop.disabled=false;set('Requesting microphone permission...');
+  try{
+    const media=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    if(mine!==generation){media.getTracks().forEach(t=>t.stop());return}stream=media;
+    const conn=new RTCPeerConnection({iceServers:[]});pc=conn;conn.createDataChannel("pilot");stream.getTracks().forEach(t=>conn.addTrack(t,stream));
+    conn.ontrack=e=>{if(mine!==generation)return;reply.srcObject=e.streams[0]||new MediaStream([e.track]);reply.play().catch(()=>set('Connected. Tap the audio player if sound is blocked.'))};
+    conn.onconnectionstatechange=()=>{if(mine!==generation)return;const s=conn.connectionState;if(s==='connected')set('Connected. Microphone on. Speak naturally.');else if(s==='failed'||s==='closed')close('Connection ended. Microphone off.');else set('Connection: '+s)};
+    await conn.setLocalDescription(await conn.createOffer());
+    if(conn.iceGatheringState!=='complete')await new Promise(resolve=>{const done=()=>{if(conn.iceGatheringState==='complete'){conn.removeEventListener('icegatheringstatechange',done);resolve()}};conn.addEventListener('icegatheringstatechange',done);setTimeout(()=>{conn.removeEventListener('icegatheringstatechange',done);resolve()},5000)});
+    if(mine!==generation)return;
+    set('Connecting to local voice engine...');
+    const res=await fetch('/api/offer',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sdp:conn.localDescription.sdp,type:conn.localDescription.type})});
+    if(!res.ok)throw Error('Signaling HTTP '+res.status);
+    const ans=await res.json();if(mine!==generation)return;
+    await conn.setRemoteDescription({sdp:ans.sdp,type:ans.type});
+  }catch(e){if(mine===generation)close('Failed: '+e.message+'. Microphone off.')}
+};
+window.addEventListener('pagehide',()=>close());
+</script></body></html>
