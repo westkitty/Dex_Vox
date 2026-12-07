@@ -4,7 +4,7 @@ const node = (tag, content) => {const e=document.createElement(tag); if(content!
 const wait = n=>new Promise(resolve=>setTimeout(resolve,n));
 const player = $("#player");
 const sec = n=>(n/24000).toFixed(2)+"s";
-let cast=[], current, busy=false, talkBlob, recorder, liveEnabled=false;
+let cast=[], current, busy=false, talkBlob, recorder, liveEnabled=false, testVoices=false;
 let conversation=crypto.randomUUID();
 const notice = s=>{$("#notice").textContent=s;};
 const err = e=>notice(e.message||String(e));
@@ -27,7 +27,7 @@ async function loadScenes(sid){
 async function show(id=current?.id){
   const s=await request("/api/scene/"+id);current=s;
   $("#scenes").value=id;$("#sceneName").textContent=s.title;
-  const ready=s.lines.filter(l=>l.active).length;
+  const ready=s.lines.filter(l=>l.ready).length;
   $("#time").textContent=ready+" / "+s.lines.length+" ready · "+(ready===s.lines.length&&ready?sec(s.samples)+" total":(s.lines.length-ready)+" missing");
   $("#lines").replaceChildren(...s.lines.map(line));
   const ok=ready>0&&ready===s.lines.length;
@@ -53,8 +53,8 @@ function line(l){
   const wrap=node("section");wrap.className="line";
   wrap.append(node("h3",String(l.ord+1).padStart(2,"0")+" / "+(cast.find(s=>s.id===l.speaker)?.name||l.speaker+" (card not loaded)")));
   const input=node("textarea");input.value=l.text;input.maxLength=700;input.setAttribute("aria-label","Dialogue for line "+(l.ord+1));
-  const selected=l.takes.find(t=>t.id===l.active);
-  const info=node("p",sec(l.start_sample)+" start · "+(selected?sec(selected.n)+" · "+selected.source+" · SHA "+selected.sha.slice(0,12):"No take selected"));
+  const selected=l.takes.find(t=>t.id===l.active&&t.playable);
+  const info=node("p",sec(l.start_sample)+" start · "+(selected?sec(selected.n)+" · "+selected.source+" · SHA "+selected.sha.slice(0,12):(l.active?"Rejected or unapproved take; replace it":"No take selected")));
   info.className="line-meta";wrap.append(input,info);
   const row=node("div");row.className="actions";wrap.append(row);
   function button(label,fn){const b=node("button",label);b.onclick=()=>fn().catch(err);row.append(b);return b;}
@@ -68,9 +68,9 @@ function line(l){
   });
   const cancel=button("Cancel",async()=>{signal.cancelled=true;cancel.disabled=true;});cancel.hidden=true;
   if(selected)button("Play take",()=>play("/audio/"+l.active,"Line "+(l.ord+1)));
-  if(l.takes.length>1){
+  if(l.takes.filter(t=>t.playable).length>1){
     const sel=node("select");sel.setAttribute("aria-label","Select take for line "+(l.ord+1));
-    l.takes.forEach((t,i)=>option(sel,t.id,"Take "+(i+1)+" · "+t.source));sel.value=l.active;
+    l.takes.forEach((t,i)=>{if(t.playable)option(sel,t.id,"Take "+(i+1)+" · "+t.source);});sel.value=l.active;
     sel.onchange=async()=>{try{if(busy){sel.value=l.active;return;}await request("/api/select",{line_id:l.id,take_id:sel.value});await show();notice("Previous take restored.");}catch(e){err(e);}};row.append(sel);
   }
   const file=node("input");file.type="file";file.accept=".wav,audio/wav";file.className="file";file.hidden=true;row.append(file);
@@ -87,7 +87,7 @@ $("#scenes").onchange=()=>{if(busy){$("#scenes").value=current.id;return;}show($
 $("#create").onclick=()=>{$("#newScene").hidden=!$("#newScene").hidden;if(!$("#newScene").hidden)$("#title").focus();};
 $("#newScene").onsubmit=async e=>{e.preventDefault();if(busy)return;try{const s=await request("/api/scene",{title:$("#title").value});e.target.reset();e.target.hidden=true;await loadScenes(s.id);}catch(e){err(e);}};
 $("#add").onsubmit=async e=>{e.preventDefault();if(busy)return;try{await request("/api/line",{scene_id:current.id,speaker:$("#speaker").value,text:$("#text").value,gap:Number($("#gap").value)});$("#text").value="";await show();}catch(e){err(e);}};
-$("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.active)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
+$("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.ready)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
 $("#play").onclick=()=>play("/mix/"+current.id,current.title).catch(err);
 function tab(talk){if(!talk)window.voxLive.away();$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
 $("#sceneTab").onclick=()=>tab(false);$("#talkTab").onclick=()=>tab(true);
@@ -128,10 +128,10 @@ $("#mic").onclick=async()=>{
  }catch(e){stream?.getTracks().forEach(t=>t.stop());err(e);}finally{b.disabled=false;}
 };
 (async()=>{const r=await request("/api/cast");
-  $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);option($("#talkSpeaker"),c.id,c.name);}
+  $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;testVoices=r.test_voices;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);option($("#talkSpeaker"),c.id,c.name);}
   if(!r.talk_enabled){$("#talk").querySelector("button:not([type])").disabled=true;$("#talkReply").textContent="Not configured: start with --ollama-model to add local replies.";}
   $("#talkSpeaker").value="dexgpt";
-  window.voxLive.configure(r.live_enabled,cast.map(c=>r.bound?.[c.id]?{...c,voice:"Assigned DexDiffusion voice"}:c));window.voxLive.character($("#talkSpeaker").value);
+  window.voxLive.configure(r.live_enabled,cast.map(c=>r.bound?.[c.id]?{...c,voice:"Manually approved DexDiffusion voice",approved:true}:c),testVoices);window.voxLive.character($("#talkSpeaker").value);
   await loadScenes();if(r.live_enabled)tab(true);
 })().catch(err);
 
@@ -139,6 +139,7 @@ let shelfProfiles=[], activeRound=null;
 const shelf=(action,args={})=>request("/api/shelf/"+action,args);
 const getVoice=()=>shelfProfiles.find(p=>p.id===$("#savedVoice").value);
 function voiceStatus(){
+  $("#manualReview").checked=false;
   const p=getVoice();const canAudition=p?.type==="designed"&&p.approval==="draft"&&!p.locked;
   $("#bindVoice").querySelector("button").disabled=!p?.ready;
   $("#auditionStep").hidden=!canAudition;
@@ -146,6 +147,7 @@ function voiceStatus(){
   $("#candidates").replaceChildren();$("#checkRound").hidden=true;activeRound=null;
 }
 $("#savedVoice").onchange=voiceStatus;
+$("#bindSpeaker").onchange=()=>{$("#manualReview").checked=false;};
 async function refreshShelf(id){
   const s=await shelf("library");shelfProfiles=s.profiles;const list=$("#savedVoice");
   list.replaceChildren();
@@ -153,13 +155,13 @@ async function refreshShelf(id){
   if(id)list.value=id;
   voiceStatus();
   const labels=Object.entries(s.bindings).map(([c,v])=>cast.find(x=>x.id===c)?.name+": "+s.profiles.find(p=>p.id===v.profile)?.name);
-  window.voxLive.configure(liveEnabled,cast.map(c=>{const bound=s.bindings[c.id];const p=bound&&s.profiles.find(v=>v.id===bound.profile);return p?{...c,voice:"Assigned voice: "+p.name}:c;}));
+  window.voxLive.configure(liveEnabled,cast.map(c=>{const bound=s.bindings[c.id];const p=bound&&s.profiles.find(v=>v.id===bound.profile);return p?{...c,voice:"Approved voice: "+p.name,approved:true}:c;}),testVoices);
   notice(labels.length?"Bound: "+labels.join(" · "):"Choose a voice from the shelf.");
 }
 $("#shelfTab").onclick=()=>{tab(false);$("#sceneView").hidden=true;$("#shelfView").hidden=false;$("#sceneTab").setAttribute("aria-pressed","false");$("#shelfTab").setAttribute("aria-pressed","true");refreshShelf($("#savedVoice").value).catch(err);};
 $("#shelfRefresh").onclick=()=>refreshShelf($("#savedVoice").value).catch(err);
 $("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!p?.ready){notice("Select a ready voice. Listen and approve a take in Voice Shelf first.");return;}
-  try{await shelf("bind",{speaker:$("#bindSpeaker").value,profile_id:p.id,fingerprint:p.fingerprint});await refreshShelf(p.id);}catch(e){err(e);}
+  try{await shelf("bind",{speaker:$("#bindSpeaker").value,profile_id:p.id,fingerprint:p.fingerprint,reviewed:$("#manualReview").checked});await refreshShelf(p.id);}catch(e){err(e);}
 };
 $("#design").onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{
   const identity=Object.fromEntries(["accent","register","timbre","personality"].map(k=>[k,$("#"+k).value.trim()]).filter(([,v])=>v));

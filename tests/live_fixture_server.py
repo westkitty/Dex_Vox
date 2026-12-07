@@ -25,7 +25,7 @@ class LiveFixture:
         return raw
 
 with tempfile.TemporaryDirectory() as home:
-    studio=Studio(home)
+    studio=Studio(home,test_voices=True)
     studio.shelf=Shelf(studio,31337,request=DexFixture())
     with ThreadingHTTPServer(("127.0.0.1",int(sys.argv[1])),Handler) as server:
         server.app=App(studio)

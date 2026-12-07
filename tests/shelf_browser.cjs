@@ -21,6 +21,8 @@ try {
  await p.waitForFunction(()=>document.querySelector("audio").currentTime>.05);
  await p.getByRole("button",{name:"Approve candidate 1"}).click();
  await p.getByText("Voice approved.",{exact:false}).waitFor();
+ await p.locator("#bindSpeaker").selectOption("codec");
+ await p.locator("#manualReview").check();
  await p.getByRole("button",{name:"Assign to cast"}).click();
  await p.getByText("Bound: Codec: Fixture Voice",{exact:true}).waitFor();
  assert.deepEqual(errors,[]);

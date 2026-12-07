@@ -14,7 +14,7 @@ def tone(speaker, text):
 class CastTest(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory()
-        self.s=Studio(self.tmp.name,renderer=tone)
+        self.s=Studio(self.tmp.name,renderer=tone,test_voices=True)
     def tearDown(self):
         self.tmp.cleanup()
     def render(self, lid, text, job, expected=None):
@@ -41,7 +41,7 @@ class CastTest(unittest.TestCase):
     def test_repeat_request_and_restart(self):
         self.s.start("1","One.","same",None)
         self.assertEqual(self.s.start("1","One.","same",None)["status"],"queued")
-        self.assertEqual(Studio(self.tmp.name).pending(),["same"])
+        self.assertEqual(Studio(self.tmp.name,test_voices=True).pending(),["same"])
         done=self.s.run("same")
         self.assertEqual(self.s.start("1","One.","same",None),done)
         self.assertEqual(len(self.s.scene("the-empty-box")["lines"][0]["takes"]),1)
@@ -87,7 +87,7 @@ class CastTest(unittest.TestCase):
             req={"id":1,"jsonrpc":"2.0","method":"tools/call","params":{"name":"dex_vox_scene_lines","arguments":{"scene_id":"the-empty-box"}}}
             r=app.rpc(req)["result"]["structuredContent"]
             self.assertNotIn("text",str(r));self.assertNotIn("PRIVATE",str(r))
-        finally:app.stop.set()
+        finally:app.close()
 
 
 if __name__=="__main__":

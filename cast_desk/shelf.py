@@ -35,6 +35,8 @@ class Shelf:
             c.executescript("""CREATE TABLE IF NOT EXISTS shelf_binding(speaker TEXT PRIMARY KEY, profile TEXT, fingerprint TEXT, engine TEXT);
                 CREATE TABLE IF NOT EXISTS shelf_ops(id TEXT PRIMARY KEY, body TEXT, state TEXT, receipt TEXT);
                 CREATE TABLE IF NOT EXISTS shelf_audio(id TEXT PRIMARY KEY, wav BLOB);""")
+            if "reviewed" not in {r["name"] for r in c.execute("PRAGMA table_info(shelf_binding)")}:
+                c.execute("ALTER TABLE shelf_binding ADD COLUMN reviewed INTEGER NOT NULL DEFAULT 0")
 
     def request(self, path, body=None, *, binary=False):
         cap = 6_291_456 if binary else 4_194_304
@@ -81,21 +83,23 @@ class Shelf:
 
     def binding(self, speaker):
         with self.s.connect() as c:
-            r = c.execute("SELECT profile,fingerprint,engine FROM shelf_binding WHERE speaker=?", (speaker,)).fetchone()
+            r = c.execute("SELECT profile,fingerprint,engine,reviewed FROM shelf_binding WHERE speaker=?", (speaker,)).fetchone()
             return dict(r) if r else None
 
     def bindings(self):
-        return {c:b for c in CAST if (b:=self.binding(c))}
+        return {c:b for c in CAST if (b:=self.binding(c)) and (b["reviewed"] or self.s.test_voices)}
 
-    def bind(self, speaker, pid, fingerprint):
-        if speaker not in CAST or speaker=="tiger":
+    def bind(self, speaker, pid, fingerprint, reviewed=False):
+        if reviewed is not True and not self.s.test_voices:
+            raise Problem("A person must confirm this exact voice by ear in the Voice Shelf.")
+        if not isinstance(speaker,str) or speaker not in CAST or speaker=="tiger":
             raise Problem("Choose a Recording Desk cast member. Tiger is protected.")
         self.verify()
         p=self.brief(self.api("/api/voice/profiles/"+key(pid)).get("profile"))
         if not p["ready"] or p["id"]!=pid or p["fingerprint"]!=fingerprint:
             raise Problem("Voice is not ready or its fingerprint changed. Refresh the shelf.")
         with self.s.connect() as c:
-            c.execute("INSERT OR REPLACE INTO shelf_binding VALUES (?,?,?,?)",(speaker,pid,fingerprint,p["engine"]))
+            c.execute("INSERT OR REPLACE INTO shelf_binding VALUES (?,?,?,?,?)",(speaker,pid,fingerprint,p["engine"],int(reviewed is True)))
         return p
 
     def operation(self, op, payload, producer):
@@ -211,6 +215,8 @@ class Shelf:
         return b
 
     def render(self,speaker,text,bound,stop=None):
+        if not self.s.test_voices and not bound.get("reviewed"):
+            raise Problem("No human-approved voice is assigned.")
         self.verify()
         pid=bound["profile"]
         p=self.brief(self.api("/api/voice/profiles/"+key(pid)).get("profile"))

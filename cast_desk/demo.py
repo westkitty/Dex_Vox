@@ -17,7 +17,7 @@ def main():
     if a.data.exists() or a.output.exists():
         p.error("Choose new paths: the proof never writes into an existing data directory or output.")
     a.output.mkdir(parents=True)
-    s = Studio(a.data)
+    s = Studio(a.data,test_voices=True)
     for l in s.scene(SID)["lines"]:
         j = "demo-" + l["id"]
         s.start(l["id"], l["text"], j, None)

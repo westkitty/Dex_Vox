@@ -56,7 +56,7 @@ class DexFixture:
 class ShelfTest(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.fx=DexFixture()
-        self.s=Studio(self.temp.name)
+        self.s=Studio(self.temp.name,test_voices=True)
         self.x=Shelf(self.s,31337,request=self.fx);self.s.shelf=self.x
     def tearDown(self):self.temp.cleanup()
     def test_browser_equivalent_draft_audition_listen_approve_assign(self):
@@ -106,7 +106,7 @@ class ShelfTest(unittest.TestCase):
             r=rpc("tools/call",{"name":"dex_shelf_design","arguments":{
                 "request_id":"write-1","name":"Draft by tool","identity":{"age":"mature"}}})
             self.assertEqual(r["structuredContent"]["approval"],"draft")
-        finally:app.stop.set()
+        finally:app.close()
 
 if __name__=="__main__":
     unittest.main()

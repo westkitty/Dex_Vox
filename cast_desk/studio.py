@@ -143,19 +143,20 @@ def synth(char, text):
             raise Problem("Local voice unavailable. Check ffmpeg with flite, or the macOS voice in System Settings.") from e
 
 
-def cast_list():
-    return [{"id": k, "name": v["name"], "role": v["role"], "voice": voice_label(k)}
+def cast_list(test_voices=False):
+    return [{"id": k, "name": v["name"], "role": v["role"], "voice": voice_label(k) if test_voices else "No approved voice assigned"}
             for k, v in CAST.items()]
 
 
 class Studio:
-    def __init__(self, root, renderer=synth):
+    def __init__(self, root, renderer=synth, *, test_voices=False):
         self.root = Path(root)
         self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.db = self.root / "studio.sqlite3"
         fd = os.open(self.db, os.O_CREAT | os.O_WRONLY, 0o600)
         os.close(fd)
         self.renderer = renderer
+        self.test_voices = test_voices
         self.shelf = None
         with self.connect() as c:
             c.executescript("""
@@ -215,6 +216,9 @@ class Studio:
             self._insert(c, sid, uuid.uuid4().hex, index, speaker, text, gap)
         return self.scene(sid)
 
+    def playable(self, source):
+        return self.test_voices or source == "User-imported WAV" or source.startswith("Approved DexDiffusion / ")
+
     def scene(self, sid):
         sid = ident(sid)
         with self.connect() as c:
@@ -226,7 +230,10 @@ class Studio:
             for row in c.execute("SELECT * FROM line WHERE scene=? ORDER BY ord", (sid,)):
                 line = dict(row)
                 line["takes"] = [dict(t) for t in c.execute("SELECT id,text,source,sha,n FROM take WHERE line=? ORDER BY rowid", (row["id"],))]
-                active = next((t for t in line["takes"] if t["id"] == line["active"]), None)
+                for t in line["takes"]:
+                    t["playable"] = self.playable(t["source"])
+                active = next((t for t in line["takes"] if t["id"] == line["active"] and t["playable"]), None)
+                line["ready"] = active is not None
                 line.update(start_sample=pos, samples=active["n"] if active else 0)
                 pos += line["samples"] + line["gap"] * (RATE // 1000)
                 lines.append(line)
@@ -272,7 +279,7 @@ class Studio:
             raise Problem("Render ID not found.")
         result = dict(row)
         take = c.execute("SELECT id,sha,n,source FROM take WHERE id=?", (j,)).fetchone()
-        if take:
+        if take and self.playable(take["source"]):
             result["take"] = dict(take)
         return result
 
@@ -294,6 +301,8 @@ class Studio:
             c.execute("UPDATE job SET status='running' WHERE id=?", (j,))
         try:
             bound = json.loads(row["voice"]) if row["voice"] else None
+            if not self.test_voices and (not bound or not bound.get("reviewed")):
+                raise Problem("This queued take has no manually approved voice. Nothing was rendered.")
             if bound and not self.shelf:
                 raise Problem("DexDiffusion is not configured. No substitute was used.")
             raw = self.shelf.render(row["speaker"], row["text"], bound) if bound else self.renderer(row["speaker"], row["text"])
@@ -307,7 +316,7 @@ class Studio:
             c.execute("BEGIN IMMEDIATE")
             if self._status(c, j)["status"] == "running":
                 line = self._line(c, row["line"])
-                self._store(c, line, j, row["text"], ("DexDiffusion / "+bound["profile"]) if bound else voice_label(row["speaker"]), raw, n, line["active"] == row["expected"])
+                self._store(c, line, j, row["text"], (("Approved DexDiffusion / " if bound.get("reviewed") else "DexDiffusion / ")+bound["profile"]) if bound else voice_label(row["speaker"]), raw, n, line["active"] == row["expected"])
                 c.execute("UPDATE job SET status='complete' WHERE id=?", (j,))
             return self._status(c, j)
 
@@ -330,21 +339,25 @@ class Studio:
 
     def select(self, lid, tid):
         with self.connect() as c:
-            row = c.execute("SELECT text FROM take WHERE line=? AND id=?", (ident(lid), ident(tid))).fetchone()
+            row = c.execute("SELECT text,source FROM take WHERE line=? AND id=?", (ident(lid), ident(tid))).fetchone()
             if not row:
                 raise Problem("That take does not belong to this line.")
+            if not self.playable(row["source"]):
+                raise Problem("This take is a rejected stand-in or lacks approval.")
             c.execute("UPDATE line SET active=?,text=? WHERE id=?", (tid, row["text"], lid))
 
     def wav(self, tid):
         with self.connect() as c:
-            row = c.execute("SELECT wav FROM take WHERE id=?", (ident(tid),)).fetchone()
+            row = c.execute("SELECT wav,source FROM take WHERE id=?", (ident(tid),)).fetchone()
             if not row:
                 raise Problem("Take not found.")
+            if not self.playable(row["source"]):
+                raise Problem("This take is a rejected stand-in or lacks approval.")
             return row["wav"]
 
     def export(self, sid):
         s = self.scene(sid)
-        if not s["lines"] or any(not l["active"] for l in s["lines"]):
+        if not s["lines"] or any(not l["ready"] for l in s["lines"]):
             raise Problem("Render or import a take for every line before exporting.")
         if s["samples"] > RATE * 60 * 10:
             raise Problem("Exports are limited to 10 minutes.")
@@ -352,19 +365,27 @@ class Studio:
 
     def voice_binding(self, speaker, conn=None):
         if self.shelf:
-            return self.shelf.binding(speaker)
+            bound=self.shelf.binding(speaker)
+            if bound and (bound.get("reviewed") or self.test_voices):
+                return bound
+            if not self.test_voices:
+                raise Problem("Assign a voice you have listened to and approved in Voice Shelf first.")
+            return None
         if conn is None:
             with self.connect() as c:
                 return self.voice_binding(speaker,c)
         if conn.execute("SELECT 1 FROM sqlite_master WHERE name='shelf_binding'").fetchone() and conn.execute(
                 "SELECT 1 FROM shelf_binding WHERE speaker=?",(speaker,)).fetchone():
             raise Problem("This slot is bound to DexDiffusion. Start with the Voice Shelf enabled; no substitute was used.")
+        if not self.test_voices:
+            raise Problem("Enable Voice Shelf and assign a manually approved voice first.")
         return None
 
     def turn(self, session, speaker, text, model):
         session, text = ident(session), dialogue(text)
         if not isinstance(speaker, str) or speaker not in CAST:
             raise Problem("Choose a character.")
+        bound = self.voice_binding(speaker)
         if not model:
             raise Problem("Live Talk needs an existing local Ollama model. Launch with --ollama-model MODEL.")
         with self.connect() as c:
@@ -382,7 +403,6 @@ class Studio:
                 reply = dialogue(json.loads(r.read(131072))["message"]["content"])
         except (OSError, ValueError, KeyError) as e:
             raise Problem("Local Ollama model did not return speech-ready text. No cloud fallback was attempted.") from e
-        bound = self.voice_binding(speaker)
         raw = self.shelf.render(speaker,reply,bound) if bound else self.renderer(speaker, reply)
         audio_info(raw)
         with self.connect() as c:

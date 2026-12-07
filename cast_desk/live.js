@@ -2,7 +2,7 @@
 (() => {
   const $=id=>document.getElementById(id);
   const start=$("liveStart"),end=$("liveEnd"),interrupt=$("liveInterrupt"),phones=$("liveHeadphones"),state=$("liveStatus");
-  let run=null, available=false, character=null, cast=[], busy=false;
+  let run=null, available=false, character=null, cast=[], busy=false, testVoices=false;
   const supported=()=>!!(window.AudioContext&&window.AudioWorkletNode&&navigator.mediaDevices?.getUserMedia);
   const action=(name,args,keepalive=false)=>fetch("/api/live/"+name,{method:"POST",keepalive,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify(args)}).then(async r=>{
     const v=await r.json(); if(!r.ok)throw Error(v.error||"Live connection unavailable.");return v;
@@ -12,13 +12,14 @@
     const speaking=["Thinking","Speaking","Transcribing"].includes(phase);
     interrupt.hidden=!run;interrupt.disabled=!speaking;
   }
+  function voiceReady(){const c=cast.find(x=>x.id===character);return testVoices||c?.approved===true;}
   function refresh(){
     const c=cast.find(x=>x.id===character);
     $("liveIdentity").textContent=c?c.name:"Choose a character";
     $("liveVoice").textContent=c?.role||"";
     $("liveVoiceSource").textContent=c?.voice||"";
-    start.hidden=!!run;end.hidden=!run;start.disabled=!available||!supported()||busy;
-    if(!run&&!busy)show("Mic off",available?(supported()?"Mic off. Start when you’re ready.":"This browser can’t open live microphone audio."):"Live Talk is not configured on this computer.");
+    start.hidden=!!run;end.hidden=!run;start.disabled=!available||!supported()||busy||!voiceReady();
+    if(!run&&!busy)show("Mic off",available?(supported()?(voiceReady()?"Mic off. Start when you’re ready.":"Mic off. Assign a voice you have approved by ear in Voice Shelf."):"This browser can’t open live microphone audio."):"Live Talk is not configured on this computer.");
   }
   function clearAudio(s){
     for(const n of s.nodes){try{n.stop();}catch{}}
@@ -151,7 +152,7 @@
     }catch(e){stream?.getTracks().forEach(t=>t.stop());if(audio)await audio.close().catch(()=>{});
       if(token)action("close",{session:token}).catch(()=>{});
       show("Mic off",e.name==="NotAllowedError"?"Microphone access was denied. Allow it in the browser and try again.":e.message);
-    }finally{busy=false;if(run)refresh();else start.disabled=!available||!supported();}
+    }finally{busy=false;if(run)refresh();else start.disabled=!available||!supported()||!voiceReady();}
   };
   end.onclick=()=>stopRun();
   interrupt.onclick=async()=>{
@@ -163,7 +164,7 @@
   };
   window.addEventListener("pagehide",()=>{if(run){run.stream.getTracks().forEach(t=>t.stop());action("close",{session:run.token},true).catch(()=>{});}});
   window.voxLive={
-    configure(enabled,cards){available=enabled;cast=cards;refresh();},
+    configure(enabled,cards,fixture=false){available=enabled;cast=cards;testVoices=fixture;refresh();},
     character(id){if(character===id)return;stopRun(true);character=id;refresh();},
     away(){stopRun(true);}
   };

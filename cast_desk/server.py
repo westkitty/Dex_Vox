@@ -74,13 +74,21 @@ class App:
         self.stop = threading.Event()
         self.talking = threading.Lock()
         studio.recover()
-        threading.Thread(target=self.worker, daemon=True).start()
+        self.worker_thread=threading.Thread(target=self.worker,daemon=True)
+        self.worker_thread.start()
         self.wake.set()
+
+    def close(self):
+        self.stop.set()
+        self.wake.set()
+        self.live.shutdown()
+        self.worker_thread.join(timeout=2)
 
     def worker(self):
         while not self.stop.is_set():
             self.wake.wait(0.5)
             self.wake.clear()
+            if self.stop.is_set():return
             for job in self.studio.pending():
                 if self.stop.is_set():
                     return
@@ -112,7 +120,7 @@ class App:
         if name=="approve":
             return shelf.approve(a["request_id"],a["profile_id"],a["round_id"],a["candidate_id"])
         if name=="bind":
-            return shelf.bind(a["speaker"],a["profile_id"],a["fingerprint"])
+            return shelf.bind(a["speaker"],a["profile_id"],a["fingerprint"],a.get("reviewed") is True)
         raise Problem("Unknown Voice Shelf action.")
 
     def routes(self, path, a):
@@ -156,6 +164,12 @@ class App:
                 self.talking.release()
         raise Problem("Unknown action.")
 
+    def rpc_tools(self):
+        if not self.studio.shelf:
+            return TOOLS
+        allowed = SHELF_TOOLS if self.studio.test_voices else [x for x in SHELF_TOOLS if x["annotations"].get("readOnlyHint")]
+        return TOOLS + allowed
+
     def rpc(self, request):
         if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
             return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid request."}}
@@ -173,7 +187,7 @@ class App:
             elif m == "ping":
                 value = {}
             elif m == "tools/list":
-                value = {"tools": TOOLS + (SHELF_TOOLS if self.studio.shelf else [])}
+                value = {"tools": self.rpc_tools()}
             elif m == "resources/list":
                 value = {"resources": [RESOURCE]}
             elif m == "resources/read":
@@ -182,7 +196,7 @@ class App:
                 value = {"contents": [{**RESOURCE, "text": (HERE / "widget.html").read_text(encoding="utf-8")}]}
             elif m == "tools/call":
                 name, a = p.get("name"), p.get("arguments", {})
-                d = next((d for d in TOOLS + (SHELF_TOOLS if self.studio.shelf else []) if d["name"] == name), None)
+                d = next((d for d in self.rpc_tools() if d["name"] == name), None)
                 if not d or not isinstance(a, dict) or set(a) != set(d["inputSchema"]["required"]):
                     raise Problem("Unknown tool or invalid arguments.")
                 if any(not isinstance(v, str) and not (k == "expected" and v is None) and not (k == "index" and type(v) is int) and not (k == "identity" and isinstance(v,dict)) for k, v in a.items()):
@@ -191,7 +205,7 @@ class App:
                     if name.startswith("dex_shelf_"):
                         v=self.shelf_call(name.removeprefix("dex_shelf_"),a)
                     elif name == "dex_vox_cast":
-                        v = {"cast": cast_list()}
+                        v = {"cast": cast_list(self.studio.test_voices)}
                     elif name == "dex_vox_scene_lines":
                         s = self.studio.scene(a["scene_id"])
                         v = {"scene_id": s["id"], "lines": [{"line_id": l["id"], "speaker": l["speaker"],
@@ -266,7 +280,7 @@ class Handler(BaseHTTPRequestHandler):
                 f, mime = static[path]
                 return self.payload(200, (HERE / f).read_bytes(), mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
             if path == "/api/cast":
-                return self.json(200, {"cast": cast_list(), "talk_enabled": bool(app.model), "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
+                return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
             if path == "/api/scenes":
                 return self.json(200, app.studio.scenes())
             if path.startswith("/api/scene/"):
@@ -354,8 +368,7 @@ def main():
             except KeyboardInterrupt:
                 pass
             finally:
-                server.app.stop.set()
-                server.app.live.shutdown()
+                server.app.close()
 
 
 if __name__ == "__main__":

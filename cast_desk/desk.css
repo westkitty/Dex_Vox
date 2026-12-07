@@ -18,3 +18,5 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 
 .privacy{margin-top:.5rem}.privacy summary{color:var(--muted);font-size:.84rem;font-weight:600}.privacy p{margin-bottom:.55rem}
+
+.approval-check{width:100%;min-height:44px;color:var(--ink);font-size:.93rem}.approval-check input{accent-color:var(--gold);width:1.15rem;height:1.15rem;flex:none}

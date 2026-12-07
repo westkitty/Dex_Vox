@@ -1,0 +1,52 @@
+import tempfile
+import unittest
+from cast_desk.live import LiveBackend
+from cast_desk.server import App
+from cast_desk.shelf import Shelf
+from cast_desk.studio import Studio, Problem, canonical_wav
+from test_voice_shelf import DexFixture
+
+class ManualGate(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory()
+        self.raw=canonical_wav(b"\x17\x03"*4500)
+    def tearDown(self): self.tmp.cleanup()
+
+    def test_production_stops_unassigned_live_and_rejects_legacy_take(self):
+        old=Studio(self.tmp.name,renderer=lambda *_: self.raw,test_voices=True)
+        old.start("2","Earlier audition.", "legacy",None)
+        old.run("legacy")
+        old.start("2","Queued earlier.","old-queued","legacy")
+        s=Studio(self.tmp.name,renderer=lambda *_: self.fail("Must not call fixture renderer."))
+        with self.assertRaises(Problem): s.start("2","No substitute.","new","legacy")
+        with self.assertRaises(Problem): LiveBackend(s,"installed","/local/path").preflight("codec")
+        with self.assertRaises(Problem): s.wav("legacy")
+        with self.assertRaises(Problem): s.select("2","legacy")
+        self.assertFalse(s.scene("the-empty-box")["lines"][1]["ready"])
+        self.assertEqual(s.run("old-queued")["status"],"failed")
+        imported=s.import_take("2","A user-selected recording.",self.raw)
+        self.assertEqual(s.wav(imported),self.raw)
+        self.assertTrue(s.scene("the-empty-box")["lines"][1]["ready"])
+
+    def test_manual_confirmation_then_exact_profile_and_no_agent_approval(self):
+        s=Studio(self.tmp.name,renderer=lambda *_: self.fail("Must not call fixture renderer."))
+        fx=DexFixture()
+        s.shelf=Shelf(s,31337,request=fx)
+        with self.assertRaises(Problem): s.shelf.bind("codec","ready-voice","a"*16)
+        s.shelf.bind("codec","ready-voice","a"*16,reviewed=True)
+        with self.assertRaises(Problem): s.shelf.bind("tiger","ready-voice","a"*16,reviewed=True)
+        self.assertTrue(s.voice_binding("codec")["reviewed"])
+        s.start("2","Manually reviewed exact voice.","manual",None)
+        self.assertEqual(s.run("manual")["status"],"complete")
+        self.assertEqual(s.wav("manual"),fx.voice)
+        self.assertTrue(s.scene("the-empty-box")["lines"][1]["ready"])
+        app=App(s)
+        try:
+            names={x["name"] for x in app.rpc_tools()}
+            self.assertIn("dex_shelf_library",names)
+            self.assertNotIn("dex_shelf_design",names)
+            self.assertNotIn("dex_shelf_audition",names)
+            self.assertNotIn("dex_shelf_bind",names)
+        finally:app.close()
+
+if __name__=="__main__":unittest.main()
