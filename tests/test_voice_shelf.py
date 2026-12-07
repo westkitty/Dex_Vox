@@ -1,0 +1,112 @@
+import hashlib
+import tempfile
+import unittest
+from cast_desk.studio import Studio, Problem, canonical_wav
+from cast_desk.shelf import Shelf, AUDITED
+from cast_desk.server import App
+
+
+class DexFixture:
+    voice = canonical_wav(b"\x01\x03" * 7000)
+    digest=hashlib.sha256(voice).hexdigest()
+    def __init__(self):
+        self.profiles={"ready-voice":self.make("ready-voice","Ready Voice",True)}
+        self.mutations=[]
+        self.rev=AUDITED
+        self.stale=False
+        self.lose_audition=False
+    def make(self,pid,name,approved=False):
+        e="qwen3-tts-voice-design"
+        return {"id":pid,"name":name,"type":"designed","preferred_engine":e,
+                "validation":{"engines":{e:{"ok":True}}},
+                "approval":{"state":"approved" if approved else "draft"},
+                "readiness":{"ready":approved},"fingerprint":"a"*16,
+                "samples":[{"source":"/private/not-for-the-picker"}]}
+    def __call__(self,path,body=None,binary=False):
+        if body is not None:self.mutations.append(path)
+        if path=="/api/version":
+            return {"name":"Image_Gen Operator Console","cwd":"/x/operator-console","gitHead":self.rev}
+        if path=="/api/voice/profiles":
+            if body is not None:
+                row=self.make(body["id"],body["name"]);self.profiles[row["id"]]=row;return {"profile":row}
+            return {"profiles":list(self.profiles.values())}
+        if path=="/api/voice/designer/capabilities":
+            return {"engines":[{"id":"qwen3-tts-voice-design","controls":{"voice_description":{"enabled":True}}}]}
+        if path.endswith("/auditions"):
+            if self.lose_audition:raise Problem("ambiguous")
+            return {"round":{"id":"round-a"}}
+        if path.endswith("/auditions/round-a"):
+            return {"round":{"id":"round-a","status":"complete","candidates":[
+                {"id":"candidate-1","clips":[{"artifact_id":"exact.wav","sha256":self.digest}]}]}}
+        if path.endswith("/approve"):
+            pid=path.split("/")[4];p=self.profiles[pid];p["approval"]["state"]="approved";p["readiness"]["ready"]=True
+            return {"profile":p}
+        if path.startswith("/api/voice/profiles/"):
+            return {"profile":self.profiles.get(path.split("/")[-1])}
+        if path=="/api/voice/render":
+            return {"job_id":"job-a","engine":body["engine"]}
+        if path=="/api/voice/render/job-a":
+            return {"job_id":"job-a","status":"COMPLETE","artifact":{"artifact_id":"exact.wav","sha256":self.digest,
+                      "meta":{"profile_id":"ready-voice","profile_fingerprint":"a"*16,"engine":"qwen3-tts-voice-design"}}}
+        if path=="/api/media/exact.wav/download":
+            return self.voice if not self.stale else canonical_wav(b"\x21\x03"*7000)
+        raise AssertionError(path)
+
+
+class ShelfTest(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.fx=DexFixture()
+        self.s=Studio(self.temp.name)
+        self.x=Shelf(self.s,31337,request=self.fx);self.s.shelf=self.x
+    def tearDown(self):self.temp.cleanup()
+    def test_browser_equivalent_draft_audition_listen_approve_assign(self):
+        self.assertNotIn("samples",self.x.library()[0])
+        d=self.x.draft("design-op","Fixture Draft",{"accent":"dry English"})
+        self.assertEqual(d["approval"],"draft")
+        self.assertEqual(self.x.draft("design-op","Fixture Draft",{"accent":"dry English"}),d)
+        r=self.x.audition("audition-op",d["id"],"The archive closes when the bell rings.")
+        with self.assertRaises(Problem):self.x.approve("approve-op",d["id"],r["round_id"],"candidate-1")
+        clip=self.x.candidate(d["id"],r["round_id"],"exact.wav")
+        self.assertEqual(self.x.audio(clip["id"]),self.fx.voice)
+        ok=self.x.approve("approve-op",d["id"],r["round_id"],"candidate-1")
+        self.assertTrue(ok["ready"])
+        self.assertEqual(self.x.bind("codec",d["id"],ok["fingerprint"])["id"],d["id"])
+        with self.assertRaises(Problem):self.x.bind("tiger",d["id"],ok["fingerprint"])
+        self.assertEqual(len(self.fx.mutations),3)
+    def test_exact_saved_voice_and_no_fallback_after_change(self):
+        self.x.bind("codec","ready-voice","a"*16)
+        self.s.start("2","Exact.","use-exact",None)
+        self.assertEqual(self.s.run("use-exact")["status"],"complete")
+        self.assertEqual(self.s.wav("use-exact"),self.fx.voice)
+        self.s.start("2","Must not use the wrong engine.","stale","use-exact")
+        self.fx.profiles["ready-voice"]["fingerprint"]="f"*16
+        self.assertEqual(self.s.run("stale")["status"],"failed")
+        self.assertEqual(self.s.scene("the-empty-box")["lines"][1]["active"],"use-exact")
+        self.assertEqual(self.fx.mutations.count("/api/voice/render"),1)
+    def test_uncertain_audition_not_duplicated_and_unknown_revision_rejected(self):
+        d=self.x.draft("draft","Demo Draft",{"register":"low"})
+        self.fx.lose_audition=True
+        for _ in range(2):
+            with self.assertRaises(Problem):self.x.audition("same",d["id"],"Only one request.")
+        self.assertEqual(sum(p.endswith("/auditions") for p in self.fx.mutations),1)
+        self.fx.rev="d"*40
+        with self.assertRaises(Problem):self.x.library()
+    def test_wrong_bytes_and_cross_round_refused(self):
+        d=self.x.draft("draft","Demo Draft",{"timbre":"dry"})
+        with self.assertRaises(Problem):self.x.candidate(d["id"],"round-a","other.wav")
+        self.fx.stale=True
+        with self.assertRaises(Problem):self.x.candidate(d["id"],"round-a","exact.wav")
+    def test_mcp_tool_discovery_and_design(self):
+        app=App(self.s)
+        try:
+            def rpc(m,p):return app.rpc({"jsonrpc":"2.0","id":1,"method":m,"params":p})["result"]
+            names=[x["name"] for x in rpc("tools/list",{})["tools"]]
+            self.assertIn("dex_shelf_design",names)
+            self.assertNotIn("dex_shelf_approve",names)
+            r=rpc("tools/call",{"name":"dex_shelf_design","arguments":{
+                "request_id":"write-1","name":"Draft by tool","identity":{"age":"mature"}}})
+            self.assertEqual(r["structuredContent"]["approval"],"draft")
+        finally:app.stop.set()
+
+if __name__=="__main__":
+    unittest.main()

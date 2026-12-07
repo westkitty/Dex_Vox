@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from .mic import transcribe
+from .shelf import Shelf
 from .studio import Studio, Problem, cast_list, load_cast, MAX_WAV
 
 HERE = Path(__file__).resolve().parent
@@ -49,6 +50,21 @@ TOOLS.append({
 RESOURCE = {"uri": WIDGET, "name": "Dex Vox Take Player", "mimeType": "text/html;profile=mcp-app"}
 
 
+SHELF_TOOLS=[
+    tool("dex_shelf_library","Browse the owner's saved voice profiles. Lists names and readiness, not samples or private history.",[]),
+    tool("dex_shelf_design","Create one NEW unapproved original synthetic voice draft only when asked. Do not overwrite existing voices. Pass a stable request ID.",["request_id","name","identity"],False),
+    tool("dex_shelf_audition","Start two takes of one explicitly requested line for an unlocked designed draft. Reuse the same request ID; never blindly retry.",["request_id","profile_id","text"],False),
+    tool("dex_shelf_round","Check a known audition round; never resubmit it.",["profile_id","round_id"]),
+    tool("dex_shelf_listen","Prepare one verified audition clip for local playback. Does not approve or promote a voice.",["profile_id","round_id","artifact_id"]),
+    tool("dex_shelf_bind","Only when explicitly requested: assign one ready voice to a Desk cast slot by exact ID and fingerprint. Never changes Tiger or the source profile.",["speaker","profile_id","fingerprint"],False),
+]
+for d in SHELF_TOOLS:
+    if d["name"]=="dex_shelf_design":
+        d["inputSchema"]["properties"]["identity"]={"type":"object","additionalProperties":{"type":"string","maxLength":150}}
+    if d["name"]=="dex_shelf_listen":
+        d["_meta"]={"ui":{"resourceUri":WIDGET},"openai/outputTemplate":WIDGET}
+
+
 class App:
     def __init__(self, studio, key="", model=None, whisper=None):
         self.studio, self.key, self.model, self.whisper = studio, key, model, whisper
@@ -77,8 +93,30 @@ class App:
         self.wake.set()
         return value
 
+    def shelf_call(self, name, a):
+        shelf=self.studio.shelf
+        if not shelf:
+            raise Problem("Connect the Desk on Big Mac with --dexdiffusion-port first.")
+        if name=="library":
+            return {"profiles":shelf.library(),"bindings":shelf.bindings()}
+        if name=="design":
+            return shelf.draft(a["request_id"],a["name"],a["identity"])
+        if name=="audition":
+            return shelf.audition(a["request_id"],a["profile_id"],a["text"])
+        if name=="round":
+            return shelf.round(a["profile_id"],a["round_id"])
+        if name=="listen":
+            return shelf.candidate(a["profile_id"],a["round_id"],a["artifact_id"])
+        if name=="approve":
+            return shelf.approve(a["request_id"],a["profile_id"],a["round_id"],a["candidate_id"])
+        if name=="bind":
+            return shelf.bind(a["speaker"],a["profile_id"],a["fingerprint"])
+        raise Problem("Unknown Voice Shelf action.")
+
     def routes(self, path, a):
         s = self.studio
+        if path.startswith("/api/shelf/"):
+            return self.shelf_call(path.split("/")[-1],a)
         if path == "/api/start":
             return self.start(a["line_id"], a["text"], a["render_id"], a.get("expected"))
         if path == "/api/cancel":
@@ -121,7 +159,7 @@ class App:
             elif m == "ping":
                 value = {}
             elif m == "tools/list":
-                value = {"tools": TOOLS}
+                value = {"tools": TOOLS + (SHELF_TOOLS if self.studio.shelf else [])}
             elif m == "resources/list":
                 value = {"resources": [RESOURCE]}
             elif m == "resources/read":
@@ -130,13 +168,15 @@ class App:
                 value = {"contents": [{**RESOURCE, "text": (HERE / "widget.html").read_text(encoding="utf-8")}]}
             elif m == "tools/call":
                 name, a = p.get("name"), p.get("arguments", {})
-                d = next((d for d in TOOLS if d["name"] == name), None)
+                d = next((d for d in TOOLS + (SHELF_TOOLS if self.studio.shelf else []) if d["name"] == name), None)
                 if not d or not isinstance(a, dict) or set(a) != set(d["inputSchema"]["required"]):
                     raise Problem("Unknown tool or invalid arguments.")
-                if any(not isinstance(v, str) and not (k == "expected" and v is None) and not (k == "index" and type(v) is int) for k, v in a.items()):
+                if any(not isinstance(v, str) and not (k == "expected" and v is None) and not (k == "index" and type(v) is int) and not (k == "identity" and isinstance(v,dict)) for k, v in a.items()):
                     raise Problem("Invalid arguments.")
                 try:
-                    if name == "dex_vox_cast":
+                    if name.startswith("dex_shelf_"):
+                        v=self.shelf_call(name.removeprefix("dex_shelf_"),a)
+                    elif name == "dex_vox_cast":
                         v = {"cast": cast_list()}
                     elif name == "dex_vox_scene_lines":
                         s = self.studio.scene(a["scene_id"])
@@ -147,10 +187,15 @@ class App:
                     elif name == "dex_vox_render_status":
                         v = self.studio.status(a["render_id"])
                     elif name == "dex_vox_wav_chunk":
-                        status = self.studio.status(a["render_id"])
-                        if status["status"] != "complete":
-                            raise Problem("Render not complete.")
-                        raw = self.studio.wav(a["render_id"])
+                        rid=a["render_id"]
+                        raw=self.studio.shelf.audio(rid) if self.studio.shelf else None
+                        if raw:
+                            status={"take":{"sha":rid}}
+                        else:
+                            status=self.studio.status(rid)
+                            if status["status"]!="complete":
+                                raise Problem("Render not complete.")
+                            raw = self.studio.wav(rid)
                         index = a["index"]
                         if type(index) is not int or not 0 <= index < (len(raw) + BLOCK - 1) // BLOCK:
                             raise Problem("Invalid audio chunk.")
@@ -207,13 +252,16 @@ class Handler(BaseHTTPRequestHandler):
                 f, mime = static[path]
                 return self.payload(200, (HERE / f).read_bytes(), mime + "; charset=utf-8")
             if path == "/api/cast":
-                return self.json(200, {"cast": cast_list(), "talk_enabled": bool(app.model), "mic_enabled": bool(app.whisper)})
+                return self.json(200, {"cast": cast_list(), "talk_enabled": bool(app.model), "mic_enabled": bool(app.whisper), "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None})
             if path == "/api/scenes":
                 return self.json(200, app.studio.scenes())
             if path.startswith("/api/scene/"):
                 return self.json(200, app.studio.scene(path.split("/")[-1]))
             if path.startswith("/api/status/"):
                 return self.json(200, app.studio.status(path.split("/")[-1]))
+            if path.startswith("/shelf-audio/") and app.studio.shelf:
+                b=app.studio.shelf.audio(path.split("/")[-1])
+                return self.payload(200,b,"audio/wav") if b else self.json(404,{"error":"Clip not found."})
             if path.startswith("/audio/"):
                 return self.payload(200, app.studio.wav(path.split("/")[-1]), "audio/wav")
             if path.startswith("/mix/"):
@@ -258,6 +306,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--host-port", type=int, default=4298)
+    p.add_argument("--dexdiffusion-port", type=int, help="Opt in to the verified DexDiffusion console on this Mac.")
     p.add_argument("--data", type=Path, default=Path.home() / ".dex-vox-cast")
     p.add_argument("--ollama-model", default=None)
     p.add_argument("--cast-config", type=Path, default=None, help="Optional owner-written local character cards.")
@@ -281,7 +330,10 @@ def main():
         except BlockingIOError:
             p.error("This data directory is already in use by another Desk.")
         with ThreadingHTTPServer(("127.0.0.1", ns.host_port), Handler) as server:
-            server.app = App(Studio(ns.data), key, ns.ollama_model, ns.whisper_model_dir)
+            studio=Studio(ns.data)
+            if ns.dexdiffusion_port is not None:
+                studio.shelf=Shelf(studio,ns.dexdiffusion_port)
+            server.app = App(studio, key, ns.ollama_model, ns.whisper_model_dir)
             print(f"Dex Vox Cast: http://127.0.0.1:{server.server_port}/", flush=True)
             try:
                 server.serve_forever()

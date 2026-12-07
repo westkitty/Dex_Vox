@@ -89,7 +89,7 @@ $("#newScene").onsubmit=async e=>{e.preventDefault();if(busy)return;try{const s=
 $("#add").onsubmit=async e=>{e.preventDefault();if(busy)return;try{await request("/api/line",{scene_id:current.id,speaker:$("#speaker").value,text:$("#text").value,gap:Number($("#gap").value)});$("#text").value="";await show();}catch(e){err(e);}};
 $("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.active)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
 $("#play").onclick=()=>play("/mix/"+current.id,current.title).catch(err);
-function tab(talk){if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
+function tab(talk){$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
 $("#sceneTab").onclick=()=>tab(false);$("#talkTab").onclick=()=>tab(true);
 function stopAudio(){player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";}
 $("#newTalk").onclick=()=>{if(recorder?.state==="recording")recorder.stop();conversation=crypto.randomUUID();$("#talkReply").textContent="";stopAudio();notice("New local conversation.");};
@@ -128,7 +128,52 @@ $("#mic").onclick=async()=>{
  }catch(e){stream?.getTracks().forEach(t=>t.stop());err(e);}finally{b.disabled=false;}
 };
 (async()=>{const r=await request("/api/cast");
-  $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);cast=r.cast;for(const c of cast){option($("#speaker"),c.id,c.name);option($("#talkSpeaker"),c.id,c.name+" · "+c.voice);}
+  $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);option($("#talkSpeaker"),c.id,c.name+" · "+c.voice);}
   if(!r.talk_enabled){$("#talk").querySelector("button:not([type])").disabled=true;$("#talkReply").textContent="Not configured: start with --ollama-model to add local replies.";}
   await loadScenes();
 })().catch(err);
+
+let shelfProfiles=[], activeRound=null;
+const shelf=(action,args={})=>request("/api/shelf/"+action,args);
+const getVoice=()=>shelfProfiles.find(p=>p.id===$("#savedVoice").value);
+async function refreshShelf(id){
+  const s=await shelf("library");shelfProfiles=s.profiles;const list=$("#savedVoice");
+  list.replaceChildren();
+  for(const p of s.profiles)option(list,p.id,p.name+" · "+(p.ready?"ready":p.approval));
+  if(id)list.value=id;
+  const labels=Object.entries(s.bindings).map(([c,v])=>cast.find(x=>x.id===c)?.name+": "+s.profiles.find(p=>p.id===v.profile)?.name);
+  notice(labels.length?"Bound: "+labels.join(" · "):"Choose a voice from the shelf.");
+}
+$("#shelfTab").onclick=()=>{tab(false);$("#sceneView").hidden=true;$("#shelfView").hidden=false;$("#sceneTab").setAttribute("aria-pressed","false");$("#shelfTab").setAttribute("aria-pressed","true");refreshShelf($("#savedVoice").value).catch(err);};
+$("#shelfRefresh").onclick=()=>refreshShelf($("#savedVoice").value).catch(err);
+$("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!p?.ready){notice("Select a ready voice. Listen and approve a take in Voice Shelf first.");return;}
+  try{await shelf("bind",{speaker:$("#bindSpeaker").value,profile_id:p.id,fingerprint:p.fingerprint});await refreshShelf(p.id);}catch(e){err(e);}
+};
+$("#design").onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{
+  const identity=Object.fromEntries(["accent","register","timbre","personality"].map(k=>[k,$("#"+k).value.trim()]).filter(([,v])=>v));
+  const p=await shelf("design",{request_id:crypto.randomUUID(),name:$("#designName").value,identity});await refreshShelf(p.id);$("#designDetails").open=false;notice("Draft created in DexDiffusion. Audition it before approving.");
+}catch(e){err(e);}finally{b.disabled=false;}};
+async function roundStatus(){
+  if(!activeRound)return;
+  const r=await shelf("round",activeRound);notice("Audition status: "+r.status+'.');
+  const receipt={...activeRound};
+  $("#candidates").replaceChildren(...r.clips.map((c,i)=>{
+    const line=node("div");line.className="actions";
+    const b=node("button","Play candidate "+(i+1));
+    const approve=node("button","Approve candidate "+(i+1));approve.disabled=true;
+    b.onclick=async()=>{try{
+      const x=await shelf("listen",{...receipt,artifact_id:c.id});
+      await play("/shelf-audio/"+x.id,b.textContent);
+      approve.disabled=false;
+    }catch(e){err(e);}};
+    approve.onclick=async()=>{if(!confirm("Approve only candidate "+(i+1)+" as the identity for this draft?"))return;
+      approve.disabled=true;try{const p=await shelf("approve",{...receipt,candidate_id:c.candidate,request_id:crypto.randomUUID()});await refreshShelf(p.id);notice("Voice approved. Choose a cast slot and click Assign to cast.");}catch(e){err(e);approve.disabled=false;}
+    };
+    line.append(b,approve);return line;
+  }));
+}
+$("#audition").onsubmit=async e=>{e.preventDefault();const p=getVoice();const b=e.submitter;b.disabled=true;try{
+  if(!p)throw Error("Choose a draft voice first.");activeRound=await shelf("audition",{request_id:crypto.randomUUID(),profile_id:p.id,text:$("#auditionText").value});
+  $("#checkRound").hidden=false;await roundStatus();
+}catch(e){err(e);}finally{b.disabled=false;}};
+$("#checkRound").onclick=()=>roundStatus().catch(err);

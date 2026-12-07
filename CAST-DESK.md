@@ -29,3 +29,17 @@ The MCP route is off unless `DEX_VOX_MCP_KEY` is set locally (minimum 32 charact
 ## Verification
 
 `python3 -m unittest discover -s tests -v` checks exact durations, take isolation, reversible replacement, deduplicated requests, cancellation, and character-history isolation. `tests/browser.cjs` and `tests/mcp.cjs` are optional browser/official MCP SDK smoke scripts; run against separate fresh, local data directories. `python3 -m cast_desk.demo /new/output/folder --data /new/data/folder` renders both demo variants and writes the sample-level proof; choose paths that do not already exist. Source contains no private model, asset, credential, recording, or conversation history. The listening pack is a separate generated stand-in scene, not source.
+
+## Voice Shelf: design and pick inside Dex Vox
+
+On Big Mac, with the existing DexDiffusion console running on the same Mac and its usual port, start the updated Desk with:
+
+```bash
+cd "$HOME/Downloads/Dex Vox Cast" && python3 -m cast_desk.server --dexdiffusion-port 31337
+```
+
+Open **Voice Shelf** in Dex Vox. Pick a saved, ready voice and assign it to a cast slot. Or give a new voice a name and describe its accent, register, timbre, and speaking character. Create a draft, enter your exact audition line, and render two candidates. Press **Check audition** until a candidate is ready. Play and explicitly approve the take you want; then assign it. Nothing changes the native Tiger app. Only new original synthetic drafts can be created here; no training samples are uploaded, and no model is fetched. If the saved profile no longer matches its pinned fingerprint, rendering fails instead of falling back.
+
+When private ChatGPT MCP is separately connected, DexGPT can query the shelf, start one requested draft or audition, verify status and return its audio. You approve candidates in Dex Vox itself. Until that connector is linked to ChatGPT, use the Dex Vox browser panel on Big Mac. The panel talks only to the console on loopback. The matching release and local Qwen voice-design engine must already be in place; the release admission gate never installs or upgrades DexDiffusion. No live Big Mac verification is implied by the fixture tests.
+
+`tests/test_voice_shelf.py` verifies the revision and profile/engine identity gates, no fallback on identity change, deduplication of uncertain audition submissions, checksum verification and MCP exposure boundaries. `tests/shelf_browser.cjs` verifies the full design and selection flow through the actual Desk UI against `tests/shelf_fixture_server.py`.

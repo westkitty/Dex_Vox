@@ -1,0 +1,29 @@
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+(async()=>{
+const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
+const b=await chromium.launch({executablePath:helper?await helper.executablePath():process.env.CHROMIUM||"/usr/bin/chromium",
+args:[...(helper?.args??[]),"--no-sandbox","--autoplay-policy=no-user-gesture-required"]});
+try {
+ const p=await b.newPage({viewport:{width:390,height:844}});
+ const errors=[];p.on("pageerror",e=>errors.push(e.message));p.on("dialog",d=>d.accept());
+ await p.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4312");
+ await p.getByRole("button",{name:"Voice Shelf",exact:true}).click();
+ await p.locator("#savedVoice option").first().waitFor({state:"attached"});
+ await p.getByText("Design a new voice").click();
+ await p.locator("#designName").fill("Fixture Voice");
+ await p.locator("#personality").fill("Measured, precise and slightly amused.");
+ await p.getByRole("button",{name:"Create draft on DexDiffusion"}).click();
+ await p.getByText("Draft created in DexDiffusion.",{exact:false}).waitFor();
+ await p.locator("#auditionText").fill("The fixture is ready for a short audition.");
+ await p.getByRole("button",{name:"Render two auditions"}).click();
+ await p.getByRole("button",{name:"Play candidate 1"}).click();
+ await p.waitForFunction(()=>document.querySelector("audio").currentTime>.05);
+ await p.getByRole("button",{name:"Approve candidate 1"}).click();
+ await p.getByText("Voice approved.",{exact:false}).waitFor();
+ await p.getByRole("button",{name:"Assign to cast"}).click();
+ await p.getByText("Bound: Codec: Fixture Voice",{exact:true}).waitFor();
+ assert.deepEqual(errors,[]);
+ console.log("PASS: 390px Voice Shelf, create draft → audition → play → explicit approval → assign Codec; fixture backend only.");
+}finally{await b.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

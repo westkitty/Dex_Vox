@@ -152,6 +152,7 @@ class Studio:
         fd = os.open(self.db, os.O_CREAT | os.O_WRONLY, 0o600)
         os.close(fd)
         self.renderer = renderer
+        self.shelf = None
         with self.connect() as c:
             c.executescript("""
               CREATE TABLE IF NOT EXISTS scene(id TEXT PRIMARY KEY,title TEXT NOT NULL);
@@ -165,6 +166,8 @@ class Studio:
                 seq INTEGER PRIMARY KEY AUTOINCREMENT,user TEXT NOT NULL,reply TEXT NOT NULL);
             """)
             c.execute("BEGIN IMMEDIATE")
+            if "voice" not in {r["name"] for r in c.execute("PRAGMA table_info(job)")}:
+                c.execute("ALTER TABLE job ADD COLUMN voice TEXT")
             if not c.execute("SELECT 1 FROM scene WHERE id='the-empty-box'").fetchone():
                 c.execute("INSERT INTO scene VALUES('the-empty-box','The Empty Box')")
                 for i, (speaker, line) in enumerate(SCRIPT):
@@ -247,7 +250,8 @@ class Studio:
                 raise Problem("Selected take changed. Refresh before rendering.")
             if c.execute("SELECT COUNT(*) FROM job WHERE status IN ('queued','running')").fetchone()[0] >= 8:
                 raise Problem("Render queue full. Check the existing jobs first.")
-            c.execute("INSERT INTO job VALUES(?,?,?,?,?,'queued',NULL)", (job, lid, row["speaker"], text, expected))
+            voice = self.voice_binding(row["speaker"],c)
+            c.execute("INSERT INTO job VALUES(?,?,?,?,?,'queued',NULL,?)", (job, lid, row["speaker"], text, expected, json.dumps(voice) if voice else None))
             return self._status(c, job)
 
     def recover(self):
@@ -285,7 +289,10 @@ class Studio:
                 return self._status(c, j)
             c.execute("UPDATE job SET status='running' WHERE id=?", (j,))
         try:
-            raw = self.renderer(row["speaker"], row["text"])
+            bound = json.loads(row["voice"]) if row["voice"] else None
+            if bound and not self.shelf:
+                raise Problem("DexDiffusion is not configured. No substitute was used.")
+            raw = self.shelf.render(row["speaker"], row["text"], bound) if bound else self.renderer(row["speaker"], row["text"])
             n, _ = audio_info(raw)
         except Exception as e:
             message = str(e) if isinstance(e, Problem) else "Local render failed; previous take preserved."
@@ -296,7 +303,7 @@ class Studio:
             c.execute("BEGIN IMMEDIATE")
             if self._status(c, j)["status"] == "running":
                 line = self._line(c, row["line"])
-                self._store(c, line, j, row["text"], voice_label(row["speaker"]), raw, n, line["active"] == row["expected"])
+                self._store(c, line, j, row["text"], ("DexDiffusion / "+bound["profile"]) if bound else voice_label(row["speaker"]), raw, n, line["active"] == row["expected"])
                 c.execute("UPDATE job SET status='complete' WHERE id=?", (j,))
             return self._status(c, j)
 
@@ -339,6 +346,17 @@ class Studio:
             raise Problem("Exports are limited to 10 minutes.")
         return canonical_wav(b"".join(audio_info(self.wav(l["active"]))[1] + b"\0" * (l["gap"] * 48) for l in s["lines"]))
 
+    def voice_binding(self, speaker, conn=None):
+        if self.shelf:
+            return self.shelf.binding(speaker)
+        if conn is None:
+            with self.connect() as c:
+                return self.voice_binding(speaker,c)
+        if conn.execute("SELECT 1 FROM sqlite_master WHERE name='shelf_binding'").fetchone() and conn.execute(
+                "SELECT 1 FROM shelf_binding WHERE speaker=?",(speaker,)).fetchone():
+            raise Problem("This slot is bound to DexDiffusion. Start with the Voice Shelf enabled; no substitute was used.")
+        return None
+
     def turn(self, session, speaker, text, model):
         session, text = ident(session), dialogue(text)
         if not isinstance(speaker, str) or speaker not in CAST:
@@ -360,7 +378,8 @@ class Studio:
                 reply = dialogue(json.loads(r.read(131072))["message"]["content"])
         except (OSError, ValueError, KeyError) as e:
             raise Problem("Local Ollama model did not return speech-ready text. No cloud fallback was attempted.") from e
-        raw = self.renderer(speaker, reply)
+        bound = self.voice_binding(speaker)
+        raw = self.shelf.render(speaker,reply,bound) if bound else self.renderer(speaker, reply)
         audio_info(raw)
         with self.connect() as c:
             c.execute("INSERT INTO talk(session,speaker,user,reply) VALUES(?,?,?,?)", (session, speaker, text, reply))

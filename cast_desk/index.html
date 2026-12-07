@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dex Vox · Recording Desk</title><link rel="stylesheet" href="/desk.css"><script defer src="/desk.js"></script></head>
 <body><main><header><p class="stamp">DEX VOX / LOCAL STUDIO</p><h1>Recording Desk</h1><p>Cast a scene. Replace one performance. Keep the rest.</p></header>
-<nav aria-label="Desk view"><button id="sceneTab" aria-pressed="true">Scene</button><button id="talkTab" aria-pressed="false">Talk</button></nav>
+<nav aria-label="Desk view"><button id="sceneTab" aria-pressed="true">Scene</button><button id="talkTab" aria-pressed="false">Talk</button><button id="shelfTab" aria-pressed="false" hidden>Voice Shelf</button></nav>
 <p id="notice" role="status" aria-live="polite"></p>
 <section id="sceneView"><div class="bar"><label>Scene <select id="scenes"></select></label><button id="create">New scene</button><button id="fill">Render missing</button><button id="play">Play scene</button><a id="export" hidden>Download WAV</a></div>
 <form id="newScene" hidden><label>Scene title <input id="title" maxlength="90" required></label><button>Create</button></form>
@@ -13,4 +13,11 @@
 </section>
 <section id="talkView" hidden><h2>Talk to one character</h2><p>Each character has a separate conversation. All voices in this demo are stand-ins. Type a message or enable local push-to-talk.</p>
 <form id="talk"><label>Character <select id="talkSpeaker"></select></label><button id="newTalk" type="button">New conversation</button><label class="full">Say something <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Record</button><button>Send</button></form><p id="talkReply" aria-live="polite"></p></section>
-<footer><audio id="player" controls preload="none" aria-label="Audio playback"></audio><span id="playing"></span></footer></main></body></html>
+<section id="shelfView" hidden><h2>DexDiffusion Voice Shelf</h2>
+<p>Browse voices on this Mac. Drafts stay unapproved until you listen and approve an exact take here.</p>
+<div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener">Open DexDiffusion on this Mac</a></div>
+<form id="bindVoice"><label>Saved voice <select id="savedVoice"></select></label><label>Cast slot <select id="bindSpeaker"></select></label><button>Assign to cast</button></form>
+<details id="designDetails"><summary>Design a new voice</summary><form id="design">
+<label>Name <input id="designName" maxlength="80" required></label><label>Accent <input id="accent" maxlength="150"></label><label>Register <input id="register" maxlength="150"></label><label>Timbre <input id="timbre" maxlength="150"></label><label class="full">Speaking character <textarea id="personality" maxlength="150" required></textarea></label><button>Create draft on DexDiffusion</button></form></details>
+<form id="audition"><label class="full">Audition line <textarea id="auditionText" maxlength="360" required></textarea></label><button>Render two auditions</button><button id="checkRound" type="button" hidden>Check audition</button></form>
+<div id="candidates"></div></section><footer><audio id="player" controls preload="none" aria-label="Audio playback"></audio><span id="playing"></span></footer></main></body></html>
