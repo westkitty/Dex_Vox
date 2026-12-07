@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Dex Vox Take Player</title>
+<style>body{font:16px system-ui;padding:12px}button,a{font:inherit;margin-right:.6em}audio{display:block;margin-top:.8em;width:100%}[hidden]{display:none!important}</style>
+<h2>Dex Vox · Take player</h2><p id="state" role="status">Waiting for a render receipt.</p>
+<button id="check" hidden>Check status</button><button id="load" hidden>Load WAV</button><a id="save" hidden download="dex-vox-take.wav">Download WAV</a>
+<audio controls id="audio" hidden></audio>
+<script>
+"use strict";
+const $=s=>document.querySelector(s),waiters=new Map();
+const block=98304,max=6291456;
+let out, url, serial=0, ready;
+function rpc(method,params,notify=false){
+  const id=++serial,parentWindow=window.parent;
+  if(notify){parentWindow.postMessage({jsonrpc:"2.0",method,params},"*");return;}
+  return new Promise((res,rej)=>{const t=setTimeout(()=>{waiters.delete(id);rej(Error("Timed out"));},12000);
+    waiters.set(id,(k)=>{clearTimeout(t);k.error?rej(Error("Host error")):res(k.result);});
+    parentWindow.postMessage({jsonrpc:"2.0",id,method,params},"*");
+  });
+}
+function paint(receipt){
+  if(!receipt||!/^[-a-z0-9]{1,80}$/.test(receipt.id??""))return;
+  out=receipt;$("#state").textContent="Render "+receipt.status+(receipt.error?": "+receipt.error:".");
+  $("#check").hidden=!["queued","running"].includes(receipt.status);$("#load").hidden=receipt.status!=="complete";
+}
+window.addEventListener("message",({source,data:m})=>{
+  if(source!==window.parent||m?.jsonrpc!=="2.0")return;
+  if(waiters.has(m.id)){const f=waiters.get(m.id);waiters.delete(m.id);f(m);}
+  if(m.method==="ui/notifications/tool-result")paint(m.params?.structuredContent);
+});
+async function call(name,args){
+  if(await ready)return rpc("tools/call",{name,arguments:args});
+  if(window.openai?.callTool)return window.openai.callTool(name,args);
+  throw Error("No host connection.");
+}
+$("#check").onclick=async()=>{try{const r=await call("dex_vox_render_status",{render_id:out.id});paint(r.structuredContent??r);}catch{$("#state").textContent="Status unavailable. No new render was started.";}};
+$("#load").onclick=async()=>{
+  const b=$("#load");b.disabled=true;
+  try{
+    const s=out,t=s.take;if(!t||!/^([a-f0-9]{64})$/.test(t.sha)||!crypto.subtle)throw Error();
+    let all=null;
+    for(let i=0;!all||i*block<all.length;i++){
+      const r=await call("dex_vox_wav_chunk",{render_id:s.id,index:i});
+      const c=(r?._meta??r?.meta)?.chunk;
+      if(c?.index!==i||c.sha!==t.sha||!Number.isInteger(c.bytes)||c.bytes<44||c.bytes>max)throw Error();
+      all??=new Uint8Array(c.bytes);if(c.bytes!==all.length)throw Error();
+      const piece=atob(c.b64);if(piece.length!==Math.min(block,all.length-i*block))throw Error();
+      all.set(Uint8Array.from(piece,x=>x.charCodeAt(0)),i*block);
+    }
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",all)),x=>x.toString(16).padStart(2,"0")).join("");
+    if(hash!==t.sha||out.id!==s.id)throw Error();
+    if(url)URL.revokeObjectURL(url);
+    url=URL.createObjectURL(new Blob([all],{type:"audio/wav"}));
+    $("#audio").src=url;$("#save").href=url;$("#audio").hidden=false;$("#save").hidden=false;
+    $("#state").textContent="Checksum verified. Ready to play or download.";
+  }catch{$("#state").textContent="Audio could not be verified. Try Load WAV again.";}
+  finally{b.disabled=false;}
+};
+window.addEventListener("pagehide",()=>{if(url)URL.revokeObjectURL(url);});
+if(window.openai?.toolOutput)paint(window.openai.toolOutput);
+ready=window.parent!==window?rpc("ui/initialize",{protocolVersion:"2026-01-26",appInfo:{name:"Dex Vox Cast",version:"0.1.0"},appCapabilities:{}}).then(()=>{rpc("ui/notifications/initialized",{},true);return true;},()=>false):Promise.resolve(false);
+</script></html>

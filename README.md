@@ -22,3 +22,7 @@ The launcher owns only its own processes, with traffic bound to loopback (ports 
 ## Provenance
 
 Adapted from [Cristobal Jimenez's realtime-voice-agent](https://github.com/CJimenezVC/realtime-voice-agent/tree/18da4692cb010d3a718d9a49caeac03cf6dbe503). See [LICENSE](LICENSE) for its MIT notice.
+
+## Cast Desk (optional)
+
+See [Dex Vox Cast / Recording Desk](CAST-DESK.md) for the isolated, local multi-character scene editor and optional connector. It does not change the pilot or native Tiger client.
