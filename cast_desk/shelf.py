@@ -94,11 +94,24 @@ class Shelf:
             raise Problem("A person must confirm this exact voice by ear in the Voice Shelf.")
         if not isinstance(speaker,str) or speaker not in CAST or speaker=="tiger":
             raise Problem("Choose a Recording Desk cast member. Tiger is protected.")
+        return self._bind(speaker,pid,fingerprint,reviewed)
+
+    def bind_tiger(self,pid,fingerprint,reviewed,confirmed):
+        if reviewed is not True or confirmed!="Shard-God Tiger":
+            raise Problem("Listen to the exact voice, then type Shard-God Tiger to confirm this assignment.")
+        return self._bind("tiger",pid,fingerprint,True,exclusive=True)
+
+    def _bind(self,speaker,pid,fingerprint,reviewed,exclusive=False):
         self.verify()
         p=self.brief(self.api("/api/voice/profiles/"+key(pid)).get("profile"))
         if not p["ready"] or p["id"]!=pid or p["fingerprint"]!=fingerprint:
             raise Problem("Voice is not ready or its fingerprint changed. Refresh the shelf.")
+        if exclusive and p["approval"]!="approved":
+            raise Problem("Tiger needs the exact voice approved in DexDiffusion, not a ready draft.")
         with self.s.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            if c.execute("SELECT 1 FROM shelf_binding WHERE profile=? AND speaker<>? AND (speaker='tiger' OR ?)",(pid,speaker,exclusive)).fetchone():
+                raise Problem("Tiger's voice must remain separate from other cast slots.")
             c.execute("INSERT OR REPLACE INTO shelf_binding VALUES (?,?,?,?,?)",(speaker,pid,fingerprint,p["engine"],int(reviewed is True)))
         return p
 

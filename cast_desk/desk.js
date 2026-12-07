@@ -130,6 +130,10 @@ $("#mic").onclick=async()=>{
 (async()=>{const r=await request("/api/cast");
   $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;testVoices=r.test_voices;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);option($("#talkSpeaker"),c.id,c.name);}
   if(!r.talk_enabled){$("#talk").querySelector("button:not([type])").disabled=true;$("#talkReply").textContent="Not configured: start with --ollama-model to add local replies.";}
+  const {model_configured,whisper_configured}=r.live_requirements||{};
+  $("#runtimeRequirements").textContent=r.live_enabled?"":!model_configured&&!whisper_configured?"Live Talk is not connected to Ollama or Whisper. Voice Shelf and Recording Desk remain available.":!model_configured?"Live Talk is missing its Ollama connection.":"Live Talk is missing its Whisper connection.";
+  $("#bindSpeaker").value="dexgpt";
+  $("#speaker").value="dexgpt";
   $("#talkSpeaker").value="dexgpt";
   window.voxLive.configure(r.live_enabled,cast.map(c=>r.bound?.[c.id]?{...c,voice:"Manually approved DexDiffusion voice",approved:true}:c),testVoices);window.voxLive.character($("#talkSpeaker").value);
   await loadScenes();if(r.live_enabled)tab(true);
@@ -147,7 +151,12 @@ function voiceStatus(){
   $("#candidates").replaceChildren();$("#checkRound").hidden=true;activeRound=null;
 }
 $("#savedVoice").onchange=voiceStatus;
-$("#bindSpeaker").onchange=()=>{$("#manualReview").checked=false;};
+$("#bindSpeaker").onchange=()=>{
+  $("#manualReview").checked=false;
+  $("#tigerConfirm").value="";
+  $("#tigerConfirmLabel").hidden=$("#bindSpeaker").value!=="tiger";
+  $("#tigerConfirm").required=!$("#tigerConfirmLabel").hidden;
+};
 async function refreshShelf(id){
   const s=await shelf("library");shelfProfiles=s.profiles;const list=$("#savedVoice");
   list.replaceChildren();
@@ -161,7 +170,13 @@ async function refreshShelf(id){
 $("#shelfTab").onclick=()=>{tab(false);$("#sceneView").hidden=true;$("#shelfView").hidden=false;$("#sceneTab").setAttribute("aria-pressed","false");$("#shelfTab").setAttribute("aria-pressed","true");refreshShelf($("#savedVoice").value).catch(err);};
 $("#shelfRefresh").onclick=()=>refreshShelf($("#savedVoice").value).catch(err);
 $("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!p?.ready){notice("Select a ready voice. Listen and approve a take in Voice Shelf first.");return;}
-  try{await shelf("bind",{speaker:$("#bindSpeaker").value,profile_id:p.id,fingerprint:p.fingerprint,reviewed:$("#manualReview").checked});await refreshShelf(p.id);}catch(e){err(e);}
+  try{
+    const speaker=$("#bindSpeaker").value;
+    const settings={speaker,profile_id:p.id,fingerprint:p.fingerprint,reviewed:$("#manualReview").checked};
+    if(speaker==="tiger")await shelf("tiger-bind",{...settings,confirmed:$("#tigerConfirm").value});
+    else await shelf("bind",settings);
+    await refreshShelf(p.id);
+  }catch(e){err(e);}
 };
 $("#design").onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{
   const identity=Object.fromEntries(["accent","register","timbre","personality"].map(k=>[k,$("#"+k).value.trim()]).filter(([,v])=>v));

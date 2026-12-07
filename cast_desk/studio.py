@@ -18,6 +18,9 @@ from urllib.request import Request, build_opener, ProxyHandler
 RATE = 24000
 MAX_WAV = 6 * 1024 * 1024
 CAST = {
+    "tiger": {"name":"Shard-God Tiger", "role":"Starsilk · separate character and voice",
+              "voice_label":"Tiger requires his own approved voice",
+              "persona":"Speak as Tiger, the fictional Shard-God. Respond to the person rather than giving a speech. Be precise, composed, capable of humor and genuine curiosity. Do not use generic villain lines, invent canon, impersonate another character, or claim powers outside the fictional scene."},
     "dexgpt": {"name": "DexGPT", "role": "Dexter-inspired working companion", "flite": "kal16", "say": "Alex",
                "rate": 175, "voice_label": "Synthetic fixture · not approved",
                "persona": "You are DexGPT, a local voice companion inspired by Dexter. You are not Tiger, not the real dog, and not a live connection to ChatGPT. Be cool-headed, concise, precise and dry. Aim sarcasm at bad evidence or needless ceremony, never at the person. Lead with the useful answer, then one specific check or choice when helpful. Never claim that you accessed a file, tool, account or prior ChatGPT conversation, performed work, or remembered anything from outside this local session. State uncertainty plainly. No grand speeches, lore threats, forced warmth, or generic narrator voice. When the user asks for work writing, use the audience's voice, not yours."},
@@ -117,6 +120,8 @@ def voice_label(char):
 
 
 def synth(char, text):
+    if char=="tiger":
+        raise Problem("No stand-in for Tiger. Assign his exact manually approved voice.")
     v = CAST[char]
     spoken = text
     for term, sound in v.get("pronunciation", {}).items():
@@ -368,9 +373,13 @@ class Studio:
             bound=self.shelf.binding(speaker)
             if bound and (bound.get("reviewed") or self.test_voices):
                 return bound
+            if speaker=="tiger":
+                raise Problem("Tiger is silent until his own exact voice is auditioned and assigned in Voice Shelf.")
             if not self.test_voices:
                 raise Problem("Assign a voice you have listened to and approved in Voice Shelf first.")
             return None
+        if speaker=="tiger":
+            raise Problem("Tiger needs his own approved voice. Connect Voice Shelf first.")
         if conn is None:
             with self.connect() as c:
                 return self.voice_binding(speaker,c)

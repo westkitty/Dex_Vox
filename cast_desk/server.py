@@ -184,6 +184,10 @@ class App:
                         count=c.execute("DELETE FROM talk WHERE speaker=?",(speaker,)).rowcount
                 return {"deleted":self.profiles.delete(speaker),"deleted_legacy_text_turns":count}
             raise Problem("Unknown character data action.")
+        if path=="/api/shelf/tiger-bind":
+            if s.shelf is None:
+                raise Problem("Connect Voice Shelf before assigning Tiger.")
+            return s.shelf.bind_tiger(a["profile_id"],a["fingerprint"],a.get("reviewed"),a.get("confirmed"))
         if path.startswith("/api/shelf/"):
             return self.shelf_call(path.split("/")[-1],a)
         if path == "/api/start":
@@ -328,7 +332,7 @@ class Handler(BaseHTTPRequestHandler):
                 f, mime = static[path]
                 return self.payload(200, (HERE / f).read_bytes(), mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
             if path == "/api/cast":
-                return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
+                return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "live_requirements":{"model_configured":bool(app.model),"whisper_configured":bool(app.whisper)}, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
             if path == "/api/scenes":
                 return self.json(200, app.studio.scenes())
             if path.startswith("/api/scene/"):

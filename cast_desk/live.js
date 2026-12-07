@@ -29,7 +29,7 @@
     interrupt.disabled = !["Thinking","Speaking","Transcribing"].includes(phase);
     finishTurn.hidden = !run?.chunk;
   }
-  function voiceReady() { return testVoices || cast.find(x => x.id === character)?.approved === true; }
+  function voiceReady() { return (testVoices && character!=="tiger") || cast.find(x => x.id === character)?.approved === true; }
   function refresh() {
     const c = cast.find(x => x.id === character);
     $("liveIdentity").textContent = c ? c.name : "Choose a character";

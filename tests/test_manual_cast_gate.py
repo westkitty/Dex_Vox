@@ -49,4 +49,23 @@ class ManualGate(unittest.TestCase):
             self.assertNotIn("dex_shelf_bind",names)
         finally:app.close()
 
+    def test_tiger_never_falls_back_and_owner_route_is_exclusive(self):
+        studio=Studio(self.tmp.name,test_voices=True)
+        fx=DexFixture();studio.shelf=Shelf(studio,31337,request=fx)
+        app=App(studio)
+        try:
+            with self.assertRaises(Problem):studio.voice_binding("tiger")
+            req={"profile_id":"ready-voice","fingerprint":"a"*16,"reviewed":True,"confirmed":"Shard-God Tiger"}
+            with self.assertRaises(Problem):app.routes("/api/shelf/tiger-bind",{**req,"confirmed":"Tiger"})
+            fx.profiles["ready-voice"]["approval"]["state"]="draft"
+            with self.assertRaises(Problem):app.routes("/api/shelf/tiger-bind",req)
+            fx.profiles["ready-voice"]["approval"]["state"]="approved"
+            app.routes("/api/shelf/tiger-bind",req)
+            self.assertEqual(studio.voice_binding("tiger")["profile"],"ready-voice")
+            with self.assertRaises(Problem):studio.shelf.bind("codec","ready-voice","a"*16,True)
+            self.assertNotIn("dex_shelf_tiger_bind",{x["name"] for x in app.rpc_tools()})
+            fx.profiles["ready-voice"]["fingerprint"]="b"*16
+            with self.assertRaises(Problem):LiveBackend(studio,"installed","/local").preflight("tiger")
+        finally:app.close()
+
 if __name__=="__main__":unittest.main()
