@@ -10,6 +10,8 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  const captures=process.env.CAPTURE_DIR;
  await p.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4315");
  await p.locator("#talkView").waitFor({state:"visible"});
+ assert.equal(await p.locator("#talkSpeaker").inputValue(),"dexgpt");
+ assert.match(await p.locator("#liveVoiceSource").textContent(),/North American audition/);
  await p.evaluate(()=>document.fonts.ready);
  assert.equal(await p.locator("#listenDock").isHidden(),true);
  if(captures)await p.screenshot({path:captures+"/Dex-Vox-Live-desktop.png"});

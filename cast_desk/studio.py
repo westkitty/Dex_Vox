@@ -18,6 +18,10 @@ from urllib.request import Request, build_opener, ProxyHandler
 RATE = 24000
 MAX_WAV = 6 * 1024 * 1024
 CAST = {
+    "dexgpt": {"name": "DexGPT", "role": "Dexter-inspired working companion", "flite": "kal16", "say": "Alex",
+               "rate": 175, "voice_label": "North American audition · not approved",
+               "persona": "You are DexGPT, a local voice companion inspired by Dexter. You are not Tiger, not the real dog, and not a live connection to ChatGPT. Be cool-headed, concise, precise and dry. Aim sarcasm at bad evidence or needless ceremony, never at the person. Lead with the useful answer, then one specific check or choice when helpful. Never claim that you accessed a file, tool, account or prior ChatGPT conversation, performed work, or remembered anything from outside this local session. State uncertainty plainly. No grand speeches, lore threats, forced warmth, British affectation, or narrator voice. Plainspoken North American delivery. When the user asks for work writing, use the audience's voice, not yours."},
+
     "codec": {"name": "Codec", "role": "Witness and archivist", "flite": "rms", "say": "Daniel",
               "persona": "Precise, earnest and morally unsettled. Ask what happened and distinguish evidence from conjecture. Speak as Codec, with short natural clauses. Do not invent Starsilk canon."},
     "projector": {"name": "Projector Narrator", "role": "Educational Division", "flite": "kal", "say": "Alex",
@@ -109,7 +113,7 @@ def load_cast(path):
 
 
 def voice_label(char):
-    return "Owner-configured local voice" if CAST.get(char, {}).get("custom") else "Local stand-in"
+    return "Owner-configured local voice" if CAST.get(char, {}).get("custom") else CAST.get(char,{}).get("voice_label","Local stand-in")
 
 
 def synth(char, text):
@@ -125,7 +129,7 @@ def synth(char, text):
         try:
             if platform.system() == "Darwin":
                 orig = d / "line.aiff"
-                subprocess.run(["/usr/bin/say", "-v", v["say"], "-f", str(phrase), "-o", str(orig)],
+                subprocess.run(["/usr/bin/say", "-v", v["say"], *(["-r", str(v["rate"])] if v.get("rate") else []), "-f", str(phrase), "-o", str(orig)],
                                check=True, timeout=35, capture_output=True)
                 subprocess.run(["/usr/bin/afconvert", "-f", "WAVE", "-d", "LEI16@24000", "-c", "1",
                                 str(orig), str(out)], check=True, timeout=25, capture_output=True)

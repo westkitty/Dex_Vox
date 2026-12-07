@@ -130,6 +130,7 @@ $("#mic").onclick=async()=>{
 (async()=>{const r=await request("/api/cast");
   $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);option($("#talkSpeaker"),c.id,c.name);}
   if(!r.talk_enabled){$("#talk").querySelector("button:not([type])").disabled=true;$("#talkReply").textContent="Not configured: start with --ollama-model to add local replies.";}
+  $("#talkSpeaker").value="dexgpt";
   window.voxLive.configure(r.live_enabled,cast.map(c=>r.bound?.[c.id]?{...c,voice:"Assigned DexDiffusion voice"}:c));window.voxLive.character($("#talkSpeaker").value);
   await loadScenes();if(r.live_enabled)tab(true);
 })().catch(err);
