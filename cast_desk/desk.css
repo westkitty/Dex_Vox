@@ -20,3 +20,5 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 .privacy{margin-top:.5rem}.privacy summary{color:var(--muted);font-size:.84rem;font-weight:600}.privacy p{margin-bottom:.55rem}
 
 .approval-check{width:100%;min-height:44px;color:var(--ink);font-size:.93rem}.approval-check input{accent-color:var(--gold);width:1.15rem;height:1.15rem;flex:none}
+
+.live-settings{display:grid;gap:.35rem;min-width:0}.live-settings>label{font-size:.86rem;color:var(--muted);margin-top:.35rem}.live-settings select{width:100%;min-width:0}.live-settings #liveDeviceHint{margin:.25rem 0 .5rem}.live-settings #liveAdvancedSettings{min-width:0}

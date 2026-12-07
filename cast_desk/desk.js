@@ -89,7 +89,7 @@ $("#newScene").onsubmit=async e=>{e.preventDefault();if(busy)return;try{const s=
 $("#add").onsubmit=async e=>{e.preventDefault();if(busy)return;try{await request("/api/line",{scene_id:current.id,speaker:$("#speaker").value,text:$("#text").value,gap:Number($("#gap").value)});$("#text").value="";await show();}catch(e){err(e);}};
 $("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.ready)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
 $("#play").onclick=()=>play("/mix/"+current.id,current.title).catch(err);
-function tab(talk){if(!talk)window.voxLive.away();$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
+function tab(talk){window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk)window.voxLive.away();$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
 $("#sceneTab").onclick=()=>tab(false);$("#talkTab").onclick=()=>tab(true);
 function stopAudio(){$("#listenDock").hidden=true;player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";}
 $("#newTalk").onclick=()=>{if(recorder?.state==="recording")recorder.stop();conversation=crypto.randomUUID();$("#talkReply").textContent="";stopAudio();notice("New local conversation.");};
@@ -178,6 +178,7 @@ async function roundStatus(){
     b.onclick=async()=>{try{
       const x=await shelf("listen",{...receipt,artifact_id:c.id});
       await play("/shelf-audio/"+x.id,b.textContent);
+      window.voxVoiceComparison?.(b.parentElement,"/shelf-audio/"+x.id);
       approve.disabled=false;
     }catch(e){err(e);}};
     approve.onclick=async()=>{if(!confirm("Approve only candidate "+(i+1)+" as the identity for this draft?"))return;
@@ -186,7 +187,7 @@ async function roundStatus(){
     line.append(b,approve);return line;
   }));
 }
-$("#audition").onsubmit=async e=>{e.preventDefault();const p=getVoice();const b=e.submitter;b.disabled=true;try{
+$("#audition").onsubmit=async e=>{e.preventDefault();const p=getVoice();const b=e.submitter;window.dispatchEvent(new Event("vox:shelf-leave"));b.disabled=true;try{
   if(!p)throw Error("Choose a draft voice first.");activeRound=await shelf("audition",{request_id:crypto.randomUUID(),profile_id:p.id,text:$("#auditionText").value});
   $("#checkRound").hidden=false;await roundStatus();
 }catch(e){err(e);}finally{b.disabled=false;}};

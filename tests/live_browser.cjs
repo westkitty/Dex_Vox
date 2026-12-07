@@ -7,17 +7,34 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  try{
  const p=await b.newPage({viewport:{width:1280,height:880}});
  const issues=[];p.on("pageerror",e=>issues.push(e.message));
+ await p.addInitScript(() => {
+   window.proof = {streams:[],receipts:[]};
+   const media = navigator.mediaDevices;
+   const original = media.getUserMedia.bind(media);
+   media.getUserMedia = async options => {
+     const stream = await original(options);
+     proof.streams.push(stream);
+     return stream;
+   };
+   window.addEventListener("vox:receipt", e => proof.receipts.push(e.detail));
+ });
  const captures=process.env.CAPTURE_DIR;
  await p.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4315");
  await p.locator("#talkView").waitFor({state:"visible"});
  assert.equal(await p.locator("#talkSpeaker").inputValue(),"dexgpt");
- assert.match(await p.locator("#liveVoiceSource").textContent(),/North American audition/);
+ assert.match(await p.locator("#liveVoiceSource").textContent(),/not approved|no approved|stand-in/i);
  await p.evaluate(()=>document.fonts.ready);
  assert.equal(await p.locator("#listenDock").isHidden(),true);
  if(captures)await p.screenshot({path:captures+"/Dex-Vox-Live-desktop.png"});
  await p.setViewportSize({width:390,height:844});
  if(captures)await p.screenshot({path:captures+"/Dex-Vox-Live-phone.png"});
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await p.locator("#liveSettings > summary").click();
+ assert.equal(await p.locator("#liveTurnEnd").inputValue(),"560");
+ await p.getByLabel("Wait after speaking").selectOption("300");
+ assert.equal(await p.getByLabel("Wait after speaking").inputValue(),"300");
+ assert.equal(await p.getByLabel("Microphone").inputValue(),"");
+ await p.locator("#liveSettings > summary").click();
  if(process.env.DEX_LONG_REPLY){
    let micTurns=0;
    p.on("request",r=>{if(r.url().endsWith("/api/live/utterance"))micTurns++;});
@@ -33,6 +50,33 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    console.log("PASS: simulated headphone speech barged in and started a new microphone turn.");
    return;
  }
+ if(process.env.DEX_RECOVERY_TEST) {
+   let inject = false, aborted = false, staleGeneration, recoveredGeneration;
+   await p.route("**/api/live/poll", async route => {
+     if (inject && !aborted) { aborted = true; await route.abort("internetdisconnected"); return; }
+     const response = await route.fetch();
+     const payload = await response.json();
+     if (!aborted && payload.events?.some(e => e.type === "audio")) {
+       staleGeneration = payload.turn;
+       inject = true;
+     }
+     await route.fulfill({response});
+   });
+   p.on("response", async response => {
+     if (response.ok() && response.url().endsWith("/api/live/interrupt")) recoveredGeneration = (await response.json()).turn;
+   });
+   await p.getByRole("button",{name:"Start conversation"}).click();
+   await p.getByText("Connection restored. Speak again when ready.",{exact:true}).waitFor({timeout:14000});
+   assert(aborted);
+   for(let i=0;i<10&&!recoveredGeneration;i++)await p.waitForTimeout(50);
+   assert(recoveredGeneration>staleGeneration,"reconnect invalidated the original reply");
+   const nextAck=await p.waitForResponse(r=>r.ok()&&r.url().endsWith("/api/live/heard"),{timeout:20000});
+   assert(nextAck.request().postDataJSON().turn>recoveredGeneration,"played reply must belong to fresh microphone input");
+   await p.getByRole("button",{name:"End conversation"}).click();
+   assert.deepEqual(issues,[]);
+   console.log("PASS: connection loss invalidated an in-flight reply; fresh speech played without replay.");
+   return;
+ }
  let heard;
  const ack=p.waitForResponse(r=>r.url().endsWith("/api/live/heard")&&r.ok(),{timeout:25000}).then(r=>r.json()).then(v=>heard=v.heard);
  await p.getByRole("button",{name:"Start conversation"}).click();
@@ -44,12 +88,41 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  await p.getByText("Interrupted. Listening…",{exact:true}).waitFor({timeout:4000});
  await p.getByRole("button",{name:"End conversation"}).click();
  await p.getByText("Conversation ended. Mic off.",{exact:true}).waitFor();
+ await p.waitForFunction(() => proof.receipts.length > 0);
+ const timing = await p.evaluate(() => proof.receipts[0]);
+ assert.equal(timing[0].source,"synthetic");
+ assert(timing.some(t=>t.kind==="turn" && t.outcome==="played" && t.mic_to_ear_ms>0),"audio output clock timing");
+ assert(timing.some(t=>t.kind==="turn" && t.outcome==="interrupted"),"interrupted turn recorded without text");
+ await p.getByRole("button",{name:"Start conversation"}).click();
+ await p.locator("#liveStatus").filter({hasText:"Listening"}).waitFor({timeout:8000});
+ await p.evaluate(() => proof.streams.at(-1).getAudioTracks()[0].dispatchEvent(new Event("ended")));
+ await p.getByText("Microphone disconnected. Choose a device and start again.",{exact:true}).waitFor();
+ assert.equal(await p.evaluate(() => proof.streams.at(-1).getAudioTracks()[0].readyState),"ended");
+ const begin=p.waitForResponse(r=>r.ok()&&r.url().endsWith("/api/live/start"));
+ await p.getByRole("button",{name:"Start conversation"}).click();
+ const before=await (await begin).json();
+ await p.locator("#liveStatus").filter({hasText:"Listening"}).waitFor({timeout:8000});
+ const transfer=await p.evaluate(() => voxLive.toTranscript());
+ assert.equal(transfer.session,before.session,"same conversation after switching to text");
+ assert.equal(transfer.text_only,true);
+ assert.equal(await p.evaluate(() => proof.streams.at(-1).getAudioTracks()[0].readyState),"ended");
+ await p.evaluate(async token => {
+   const live=(action,data)=>fetch("/api/live/"+action,{method:"POST",headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:token,...data})}).then(r=>r.json());
+   const s=await live("text",{text:"Test continuity when the microphone has stopped."});
+   let cursor=0;
+   for(let i=0;i<8;i++){
+     const p=await live("poll",{cursor});cursor=p.cursor;
+     if(p.events.some(e=>e.type==="audio")) throw Error("Transcript continuation synthesized audio.");
+     if(p.events.some(e=>e.type==="transcript"&&e.turn===s.turn)) { await live("close",{});return; }
+   }
+   throw Error("Transcript continuation did not reply.");
+ },transfer.session);
  await p.getByRole("button",{name:"Voice Shelf"}).click();
  await p.locator("#savedVoice option").first().waitFor({state:"attached"});
  if(captures)await p.screenshot({path:captures+"/Dex-Vox-Shelf-phone.png"});
  await p.getByRole("button",{name:"Recording Desk"}).click();
  if(captures)await p.screenshot({path:captures+"/Dex-Vox-Desk-phone.png"});
  assert.deepEqual(issues,[]);
- console.log("PASS: real Chromium MediaStream + AudioWorklet using synthetic speech; automatic turns; playback ACK; interrupt; end; 390px fit.");
+ console.log("PASS: real Chromium MediaStream + AudioWorklet with synthetic input; adjustable silence; playback ACK and timing; manual interruption; device loss and restart; transcript continuation; 390px fit.");
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -2,6 +2,7 @@
 import asyncio, hmac, json, os, re, sqlite3, uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
+from pilot_startup import warm_whisper
 from fastapi import FastAPI, WebSocket
 from fastapi.responses import FileResponse
 from loguru import logger
@@ -158,8 +159,7 @@ class Completion(FrameProcessor):
 
 @asynccontextmanager
 async def warm(app):
-    import mlx_whisper
-    mlx_whisper.transcribe(str(ROOT/"question.wav"),path_or_hf_repo=str(baseline.WHISPER),language="en")
+    warm_whisper(baseline.WHISPER)
     await warm_mlx()
     yield
 app=FastAPI(lifespan=warm,docs_url=None,redoc_url=None,openapi_url=None)

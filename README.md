@@ -19,6 +19,16 @@ A local-first spoken conversation pilot for macOS: **Shard-God Tiger**. The MacB
 
 The launcher owns only its own processes, with traffic bound to loopback (ports 11439 and 17860 on the model host), a fresh handshake per app launch, and SSH forwarding. The microphone is active only during the session you start. Session text lives in the model host's ignored `.local` directory. The current audio path uses turn-taking rather than acoustic echo cancellation.
 
+The native launcher and the standalone PCM WebSocket pilot warm the pinned local
+Whisper model with one second of in-memory silence. They do not expect
+`question.wav`, use the microphone for startup, create a recording, download a
+replacement, or change the selected voice. Their health endpoints only respond
+after startup completes. If startup fails, check the local server log path
+printed by the launcher and verify the pinned model assets and Python environment.
+
+Fixture regression (no Mac, mic, model weights, or voice service required;
+requires NumPy): `python3 -m unittest discover -s tests -p test_pilot_startup.py`.
+
 ## Provenance
 
 Adapted from [Cristobal Jimenez's realtime-voice-agent](https://github.com/CJimenezVC/realtime-voice-agent/tree/18da4692cb010d3a718d9a49caeac03cf6dbe503). See [LICENSE](LICENSE) for its MIT notice.

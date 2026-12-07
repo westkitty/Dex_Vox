@@ -1,0 +1,216 @@
+"use strict";
+(()=>{
+  const byId=id=>document.getElementById(id);
+  const api=(part,args={})=>fetch("/api/"+part,{method:"POST",headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify(args)}).then(async r=>{
+    const data=await r.json();if(!r.ok)throw Error(data.error||"Dex Vox could not complete that action.");return data;
+  });
+  const el=(tag,text)=>{const v=document.createElement(tag);if(text)v.textContent=text;return v;};
+  function button(root,title,fun){const b=el("button",title);b.type="button";b.onclick=fun;root.append(b);return b;}
+  function field(root,title,tag,id){const label=el("label",title+" "),v=el(tag);if(id)v.id=id;label.append(v);root.append(label);return v;}
+  function download(name,data){
+    const u=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)+"\n"],{type:"application/json"}));
+    const a=el("a");a.download=name;a.href=u;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500);
+  }
+  const root=byId("liveAdvancedSettings");
+  if(!root)return;
+  const msg=el("p");msg.setAttribute("role","status");
+  const models=field(root,"Ollama model for this session","select","liveModel");
+  const defaultOpt=el("option","Configured default");defaultOpt.value="";models.append(defaultOpt);
+  let character=null, session=null, textRun=null, lastReceipt=null, loadedRecaps=[], profileSerial=0;
+  const modelInfo=el("p","No model loaded by this screen.");root.append(modelInfo);
+  button(root,"List installed models",wrap(async()=>{
+    const names=await api("live/models");
+    const old=models.value;models.replaceChildren(defaultOpt);
+    for(const name of names.installed){const o=el("option",name);o.value=name;models.append(o);}
+    if(names.installed.includes(old))models.value=old;
+    modelInfo.textContent=names.default?"Configured default: "+names.default:"No local model configured.";
+  }));
+  const warm=field(root,"Warm selected model on start (90-second Ollama keep-alive)","input","liveWarm");warm.type="checkbox";
+  const noHistory=field(root,"No history for this session","input","liveNoHistory");noHistory.type="checkbox";
+  const recap=field(root,"Continuity notes","select","liveRecap");
+  const details=el("details");details.append(el("summary","Edit this character’s private profile"));root.append(details);
+  const prompt=field(details,"Character instructions","textarea","profilePrompt");
+  const terms=field(details,"Pronunciations: one per line, written = spoken","textarea","profilePronunciations");
+  const defaultPrivate=field(details,"Default to no history","input","profileNoHistory");defaultPrivate.type="checkbox";
+  button(details,"Save character settings",wrap(async()=>{
+    const speaker=needCharacter();
+    const pronunciation=terms.value.split("\n").filter(l=>l.trim()).map(line=>{
+      const i=line.indexOf("=");if(i<1)throw Error("Use written = spoken for each pronunciation.");
+      return {text:line.slice(0,i).trim(),spoken:line.slice(i+1).trim()};
+    });
+    await api("profile/update",{speaker,settings:{prompt:prompt.value,pronunciation,no_history:defaultPrivate.checked}});
+    await loadProfile();msg.textContent="Character settings saved. New calls use these changes.";
+  }));
+  const recapName=field(details,"Recap name","input","recapName");
+  const recapText=field(details,"Recap notes","textarea","recapText");
+  button(details,"Save recap",wrap(async()=>{
+    const result=await api("profile/save-recap",{speaker:needCharacter(),name:recapName.value,text:recapText.value,recap_id:recap.value||null});
+    await loadProfile(result.id);
+    msg.textContent="Continuity notes saved locally.";
+  }));
+  button(details,"Remove selected recap",wrap(async()=>{
+    if(!recap.value)return;
+    if(!confirm("Remove the selected continuity recap?"))return;
+    await api("profile/remove-recap",{speaker:needCharacter(),recap_id:recap.value});await loadProfile("");
+  }));
+  button(details,"Export private character data",wrap(async()=>download("dex-vox-character.json",await api("profile/export",{speaker:needCharacter()}))));
+  button(details,"Delete private character data",wrap(async()=>{
+    const speaker=needCharacter();
+    if(!confirm("Delete this character’s private settings, recaps, and older text conversations? Scene recordings and voice binding stay intact."))return;
+    await endText();
+    await api("profile/delete",{speaker});await loadProfile("");
+    msg.textContent="Private character data deleted.";
+  }));
+  const discard=el("p","No-history avoids recall and storage of conversation turns. Named notes are only saved by hand. DexDiffusion may retain reply audio.");details.append(discard);
+  const diag=el("details");diag.append(el("summary","Call diagnostics (no conversation content)"));root.append(diag);
+  const stats=el("pre");diag.append(stats);
+  button(diag,"Check model and timing",wrap(async()=>{
+    const token=session?.session||textRun?.session;if(!token)throw Error("Start a conversation first.");
+    const result=await api("live/diagnostics",{session:token});stats.textContent=JSON.stringify(result,null,2);
+  }));
+  const exportReceipt=button(diag,"Download timing report",wrap(()=>{
+    if(!lastReceipt)throw Error("End a microphone call before exporting.");
+    download("dex-vox-timing.json",lastReceipt);
+  }));exportReceipt.disabled=true;
+  const textSection=el("details");textSection.append(el("summary","Continue without audio"));root.append(textSection);
+  button(textSection,"Start or switch to text",wrap(startText));
+  const form=el("form");form.hidden=true;
+  const text=field(form,"Message","textarea","liveTranscriptInput");text.maxLength=700;text.required=true;
+  const send=el("button","Send text");form.append(send);
+  const log=el("div");log.setAttribute("aria-live","polite");
+  textSection.append(form,log);
+  button(textSection,"End text conversation",wrap(endText));
+  root.append(msg);
+  window.voxLive.selectedOptions=()=>({model:models.value||null,recap_id:!noHistory.checked&&recap.value||null,no_history:noHistory.checked,warm:warm.checked});
+  function needCharacter(){if(!character)throw Error("Choose a character first.");return character;}
+  function wrap(fn){return async(e)=>{try{await fn(e);}catch(error){msg.textContent=error.message;}};}
+  function paintRecap(){
+    const d=loadedRecaps.find(r=>r.id===recap.value);
+    recapName.value=d?.name||"";recapText.value=d?.text||"";
+  }
+  recap.onchange=paintRecap;
+  async function loadProfile(choice=recap.value){
+    const who=character;if(!who)return;
+    const version=++profileSerial;
+    const result=await api("profile/read",{speaker:who});
+    if(version!==profileSerial||who!==character)return;
+    const s=result.settings;
+    prompt.value=s.prompt||"";
+    terms.value=s.pronunciation.map(x=>x.text+" = "+x.spoken).join("\n");
+    noHistory.checked=s.no_history;defaultPrivate.checked=s.no_history;
+    loadedRecaps=result.recaps;
+    const none=el("option","No recap");none.value="";recap.replaceChildren(none);
+    for(const d of loadedRecaps){const option=el("option",d.name);option.value=d.id;recap.append(option);}
+    recap.value=loadedRecaps.some(d=>d.id===choice)?choice:"";paintRecap();
+  }
+  async function startText(){
+    if(textRun)return;
+    const speaker=needCharacter();
+    const result=session?.session && window.voxLive.toTranscript
+      ? await window.voxLive.toTranscript()
+      : await api("live/start",{speaker,...window.voxLive.selectedOptions(),text_only:true});
+    if(speaker!==character){await api("live/close",{session:result.session});return;}
+    const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false};
+    textRun=run;form.hidden=false;log.replaceChildren();
+    msg.textContent="Transcript only. Microphone and voice playback are off.";text.focus();
+    pollText(run);
+  }
+  form.onsubmit=wrap(async e=>{
+    e.preventDefault();const run=textRun;if(!run||run.sending)return;
+    run.sending=true;send.disabled=true;
+    try{
+      const accepted=await api("live/text",{session:run.session,text:text.value});
+      run.generation=accepted.turn;text.value="";
+    }finally{run.sending=false;send.disabled=false;}
+  });
+  async function pollText(run){
+    try{
+      while(textRun===run){
+        const results=await api("live/poll",{session:run.session,cursor:run.cursor});
+        if(textRun!==run)return;
+        if(results.closed)break;
+        if(run.sending&&results.events.length){await new Promise(r=>setTimeout(r,40));continue;}
+        run.cursor=results.cursor;
+        for(const event of results.events){
+          if(event.turn!==run.generation)continue;
+          if(event.type==="transcript"){
+            log.append(el("p","You: "+event.input),el("p",event.reply));
+            while(log.childElementCount>12)log.firstElementChild.remove();
+          }
+          if(event.type==="error")msg.textContent=event.detail;
+        }
+      }
+    }catch(e){if(textRun===run)msg.textContent=e.message;}
+    if(textRun===run)await endText();
+  }
+  async function endText(){
+    const run=textRun;textRun=null;form.hidden=true;log.replaceChildren();text.value="";
+    if(run)await api("live/close",{session:run.session}).catch(()=>{});
+  }
+  window.addEventListener("vox:character",e=>{character=e.detail;endText();loadProfile("").catch(error=>{msg.textContent=error.message;});});
+  window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();});
+  window.addEventListener("vox:away",()=>{endText();});
+  window.addEventListener("vox:receipt",e=>{if(Array.isArray(e.detail)){lastReceipt=e.detail;exportReceipt.disabled=false;}});
+  window.addEventListener("pagehide",()=>{if(textRun)fetch("/api/live/close",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:textRun.session})}).catch(()=>{});});
+  // Audition-only comparison: use the exact candidate the owner clicked and an
+  // owner-supplied reference, decoded in this browser and never uploaded.
+  let context=null,comparison=null,source=null,clipPath=null,revision=0;
+  function clearComparison(){
+    revision++;comparison=null;clipPath=null;
+    if(source){try{source.stop();}catch{}source=null;}
+    if(context){context.close().catch(()=>{});context=null;}
+    byId("voiceABComparison")?.remove();
+  }
+  window.addEventListener("vox:shelf-leave",clearComparison);
+  window.addEventListener("pagehide",clearComparison);
+  window.voxVoiceComparison=(container,url)=>{
+    if(!/^\/shelf-audio\/[a-f0-9]{64}$/.test(url))return;
+    if(source){try{source.stop();}catch{}source=null;}
+    clipPath=url;comparison=null;revision++;
+    let panel=byId("voiceABComparison");
+    if(panel){panel.remove();}panel=el("details");panel.id="voiceABComparison";panel.open=true;
+    panel.append(el("summary","Compare this take with your own recording"),
+      el("p","Use the same line in both takes. The reference stays in this tab. Matched volume does not approve a voice."));
+    const file=field(panel,"Your reference WAV","input","voiceABReference");file.type="file";file.accept=".wav,audio/wav";
+    const feedback=el("p");feedback.setAttribute("role","status");panel.append(feedback);
+    button(panel,"Play A · Your recording",()=>playAB(0));
+    button(panel,"Play B · This take",()=>playAB(1));
+    file.onchange=()=>{comparison=null;revision++;if(source){try{source.stop();}catch{}source=null;}feedback.textContent="";};
+    container.append(panel);
+    async function playAB(i){
+      try{
+        const own=file.files[0];if(!own||own.size>16_777_216)throw Error("Choose a reference WAV up to 16 MiB.");
+        const mine=++revision;
+        byId("player").pause();
+        if(!context)context=new AudioContext();
+        const audio=context;
+        await audio.resume();
+        if(!comparison){
+          const fetchResult=await fetch(clipPath);
+          if(!fetchResult.ok)throw Error("The selected take is no longer available.");
+          const buffers=await Promise.all([own.arrayBuffer(),fetchResult.arrayBuffer()].map(b=>b.then(bytes=>audio.decodeAudioData(bytes))));
+          if(buffers.some(b=>b.duration>120))throw Error("Use a clip up to 120 seconds.");
+          const levels=buffers.map(level);
+          if(levels.some(l=>!l.rms))throw Error("Both samples need audible speech.");
+          const target=Math.min(.12,...levels.map(l=>.85*l.rms/l.peak));
+          if(mine!==revision)return;
+          comparison={buffers,gains:levels.map(l=>target/l.rms)};
+        }
+        if(mine!==revision)return;
+        if(source)try{source.stop();}catch{}
+        source=context.createBufferSource();source.buffer=comparison.buffers[i];
+        const gain=context.createGain();gain.gain.value=comparison.gains[i];
+        source.connect(gain).connect(context.destination);source.start();
+        feedback.textContent=i?"B playing at matched level.":"A playing at matched level.";
+      }catch(e){feedback.textContent=e.message;}
+    }
+  };
+  function level(buffer){
+    let power=0,active=0,peak=0;
+    for(let c=0;c<buffer.numberOfChannels;c++){
+      const data=buffer.getChannelData(c);
+      for(const sample of data){const a=Math.abs(sample);peak=Math.max(a,peak);if(a>=.006){power+=a*a;active++;}}
+    }
+    return {rms:active?Math.sqrt(power/active):0,peak};
+  }
+})();

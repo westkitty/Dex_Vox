@@ -3,16 +3,19 @@ from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 import base64
 import json
+import platform
 from threading import Condition, Event, Lock
 import time
 from urllib.request import Request, build_opener, ProxyHandler
 import uuid
 
+from .profiles import pronunciations_for
 from .studio import CAST, Problem, audio_info, dialogue
 
 
 MIC_RATE = 16000
 MAX_MIC = MIC_RATE * 2 * 15
+IDLE_SECONDS = 90
 
 
 def sentences(parts, stop):
@@ -52,7 +55,8 @@ class LiveBackend:
         # Fail before opening a mic if a previously assigned voice is now disconnected.
         bound=self.studio.voice_binding(speaker)
         if bound:
-            self.studio.shelf.verify()
+            self.studio.shelf.validate_binding(bound)
+        return bound
 
     def hear(self, pcm, stop):
         with self.asr_lock:
@@ -68,9 +72,42 @@ class LiveBackend:
             except Exception as e:
                 raise Problem("The local MLX Whisper model could not transcribe the turn.") from e
 
-    def generate(self, messages, stop):
+    def ollama(self, path, data=None, timeout=4):
+        req=Request("http://127.0.0.1:11434"+path, data=None if data is None else json.dumps(data).encode(),
+                    headers={"Content-Type":"application/json"})
+        try:
+            with build_opener(ProxyHandler({})).open(req,timeout=timeout) as r:
+                return json.loads(r.read(262144))
+        except (OSError, ValueError) as e:
+            raise Problem("The local Ollama service could not confirm the model.") from e
+
+    def models(self):
+        return sorted({m["name"] for m in self.ollama("/api/tags").get("models",[])
+                       if isinstance(m,dict) and isinstance(m.get("name"),str)})
+
+    def selected_model(self, requested=None):
+        selected=self.model if requested is None else requested
+        if not isinstance(selected,str) or not 0<len(selected)<=180:
+            raise Problem("Choose an installed Ollama model.")
+        names=self.models()
+        if selected not in names and ":" not in selected and selected+":latest" in names:
+            selected+=":latest"
+        if selected not in names:
+            raise Problem("The selected model is not installed on this computer.")
+        return selected
+
+    def loaded(self, selected):
+        return selected in {m.get("name") for m in self.ollama("/api/ps").get("models",[]) if isinstance(m,dict)}
+
+    def warm(self, selected):
+        answer=self.ollama("/api/generate",{"model":selected,"keep_alive":"90s","stream":False},timeout=35)
+        if answer.get("error") or not self.loaded(selected):
+            raise Problem("Ollama did not confirm a warm model.")
+        return {"loaded":selected,"idle_seconds":IDLE_SECONDS}
+
+    def generate(self, messages, stop, model=None, warm=False):
         req=Request("http://127.0.0.1:11434/api/chat",headers={"Content-Type":"application/json"},
-                    data=json.dumps({"model":self.model,"messages":messages,"stream":True,
+                    data=json.dumps({"model":model or self.model,"messages":messages,"stream":True,**({"keep_alive":"90s"} if warm else {}),
                                      "options":{"num_predict":100,"num_ctx":2048}}).encode())
         try:
             with build_opener(ProxyHandler({})).open(req,timeout=45) as r:
@@ -91,19 +128,30 @@ class LiveBackend:
             if not stop.is_set():
                 raise Problem("Local Ollama did not complete this turn.") from e
 
-    def say(self, speaker, sentence, stop):
+    def say(self, speaker, sentence, stop, pinned=None):
         with self.tts_lock:
             if stop.is_set():
                 return b""
             bound=self.studio.voice_binding(speaker)
+            if pinned!=bound:
+                raise Problem("The approved cast voice changed. Start a new conversation; no substitute was used.")
             if bound:
                 return self.studio.shelf.render(speaker,sentence,bound,stop=stop)
             return self.studio.renderer(speaker,sentence)
 
 
 class LiveSession:
-    def __init__(self, character, backend):
+    def __init__(self, character, backend, *, model=None, settings=None, recap="", no_history=False,
+                 text_only=False, warm=False, synthetic=False, pinned_voice=None):
         self.character,self.backend=character,backend
+        self.model,self.settings,self.recap=model,settings or {},recap
+        self.no_history,self.text_only,self.warm=no_history,text_only,warm
+        self.pinned_voice=pinned_voice
+        self.synthetic=synthetic or platform.system()!="Darwin"
+        self.opened=time.monotonic()
+        self.receipt_id=uuid.uuid4().hex
+        self.metrics={}
+        self.latest_ack=None
         self.cv=Condition()
         self.events = deque(maxlen=8)
         self.seq=0
@@ -124,7 +172,9 @@ class LiveSession:
             if kind=="audio":
                 # Bound queued audio if playback/client has stopped collecting.
                 ok=self.cv.wait_for(lambda: self.done or gen!=self.turn or len(self.events)<6,timeout=8)
-                if not ok or self.done or gen!=self.turn:
+                if not ok:
+                    raise Problem("Playback stopped collecting audio. No reply was marked heard.")
+                if self.done or gen!=self.turn:
                     return
             self.seq+=1
             self.events.append({"seq":self.seq,"turn":gen,"type":kind,**data})
@@ -132,6 +182,8 @@ class LiveSession:
 
     def _interrupt(self):
         self.stop.set()
+        if self.active and self.turn in self.metrics:
+            self._terminal(self.turn,"interrupted")
         self.turn+=1
         self.active=False
         self.events.clear()
@@ -145,8 +197,16 @@ class LiveSession:
             return {"turn":self._interrupt()}
 
     def submit(self, pcm):
+        if self.text_only:
+            raise Problem("This conversation is transcript-only.")
         if not isinstance(pcm,bytes) or not MIC_RATE//2<=len(pcm)<=MAX_MIC or len(pcm)%2:
             raise Problem("Speak for at least a short phrase and no more than 15 seconds.")
+        return self._submit(pcm)
+
+    def submit_text(self, text):
+        return self._submit(dialogue(text))
+
+    def _submit(self, value):
         with self.cv:
             if self.done:raise Problem("Conversation is closed.")
             if time.monotonic()-self.last_turn_mono<.34:
@@ -155,42 +215,68 @@ class LiveSession:
             gen=self._interrupt()
             self.stop=stop=Event()
             self.active=True
-            past=list(self.heard)
+            self.last_use=time.monotonic()
+            self.metrics[gen]={"utterance": "typed" if isinstance(value,str) else "mic"}
+            if len(self.metrics)>300:
+                del self.metrics[min(self.metrics)]
+            past=[] if self.no_history else list(self.heard)
             # Bound pending work: stop/cancel older queued futures, not the running ASR.
             prior=getattr(self,"future",None)
             if prior:prior.cancel()
-            self.future=self.work.submit(self._run,gen,stop,pcm,past)
+            self.future=self.work.submit(self._run,gen,stop,value,past)
         return {"turn":gen}
 
     def _run(self,gen,stop,pcm,past):
         then=time.monotonic()
         try:
             if stop.is_set():return
-            self._event("transcribing",gen)
-            text=self.backend.hear(pcm,stop).strip()
+            if isinstance(pcm,str):
+                text=pcm
+            else:
+                self._event("transcribing",gen)
+                text=self.backend.hear(pcm,stop).strip()
+            self._stat(gen,asr_ms=round(1000*(time.monotonic()-then)))
             if stop.is_set():return
             if not text:
                 self._event("empty",gen)
                 return
             text=dialogue(text[:700])
             self._event("thinking",gen)
-            prompt=CAST[self.character]["persona"]+" Speak briefly, in natural sentences. You are having a voice conversation; no gestures, markdown, or stage directions."
+            prompt=(self.settings.get("prompt") or CAST[self.character]["persona"])+" Speak briefly, in natural sentences. You are having a voice conversation; no gestures, markdown, or stage directions."
+            if self.recap and not self.no_history:
+                prompt+="\nOwner-authored continuity notes: "+self.recap
             messages=[{"role":"system","content":prompt}]
             for u,a in past:
                 messages.extend([{"role":"user","content":u},{"role":"assistant","content":a}])
             messages.append({"role":"user","content":text})
             spoken=[]
             count=0
-            for sentence in sentences(self.backend.generate(messages,stop),stop):
+            parts=self.backend.generate(messages,stop,model=self.model,warm=self.warm) if isinstance(self.backend,LiveBackend) else self.backend.generate(messages,stop)
+            for sentence in sentences(parts,stop):
                 if stop.is_set() or len(spoken)>=5:break
-                wav=self.backend.say(self.character,sentence,stop)
+                if self.text_only:
+                    spoken.append(sentence)
+                    continue
+                line=pronunciations_for(sentence,self.settings.get("pronunciation",[]))
+                wav=(self.backend.say(self.character,line,stop,pinned=self.pinned_voice)
+                     if isinstance(self.backend,LiveBackend) else self.backend.say(self.character,line,stop))
                 if stop.is_set():return
                 n,audio=audio_info(wav)
                 count+=n
+                if not spoken:
+                    self._stat(gen,first_buffer_ms=round(1000*(time.monotonic()-then)))
                 self._event("audio",gen,wav=base64.b64encode(wav).decode("ascii"),samples=n,
                             first_ms=round(1000*(time.monotonic()-then)) if not spoken else None)
                 spoken.append(sentence)
-            if not stop.is_set() and count:
+            if not stop.is_set() and self.text_only and spoken:
+                reply=" ".join(spoken)
+                with self.cv:
+                    if gen==self.turn and not self.done:
+                        if not self.no_history:
+                            self.heard.append((text,reply))
+                        self._terminal(gen,"transcript")
+                self._event("transcript",gen,input=text,reply=reply)
+            elif not stop.is_set() and count:
                 with self.cv:
                     if gen==self.turn and not self.done:
                         self.pending=(gen,count,text," ".join(spoken))
@@ -201,11 +287,62 @@ class LiveSession:
             self._event("error",gen,detail=str(e) if isinstance(e,Problem) else "The local voice pipeline stopped.")
         finally:
             with self.cv:
-                if gen==self.turn:self.active=False
+                if gen==self.turn and self.pending is None:
+                    self.active=False
+                    self._terminal(gen,"failed")
+
+    def _terminal(self, gen, outcome):
+        if gen in self.metrics:
+            row=self.metrics[gen]
+            if "outcome" not in row:
+                row.update(outcome=outcome,elapsed_ms=round(1000*(time.monotonic()-self.opened)))
+
+    def _stat(self, gen, **values):
+        with self.cv:
+            if gen in self.metrics and self.turn==gen:
+                self.metrics[gen].update(values)
+
+    def expired(self, now):
+        age=now-self.last_use
+        return age>180 or (age>IDLE_SECONDS and not self.active)
+
+    def transcript_mode(self):
+        with self.cv:
+            if self.done:
+                raise Problem("Conversation is closed.")
+            self.text_only=True
+            return {"turn":self._interrupt(),"text_only":True}
+
+    def diagnostics(self):
+        with self.cv:
+            return {"model":self.model,"warm_requested":self.warm,"active":self.active,
+                    "turn_count":len(self.metrics),"timings":list(self.metrics.values())[-12:]}
+
+    def measure(self, gen, ms):
+        with self.cv:
+            row=self.metrics.get(gen)
+            if not row or row.get("outcome")!="played" or row.get("utterance")!="mic":
+                raise Problem("There is no acknowledged microphone playback for that turn.")
+            if type(ms) is not int or not 0<ms<=120000:
+                raise Problem("No valid first-audible output timing was supplied.")
+            row.setdefault("mic_to_ear_ms",ms)
+            return {"accepted":True}
+
+    def receipt(self):
+        with self.cv:
+            form={"kind":"session","source":"synthetic" if self.synthetic else "hardware",
+                  "session_id":self.receipt_id,"outcome":"closed","duration_ms":round(1000*(time.monotonic()-self.opened)),
+                  "platform":platform.system(),"machine":platform.machine(),
+                  "audio_path":"fixture" if self.synthetic else "physical",
+                  "measurement":"fixture" if self.synthetic else "web-audio-output-clock"}
+            turns=[{"kind":"turn","session_id":self.receipt_id,"turn_id":gen,"outcome":row["outcome"] if row["outcome"]!="played" or "mic_to_ear_ms" in row else "failed",
+                    "elapsed_ms":row["elapsed_ms"],
+                    **({"mic_to_ear_ms":row["mic_to_ear_ms"]} if "mic_to_ear_ms" in row else {})}
+                   for gen,row in self.metrics.items() if row.get("outcome") in ("played","interrupted","failed") and row["utterance"]=="mic"]
+            return [form,*turns]
 
     def poll(self,cursor,wait_seconds=12):
         with self.cv:
-            self.last_use=time.monotonic()
             if not 0<=cursor<=self.seq:
                 raise Problem("Live cursor is out of range.")
             while self.events and self.events[0]["seq"]<=cursor:self.events.popleft()
@@ -215,10 +352,16 @@ class LiveSession:
 
     def ack(self,gen,samples):
         with self.cv:
+            if self.latest_ack==(gen,samples) and gen==self.turn:
+                return {"heard":True}
             if self.pending and self.pending[:2]==(gen,samples) and gen==self.turn:
                 _,_,u,a=self.pending
-                self.heard.append((u,a))
+                if not self.no_history:
+                    self.heard.append((u,a))
                 self.pending=None
+                self.latest_ack=(gen,samples)
+                self.active=False
+                self._terminal(gen,"played")
                 return {"heard":True}
             return {"heard":False}
 
@@ -231,35 +374,63 @@ class LiveSession:
 
 
 class LiveDesk:
-    def __init__(self, backend):
-        self.backend=backend
+    def __init__(self, backend, profiles=None, synthetic=False):
+        self.backend,self.profiles,self.synthetic=backend,profiles,synthetic
         self.lock=Lock()
         self.sessions={}
 
     def get(self, token):
         with self.lock:
             s=self.sessions.get(token) if isinstance(token,str) else None
+            if s and s.expired(time.monotonic()):
+                self.sessions.pop(token)
+                s.close()
+                s=None
             if not s:
-                raise Problem("Live session ended. Start a new conversation.")
+                raise Problem("Live session ended or expired. Start a new conversation.")
             return s
 
-    def start(self,speaker):
-        self.backend.preflight(speaker)
+    def start(self,speaker,*,model=None,recap_id=None,no_history=False,text_only=False,warm=False):
+        if speaker not in CAST:
+            raise Problem("Choose a character from the cast.")
+        pinned=None
+        if not text_only or not isinstance(self.backend,LiveBackend):
+            pinned=self.backend.preflight(speaker)
+        selected=self.backend.selected_model(model) if isinstance(self.backend,LiveBackend) else None
+        settings,recap=self.profiles.live_settings(speaker,None if no_history else recap_id) if self.profiles else ({}, "")
+        no_history=no_history or settings.get("no_history",False)
+        if warm and isinstance(self.backend,LiveBackend):
+            self.backend.warm(selected)
         sid=uuid.uuid4().hex
         with self.lock:
             for k,v in list(self.sessions.items()):
-                if time.monotonic()-v.last_use>45:
+                if v.expired(time.monotonic()):
                     v.close()
                     self.sessions.pop(k)
             if len(self.sessions)>=3:
                 raise Problem("Close another live conversation first.")
-            self.sessions[sid]=LiveSession(speaker,self.backend)
-        return {"session":sid}
+            self.sessions[sid]=LiveSession(speaker,self.backend,model=selected,settings=settings,recap=recap,
+                                           no_history=no_history,text_only=text_only,warm=warm,synthetic=self.synthetic,pinned_voice=pinned)
+        return {"session":sid,"model":selected,"text_only":text_only,"idle_seconds":IDLE_SECONDS}
+
+    def close_character(self,speaker):
+        with self.lock:
+            tokens=[k for k,v in self.sessions.items() if v.character==speaker]
+        for token in tokens:
+            self.close(token)
+
+    def reap(self):
+        with self.lock:
+            tokens=[k for k,v in self.sessions.items() if v.expired(time.monotonic())]
+        for token in tokens:
+            self.close(token)
 
     def close(self,token):
         with self.lock:
             s=self.sessions.pop(token,None)
-        if s:s.close()
+        if s:
+            s.close()
+            return {"closed":True,"receipt":s.receipt()}
         return {"closed":True}
 
 

@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark"><title>Dex Vox · Voice Chamber</title>
-<link rel="stylesheet" href="/desk.css"><script defer src="/live.js"></script><script defer src="/desk.js"></script></head>
+<link rel="stylesheet" href="/desk.css"><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script></head>
 <body>
 <a class="skip" href="#workspace">Skip to workspace</a>
 <header class="mast">
@@ -21,7 +21,20 @@
 
       <label class="headphone"><input id="liveHeadphones" type="checkbox">I’m using headphones</label>
       <p class="hint">Headphones let you interrupt by speaking. On speakers, use the Interrupt button to avoid echo.</p>
-      <details class="privacy"><summary>Privacy and voice settings</summary><p class="hint">The last few heard replies stay in memory until you leave. Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips. An unavailable assigned voice is never silently replaced.</p></details>
+      <details class="privacy" id="liveSettings">
+        <summary>Audio, conversation and privacy settings</summary>
+        <div class="live-settings">
+          <label for="liveTurnEnd">Wait after speaking</label>
+          <select id="liveTurnEnd"><option value="300">Quick · 0.3 s</option><option value="560" selected>Balanced · 0.56 s</option><option value="1000">Relaxed · 1 s</option></select>
+          <label for="liveMicDevice">Microphone</label>
+          <select id="liveMicDevice"><option value="">System default</option></select>
+          <label for="liveOutputDevice">Playback</label>
+          <select id="liveOutputDevice" aria-describedby="liveDeviceHint"><option value="">System default</option></select>
+          <p class="hint" id="liveDeviceHint">Device names may appear only after microphone permission. If audio disconnects, pick a device and start again.</p>
+          <div id="liveAdvancedSettings"></div>
+        </div>
+        <p class="hint">Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips. An unavailable assigned voice is never silently replaced.</p>
+      </details>
     </section>
     <section class="channel" aria-label="Live conversation">
       <div class="channel-art" aria-hidden="true">
@@ -33,7 +46,7 @@
       </div>
       <div class="channel-copy"><h3 id="liveIdentity">Choose a character</h3>
        <p id="liveStatus" role="status" aria-live="polite" data-phase="Mic off">Mic off. Start when you’re ready.</p>
-       <div class="channel-actions"><button id="liveStart" class="primary">Start conversation</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button></div>
+       <div class="channel-actions"><button id="liveStart" class="primary">Start conversation</button><button id="liveFinishTurn" hidden>Finish turn</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button></div>
       </div>
     </section>
   </div>

@@ -2,6 +2,7 @@
 import os, time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from pilot_startup import warm_whisper
 ROOT=Path(__file__).resolve().parent
 # The initial WebRTC experiment provides the existing local-only environment and pinned models.
 import pilot_server as baseline
@@ -38,8 +39,7 @@ class PCMSerializer(FrameSerializer):
 @asynccontextmanager
 async def lifespan(app):
     print("WARMING_LOCAL_MODELS",flush=True)
-    import mlx_whisper
-    mlx_whisper.transcribe(str(ROOT/"question.wav"),path_or_hf_repo=str(baseline.WHISPER),language="en")
+    warm_whisper(baseline.WHISPER)
     await warm_mlx()
     print("MODELS_WARM",flush=True)
     yield

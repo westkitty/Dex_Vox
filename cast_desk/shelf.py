@@ -214,7 +214,7 @@ class Shelf:
         audio_info(b)
         return b
 
-    def render(self,speaker,text,bound,stop=None):
+    def validate_binding(self,bound):
         if not self.s.test_voices and not bound.get("reviewed"):
             raise Problem("No human-approved voice is assigned.")
         self.verify()
@@ -222,6 +222,11 @@ class Shelf:
         p=self.brief(self.api("/api/voice/profiles/"+key(pid)).get("profile"))
         if not p["ready"] or p["id"]!=pid or p["engine"]!=bound["engine"] or p["fingerprint"]!=bound["fingerprint"]:
             raise Problem("Pinned DexDiffusion voice changed or is not ready. No substitute was used.")
+        return p
+
+    def render(self,speaker,text,bound,stop=None):
+        p=self.validate_binding(bound)
+        pid=p["id"]
         if stop is not None and stop.is_set():
             return b""
         try:
@@ -231,7 +236,11 @@ class Shelf:
                 raise Problem("Wrong engine.")
         except Problem as e:
             raise Problem("Render submission not confirmed. Check DexDiffusion Job Center; it was not retried.") from e
-        for _ in range(60):
+        deadline=time.monotonic()+120
+        interval=.18
+        while time.monotonic()<deadline:
+            if stop is not None and stop.is_set():
+                return b""
             d=self.api("/api/voice/render/"+job)
             if d.get("job_id")!=job:
                 break
@@ -242,7 +251,12 @@ class Shelf:
                 return b"" if stop is not None and stop.is_set() else self.read_audio(a.get("artifact_id"),a.get("sha256"))
             if d.get("status") not in {"QUEUED","RUNNING","TRANSFERRING"}:
                 break
-            time.sleep(2)
+            if stop is not None:
+                if stop.wait(interval):
+                    return b""
+            else:
+                time.sleep(interval)
+            interval=min(2,interval*1.45)
         raise Problem("DexDiffusion did not produce a verified take. Check Job Center; no fallback was used.")
 
     def audio(self, aid):

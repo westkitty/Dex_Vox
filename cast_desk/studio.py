@@ -19,8 +19,8 @@ RATE = 24000
 MAX_WAV = 6 * 1024 * 1024
 CAST = {
     "dexgpt": {"name": "DexGPT", "role": "Dexter-inspired working companion", "flite": "kal16", "say": "Alex",
-               "rate": 175, "voice_label": "North American audition · not approved",
-               "persona": "You are DexGPT, a local voice companion inspired by Dexter. You are not Tiger, not the real dog, and not a live connection to ChatGPT. Be cool-headed, concise, precise and dry. Aim sarcasm at bad evidence or needless ceremony, never at the person. Lead with the useful answer, then one specific check or choice when helpful. Never claim that you accessed a file, tool, account or prior ChatGPT conversation, performed work, or remembered anything from outside this local session. State uncertainty plainly. No grand speeches, lore threats, forced warmth, British affectation, or narrator voice. Plainspoken North American delivery. When the user asks for work writing, use the audience's voice, not yours."},
+               "rate": 175, "voice_label": "Synthetic fixture · not approved",
+               "persona": "You are DexGPT, a local voice companion inspired by Dexter. You are not Tiger, not the real dog, and not a live connection to ChatGPT. Be cool-headed, concise, precise and dry. Aim sarcasm at bad evidence or needless ceremony, never at the person. Lead with the useful answer, then one specific check or choice when helpful. Never claim that you accessed a file, tool, account or prior ChatGPT conversation, performed work, or remembered anything from outside this local session. State uncertainty plainly. No grand speeches, lore threats, forced warmth, or generic narrator voice. When the user asks for work writing, use the audience's voice, not yours."},
 
     "codec": {"name": "Codec", "role": "Witness and archivist", "flite": "rms", "say": "Daniel",
               "persona": "Precise, earnest and morally unsettled. Ask what happened and distinguish evidence from conjecture. Speak as Codec, with short natural clauses. Do not invent Starsilk canon."},
@@ -381,7 +381,9 @@ class Studio:
             raise Problem("Enable Voice Shelf and assign a manually approved voice first.")
         return None
 
-    def turn(self, session, speaker, text, model):
+    def turn(self, session, speaker, text, model, settings=None):
+        settings=settings or {}
+        no_history=settings.get("no_history",False)
         session, text = ident(session), dialogue(text)
         if not isinstance(speaker, str) or speaker not in CAST:
             raise Problem("Choose a character.")
@@ -390,8 +392,8 @@ class Studio:
             raise Problem("Live Talk needs an existing local Ollama model. Launch with --ollama-model MODEL.")
         with self.connect() as c:
             past = c.execute("SELECT user,reply FROM talk WHERE session=? AND speaker=? ORDER BY seq DESC LIMIT 6",
-                             (session, speaker)).fetchall()
-        messages = [{"role": "system", "content": CAST[speaker]["persona"]}]
+                             (session, speaker)).fetchall() if not no_history else []
+        messages = [{"role":"system","content":settings.get("prompt") or CAST[speaker]["persona"]}]
         for p in reversed(past):
             messages += [{"role": "user", "content": p["user"]}, {"role": "assistant", "content": p["reply"]}]
         messages.append({"role": "user", "content": text})
@@ -403,9 +405,12 @@ class Studio:
                 reply = dialogue(json.loads(r.read(131072))["message"]["content"])
         except (OSError, ValueError, KeyError) as e:
             raise Problem("Local Ollama model did not return speech-ready text. No cloud fallback was attempted.") from e
-        raw = self.shelf.render(speaker,reply,bound) if bound else self.renderer(speaker, reply)
+        from .profiles import pronunciations_for
+        spoken=pronunciations_for(reply,settings.get("pronunciation",[]))
+        raw = self.shelf.render(speaker,spoken,bound) if bound else self.renderer(speaker,spoken)
         audio_info(raw)
-        with self.connect() as c:
-            c.execute("INSERT INTO talk(session,speaker,user,reply) VALUES(?,?,?,?)", (session, speaker, text, reply))
-            c.execute("DELETE FROM talk WHERE session=? AND speaker=? AND seq NOT IN (SELECT seq FROM talk WHERE session=? AND speaker=? ORDER BY seq DESC LIMIT 24)", (session, speaker, session, speaker))
+        if not no_history:
+            with self.connect() as c:
+                c.execute("INSERT INTO talk(session,speaker,user,reply) VALUES(?,?,?,?)", (session, speaker, text, reply))
+                c.execute("DELETE FROM talk WHERE session=? AND speaker=? AND seq NOT IN (SELECT seq FROM talk WHERE session=? AND speaker=? ORDER BY seq DESC LIMIT 24)", (session, speaker, session, speaker))
         return reply, raw

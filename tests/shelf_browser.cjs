@@ -19,6 +19,13 @@ try {
  await p.getByRole("button",{name:"Render two auditions"}).click();
  await p.getByRole("button",{name:"Play candidate 1"}).click();
  await p.waitForFunction(()=>document.querySelector("audio").currentTime>.05);
+ const candidate=await p.locator("#player").getAttribute("src");
+ const ref=await (await p.request.get(new URL(candidate,p.url()).href)).body();
+ await p.locator("#voiceABReference").setInputFiles({name:"fixture-reference.wav",mimeType:"audio/wav",buffer:ref});
+ await p.getByRole("button",{name:"Play A · Your recording"}).click();
+ await p.getByText("A playing at matched level.",{exact:true}).waitFor();
+ await p.getByRole("button",{name:"Play B · This take"}).click();
+ await p.getByText("B playing at matched level.",{exact:true}).waitFor();
  await p.getByRole("button",{name:"Approve candidate 1"}).click();
  await p.getByText("Voice approved.",{exact:false}).waitFor();
  await p.locator("#bindSpeaker").selectOption("codec");

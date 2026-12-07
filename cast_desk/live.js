@@ -1,171 +1,377 @@
 "use strict";
 (() => {
-  const $=id=>document.getElementById(id);
-  const start=$("liveStart"),end=$("liveEnd"),interrupt=$("liveInterrupt"),phones=$("liveHeadphones"),state=$("liveStatus");
-  let run=null, available=false, character=null, cast=[], busy=false, testVoices=false;
-  const supported=()=>!!(window.AudioContext&&window.AudioWorkletNode&&navigator.mediaDevices?.getUserMedia);
-  const action=(name,args,keepalive=false)=>fetch("/api/live/"+name,{method:"POST",keepalive,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify(args)}).then(async r=>{
-    const v=await r.json(); if(!r.ok)throw Error(v.error||"Live connection unavailable.");return v;
+  const $ = id => document.getElementById(id);
+  const start = $("liveStart"), end = $("liveEnd"), interrupt = $("liveInterrupt"),
+    finishTurn = $("liveFinishTurn"), phones = $("liveHeadphones"), state = $("liveStatus"),
+    micDevice = $("liveMicDevice"), outputDevice = $("liveOutputDevice"),
+    turnEnd = $("liveTurnEnd"), deviceHint = $("liveDeviceHint");
+  const media = navigator.mediaDevices;
+  let run = null, available = false, character = null, cast = [], busy = false,
+    testVoices = false, deviceRevision = 0, viewRevision = 0;
+  const supported = () => !!(window.AudioContext && window.AudioWorkletNode && media?.getUserMedia);
+  const outputSupported = () => !!window.AudioContext?.prototype.setSinkId;
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const emit = (name, detail) => window.dispatchEvent(new CustomEvent("vox:" + name, {detail}));
+  const action = (name, args, keepalive = false) => fetch("/api/live/" + name, {
+    method:"POST", keepalive,
+    signal:keepalive ? undefined : AbortSignal.timeout(name === "poll" ? 16000 : name === "start" ? 25000 : 8000),
+    headers: {"Content-Type":"application/json","X-Dex-Vox":"desk"}, body:JSON.stringify(args)
+  }).then(async res => {
+    const body = await res.json();
+    if (!res.ok) throw Error(body.error || "Live connection unavailable.");
+    return body;
   });
-  function show(phase,detail=""){
-    state.dataset.phase=phase;state.textContent=detail||phase;
-    const speaking=["Thinking","Speaking","Transcribing"].includes(phase);
-    interrupt.hidden=!run;interrupt.disabled=!speaking;
+  const valid = (s, epoch, turn = s.generation) => s === run && epoch === s.gate && turn === s.generation;
+  function show(phase, detail = "") {
+    state.dataset.phase = phase;
+    state.textContent = detail || phase;
+    interrupt.hidden = !run;
+    interrupt.disabled = !["Thinking","Speaking","Transcribing"].includes(phase);
+    finishTurn.hidden = !run?.chunk;
   }
-  function voiceReady(){const c=cast.find(x=>x.id===character);return testVoices||c?.approved===true;}
-  function refresh(){
-    const c=cast.find(x=>x.id===character);
-    $("liveIdentity").textContent=c?c.name:"Choose a character";
-    $("liveVoice").textContent=c?.role||"";
-    $("liveVoiceSource").textContent=c?.voice||"";
-    start.hidden=!!run;end.hidden=!run;start.disabled=!available||!supported()||busy||!voiceReady();
-    if(!run&&!busy)show("Mic off",available?(supported()?(voiceReady()?"Mic off. Start when you’re ready.":"Mic off. Assign a voice you have approved by ear in Voice Shelf."):"This browser can’t open live microphone audio."):"Live Talk is not configured on this computer.");
+  function voiceReady() { return testVoices || cast.find(x => x.id === character)?.approved === true; }
+  function refresh() {
+    const c = cast.find(x => x.id === character);
+    $("liveIdentity").textContent = c ? c.name : "Choose a character";
+    $("liveVoice").textContent = c?.role || "";
+    $("liveVoiceSource").textContent = c?.voice || "";
+    start.hidden = !!run; end.hidden = !run;
+    start.disabled = !available || !supported() || busy || !voiceReady();
+    if (!run && !busy) show("Mic off", available
+      ? supported()
+        ? voiceReady() ? "Mic off. Start when you’re ready." : "Mic off. Assign a voice you have approved by ear in Voice Shelf."
+        : "This browser can’t open live microphone audio."
+      : "Live Talk is not configured on this computer.");
   }
-  function clearAudio(s){
-    for(const n of s.nodes){try{n.stop();}catch{}}
-    s.nodes.clear();s.playhead=s.audio.currentTime;s.received=0;s.finish=null;
+  function clearAudio(s) {
+    for (const node of s.nodes) {
+      node.onended = null;
+      try { node.stop(); } catch {}
+      node.disconnect();
+    }
+    s.nodes.clear();
+    s.playhead = s.audio.currentTime; s.received = 0; s.finish = null; s.firstStart = null;
   }
-  async function stopRun(quiet=false){
-    const s=run;if(!s)return;
-    run=null;clearAudio(s);s.stream.getTracks().forEach(t=>t.stop());
-    try { await s.audio.close(); }catch{}
-    action("close",{session:s.token},true).catch(()=>{});
+  function clearCapture(s) {
+    s.chunk = null; s.pre = []; s.loud = 0; s.quiet = 0; s.lastVoice = null;
+  }
+  function detach(s) {
+    run = null; s.gate++; clearAudio(s); clearCapture(s);
+    s.tap.port.onmessage = null;
+    s.mic.disconnect(); s.tap.disconnect();
+    s.stream.getTracks().forEach(track => track.stop());
+    s.audio.close().catch(() => {});
+    emit("live", null);
     refresh();
-    if(!quiet)show("Mic off","Conversation ended. Mic off.");
   }
-  function onSpeech(s,frame){
-    if(s!==run)return;
-    const phase=state.dataset.phase;
-    let energy=0;for(const i of frame)energy+=i*i;
-    const rms=Math.sqrt(energy/frame.length)/32768;
-    const playing=phase==="Speaking"||s.nodes.size>0;
-    if(playing&&!phones.checked){s.loud=0;s.pre=[];return;}
-    s.pre.push(frame);if(s.pre.length>9)s.pre.shift();
-    const loud=rms>Math.max(playing?.052:.018,s.floor*3.6);
-    if(!s.chunk){
-      s.loud=loud?s.loud+1:0;
-      if(!loud)s.floor=s.floor*.97+Math.min(.025,rms)*.03;
-      if(s.loud<5)return;
-      if(playing||phase==="Thinking"||phase==="Transcribing"){
-        clearAudio(s);s.block=true;s.gate++;
-        const epoch=s.gate;
-        s.interruptPromise=action("interrupt",{session:s.token}).then(r=>{
-          if(s===run&&epoch===s.gate)s.generation=Math.max(s.generation,r.turn);
-        }).catch(()=>{});
+  async function stopRun(detail, immediately = false) {
+    const s = run;
+    if (!s) return;
+    detach(s);
+    // Serialize close behind an already-sent control, without ever restarting it.
+    const settled = immediately ? Promise.resolve()
+      : s.control.catch(() => {}).then(() => s.measurement?.catch(() => {}));
+    settled.then(() => action("close", {session:s.token}, true))
+      .then(result => { if (result?.receipt) emit("receipt", result.receipt); })
+      .catch(() => {});
+    if (detail) show("Mic off", detail);
+  }
+  async function toTranscript() {
+    const s = run;
+    if (!s) return null;
+    const revision = viewRevision;
+    busy = true;
+    detach(s);
+    show("Mic off","Microphone off. Switching to text…");
+    try {
+      await s.control.catch(() => {});
+      const result = await action("transcript-mode", {session:s.token});
+      if (revision !== viewRevision) throw Error("View changed before the transfer.");
+      show("Mic off","Microphone off. Continue in text below.");
+      return {session:s.token,turn:result.turn,cursor:s.cursor,model:s.model,text_only:true};
+    } catch (e) {
+      action("close",{session:s.token},true).catch(() => {});
+      if (revision === viewRevision) show("Mic off","The previous session disconnected. You can start a new text conversation.");
+      throw e;
+    } finally {
+      busy = false;
+      start.disabled = !available || !supported() || !voiceReady();
+    }
+  }
+  function control(s, fn) {
+    const next = s.control.catch(() => {}).then(() => { if (s === run) return fn(); });
+    s.control = next;
+    return next;
+  }
+  function trackEnd(s, text) {
+    if (s === run) stopRun(text);
+  }
+  async function enumerateDevices() {
+    if (!media?.enumerateDevices) return;
+    const revision = ++deviceRevision;
+    try {
+      const devices = await media.enumerateDevices();
+      if (revision !== deviceRevision) return;
+      const s = run;
+      let removed = null;
+      for (const [select, kind, fallback] of [[micDevice, "audioinput", "Microphone"], [outputDevice, "audiooutput", "Output"]]) {
+        const before = select.value;
+        const named = devices.filter(v => v.kind === kind && v.deviceId && !["default","communications"].includes(v.deviceId));
+        select.replaceChildren(new Option("System default", ""));
+        named.forEach((device, i) => select.add(new Option(device.label || fallback + " " + (i + 1), device.deviceId)));
+        if (before && named.some(d => d.deviceId === before)) select.value = before;
+        if (before && !select.value && !s) {
+          deviceHint.textContent = "A selected device is no longer available. Check your selection before starting.";
+        }
+        if (s) {
+          const id = kind === "audioinput" ? s.inputId : s.outputId;
+          if (id && !named.some(d => d.deviceId === id)) removed = fallback;
+        }
       }
-      s.chunk=s.pre.slice();s.quiet=0;s.captureGate=Date.now();
-      show("Listening","Listening…");
+      outputDevice.disabled = !outputSupported();
+      if (removed) trackEnd(s, removed + " disconnected. Choose a device and start again.");
+    } catch { /* Authorization or device enumeration can be unavailable before starting. */ }
+  }
+  function sendInterrupt(s, epoch) {
+    return control(s, async () => {
+      if (epoch !== s.gate) return;
+      const result = await action("interrupt", {session:s.token});
+      if (s === run) s.generation = Math.max(s.generation, result.turn);
+    });
+  }
+  function recover(s) {
+    if (s !== run || s.recovery) return s.recovery;
+    s.gate++; s.block = true; s.transportDown = true;
+    clearAudio(s); clearCapture(s); s.turnVoice = null;
+    show("Connecting", "Reconnecting. Interrupted replies won’t replay.");
+    s.recovery = (async () => {
+      await s.control.catch(() => {});
+      for (const wait of [250, 750, 1500]) {
+        await delay(wait);
+        if (s !== run) return false;
+        try {
+          await sendInterrupt(s, s.gate);
+          if (s !== run) return false;
+          s.block = false; s.transportDown = false;
+          show("Listening", "Connection restored. Speak again when ready.");
+          return true;
+        } catch (e) {
+          if (/session ended|conversation is closed/i.test(e.message)) break;
+        }
+      }
+      await stopRun("Connection lost. Start a new conversation when the local app is ready.");
+      return false;
+    })().finally(() => { s.recovery = null; });
+    return s.recovery;
+  }
+  function onSpeech(s, frame) {
+    if (s !== run || s.transportDown) return;
+    const phase = state.dataset.phase;
+    let energy = 0; for (const sample of frame) energy += sample * sample;
+    const rms = Math.sqrt(energy / frame.length) / 32768;
+    const playing = phase === "Speaking" || s.nodes.size > 0;
+    if (playing && !phones.checked) { s.loud = 0; s.pre = []; return; }
+    s.pre.push(frame); if (s.pre.length > 9) s.pre.shift();
+    const loud = rms > Math.max(playing ? .052 : .018, s.floor * 3.6);
+    if (loud) s.lastVoice = performance.now();
+    if (!s.chunk) {
+      s.loud = loud ? s.loud + 1 : 0;
+      if (!loud) s.floor = s.floor * .97 + Math.min(.025, rms) * .03;
+      if (s.loud < 5) return;
+      if (playing || phase === "Thinking" || phase === "Transcribing") {
+        s.block = true; const epoch = ++s.gate; clearAudio(s);
+        sendInterrupt(s, epoch).catch(() => { if (s === run) recover(s); });
+      }
+      s.chunk = s.pre.slice(); s.quiet = 0;
+      show("Listening", "Listening…");
       return;
     }
-    s.chunk.push(frame);s.quiet=loud?0:s.quiet+1;
-    if(s.quiet<28&&s.chunk.length<725)return;
-    const frames=s.chunk;s.chunk=null;s.pre=[];s.loud=0;s.quiet=0;
-    if(frames.length>=19)sendUtterance(s,frames);else show("Listening");
+    s.chunk.push(frame); s.quiet = loud ? 0 : s.quiet + 1;
+    if (s.quiet >= Math.ceil(Number(turnEnd.value) / 20) || s.chunk.length >= 725) flush(s);
   }
-  async function sendUtterance(s,frames){
-    const epoch=++s.gate;s.block=true;clearAudio(s);
-    const bytes=new Uint8Array(frames.length*640);
-    frames.forEach((f,i)=>{const v=new DataView(bytes.buffer,i*640,640);for(let j=0;j<f.length;j++)v.setInt16(j*2,f[j],true);});
-    let raw="";for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
-    try{
-      show("Transcribing","Processing your turn…");
-      await s.interruptPromise;
-      const v=await action("utterance",{session:s.token,pcm:btoa(raw)});
-      if(run!==s||epoch!==s.gate)return;
-      s.generation=Math.max(s.generation,v.turn);s.block=false;
-    }catch(e){if(run===s&&epoch===s.gate){s.block=false;show("Listening",e.message);}}
+  function flush(s) {
+    if (!s.chunk) return;
+    const frames = s.chunk.slice(0, s.chunk.length - Math.max(0, s.quiet - 8));
+    const lastVoice = s.lastVoice;
+    clearCapture(s);
+    if (frames.length >= 16) sendUtterance(s, frames, lastVoice);
+    else {
+      s.block = false;
+      show("Listening", "That phrase was too short. Speak again.");
+    }
   }
-  async function processEvent(s,event){
-    if(run!==s||event.turn!==s.generation||s.block)return;
-    if(event.type==="thinking"||event.type==="transcribing"){
-      show(event.type==="thinking"?"Thinking":"Transcribing",event.type==="thinking"?"Preparing a reply…":"Processing your turn…");
-    }else if(event.type==="audio"){
-      const epoch=s.gate;
-      const raw=Uint8Array.from(atob(event.wav),c=>c.charCodeAt(0));
-      const pcm=await s.audio.decodeAudioData(raw.buffer);
-      if(run!==s||event.turn!==s.generation||s.block||epoch!==s.gate)return;
-      if(Math.abs(pcm.duration-event.samples/24000)>.03){show("Listening","Reply audio could not be verified.");clearAudio(s);return;}
-      // Never accumulate unbounded audio while a device is paused.
-      if(s.playhead-s.audio.currentTime>24){await stopRun(true);show("Mic off","Playback fell behind. Start a new conversation.");return;}
-      const node=s.audio.createBufferSource();node.buffer=pcm;node.connect(s.audio.destination);
-      s.playhead=Math.max(s.audio.currentTime+.03,s.playhead);
-      s.nodes.add(node);s.received+=event.samples;
-      node.onended=()=>{
-        s.nodes.delete(node);
-        if(run===s&&!s.nodes.size&&event.turn===s.generation&&epoch===s.gate)complete(s);
+  function sendUtterance(s, frames, lastVoice) {
+    const epoch = ++s.gate;
+    s.block = true; clearAudio(s);
+    const bytes = new Uint8Array(frames.length * 640);
+    frames.forEach((frame, i) => {
+      const view = new DataView(bytes.buffer, i * 640, 640);
+      for (let j = 0; j < frame.length; j++) view.setInt16(j * 2, frame[j], true);
+    });
+    let raw = "";
+    for (let i = 0; i < bytes.length; i += 8192) raw += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    show("Transcribing", "Processing your turn…");
+    control(s, async () => {
+      if (epoch !== s.gate) return;
+      const result = await action("utterance", {session:s.token, pcm:btoa(raw)});
+      if (s !== run) return;
+      s.generation = Math.max(s.generation, result.turn);
+      if (epoch === s.gate) { s.turnVoice = lastVoice; s.block = false; }
+    }).catch(() => { if (s === run) recover(s); });
+  }
+  async function processEvent(s, event) {
+    if (s !== run || event.turn !== s.generation || s.block) return;
+    if (event.type === "thinking" || event.type === "transcribing") {
+      show(event.type === "thinking" ? "Thinking" : "Transcribing",
+        event.type === "thinking" ? "Preparing a reply…" : "Processing your turn…");
+    } else if (event.type === "audio") {
+      const epoch = s.gate;
+      const raw = Uint8Array.from(atob(event.wav), ch => ch.charCodeAt(0));
+      const pcm = await s.audio.decodeAudioData(raw.buffer);
+      if (!valid(s, epoch, event.turn) || s.block) return;
+      if (Math.abs(pcm.duration - event.samples / 24000) > .03) throw Error("Unverified reply audio.");
+      if (s.playhead - s.audio.currentTime > 24) throw Error("Playback fell behind.");
+      const node = s.audio.createBufferSource();
+      node.buffer = pcm; node.connect(s.audio.destination);
+      s.playhead = Math.max(s.audio.currentTime + .03, s.playhead);
+      if (s.firstStart === null) s.firstStart = s.playhead;
+      s.nodes.add(node); s.received += event.samples;
+      node.onended = () => {
+        node.disconnect(); s.nodes.delete(node);
+        if (valid(s, epoch, event.turn) && !s.block) complete(s);
       };
-      node.start(s.playhead);s.playhead+=pcm.duration;
-      show("Speaking",characterLabel()+" is speaking");
-    }else if(event.type==="drained"){s.finish=event.samples;complete(s);}
-    else if(event.type==="empty"){show("Listening","No speech detected. Try again.");}
-    else if(event.type==="error"){clearAudio(s);show("Listening",event.detail);}
+      node.start(s.playhead); s.playhead += pcm.duration;
+      show("Speaking", characterLabel() + " is speaking");
+    } else if (event.type === "drained") {
+      s.finish = event.samples; complete(s);
+    } else if (event.type === "empty") {
+      show("Listening", "No speech detected. Try again.");
+    } else if (event.type === "error") {
+      clearAudio(s); show("Listening", event.detail);
+    }
   }
-  function complete(s){
-    if(s.nodes.size||s.finish===null||s.received!==s.finish)return;
-    const actual=s.finish;s.finish=null;s.received=0;
-    action("heard",{session:s.token,turn:s.generation,samples:actual}).catch(()=>{});
-    show("Listening","Listening…");
+  function complete(s) {
+    if (s.nodes.size || s.finish === null || s.received !== s.finish) return;
+    const actual = s.finish, epoch = s.gate, turn = s.generation;
+    const clock = s.audio.getOutputTimestamp?.();
+    const ms = !clock?.performanceTime || !Number.isFinite(s.turnVoice) || s.firstStart === null ? null
+      : Math.round(clock.performanceTime + 1000 * (s.firstStart - clock.contextTime) - s.turnVoice);
+    s.finish = null; s.received = 0; s.firstStart = null;
+    control(s, async () => {
+      if (!valid(s, epoch, turn)) return;
+      const result = await action("heard", {session:s.token, turn, samples:actual});
+      if (!valid(s, epoch, turn)) return;
+      if (result.heard && Number.isFinite(ms) && ms > 0 && ms <= 60000) {
+        // This is a browser output-clock estimate, not an acoustic measurement.
+        s.measurement = action("measurement", {session:s.token,turn,ms,outcome:"played"});
+        s.measurement.catch(() => {});
+      }
+      show("Listening", "Listening…");
+    }).catch(() => { if (s === run) recover(s); });
   }
-  async function pump(s){
-    let failures=0;
-    while(run===s){
-      try{
-        const data=await action("poll",{session:s.token,cursor:s.cursor});
-        if(run!==s)return;
-        failures=0;if(data.closed)break;
-        if(s.block && data.events.length){
-          // An utterance acknowledgement may race with poll. Keep the cursor
-          // unchanged until the sender tells us exactly which generation won.
-          await new Promise(r=>setTimeout(r,35));continue;
+  async function pump(s) {
+    while (s === run) {
+      try {
+        if (s.recovery && !(await s.recovery)) break;
+        const epoch = s.gate;
+        const data = await action("poll", {session:s.token,cursor:s.cursor});
+        if (s !== run) return;
+        if (data.closed) break;
+        if (epoch !== s.gate) continue;
+        if (s.block && data.events.length) {
+          // A poll may reach the server before the utterance ACK. Don't consume
+          // out-of-order events while the client's reply ID is unresolved.
+          await delay(35); continue;
         }
-        if(!s.block&&data.turn>s.generation){clearAudio(s);s.generation=data.turn;}
-        s.cursor=data.cursor;
-        for(const event of data.events)await processEvent(s,event);
-      }catch{
-        if(run!==s)return;
-        if(++failures>=3){await stopRun(true);show("Mic off","Connection lost. Start again when the local app is ready.");return;}
-        await new Promise(r=>setTimeout(r,300));
+        if (!s.block && data.turn > s.generation) {
+          clearAudio(s); s.generation = data.turn;
+        }
+        for (const event of data.events) await processEvent(s, event);
+        if (epoch === s.gate) s.cursor = data.cursor;
+      } catch {
+        if (!(await recover(s))) break;
       }
     }
-    if(run===s)await stopRun();
+    if (s === run) await stopRun("Conversation ended. Mic off.");
   }
-  function characterLabel(){return cast.find(c=>c.id===character)?.name||"Character";}
-  start.onclick=async()=>{
-    if(busy||run)return;
-    busy=true;refresh();show("Connecting","Opening a local conversation…");
-    let audio,stream,token;
+  function characterLabel() { return cast.find(c => c.id === character)?.name || "Character"; }
+  start.onclick = async () => {
+    if (busy || run) return;
+    busy = true; refresh(); show("Connecting", "Opening a local conversation…");
+    const revision = viewRevision;
+    let audio, stream, token;
     try {
       $("player").pause();
-      audio=new AudioContext();await audio.resume();
-      const chosen=character;
-      const live=await action("start",{speaker:chosen});token=live.session;
-      stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
-      if(chosen!==character||$("talkView").hidden)throw Error("Character or view changed. Start again.");
-      if(audio.sampleRate<16000)throw Error("This device’s microphone sample rate is not supported.");
+      const inputId = micDevice.value, outputId = outputDevice.value;
+      audio = new AudioContext(); await audio.resume();
+      if (outputId && outputSupported()) await audio.setSinkId(outputId);
+      const chosen = character;
+      const settings = window.voxLive.selectedOptions?.() || {};
+      const live = await action("start", {...settings,speaker:chosen,text_only:false});
+      token = live.session;
+      if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
+      const constraints = {echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1};
+      if (inputId) constraints.deviceId = {exact:inputId};
+      stream = await media.getUserMedia({audio:constraints});
+      if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
+      if (audio.sampleRate < 16000) throw Error("This device’s microphone sample rate is not supported.");
       await audio.audioWorklet.addModule("/capture.js");
-      const mic=audio.createMediaStreamSource(stream),tap=new AudioWorkletNode(audio,"vox-capture",{numberOfOutputs:0});
+      if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
+      const mic = audio.createMediaStreamSource(stream), tap = new AudioWorkletNode(audio,"vox-capture",{numberOfOutputs:0});
       mic.connect(tap);
-      const s={audio,stream,token,mic,tap,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,floor:.004,loud:0,quiet:0,pre:[],chunk:null,playhead:audio.currentTime,received:0,finish:null};
-      run=s;tap.port.onmessage=e=>onSpeech(s,e.data);
-      for(const tr of stream.getTracks())tr.addEventListener("ended",()=>{if(run===s){stopRun(true);show("Mic off","Microphone disconnected.");}});
-      show("Listening","Listening…");pump(s);
-    }catch(e){stream?.getTracks().forEach(t=>t.stop());if(audio)await audio.close().catch(()=>{});
-      if(token)action("close",{session:token}).catch(()=>{});
-      show("Mic off",e.name==="NotAllowedError"?"Microphone access was denied. Allow it in the browser and try again.":e.message);
-    }finally{busy=false;if(run)refresh();else start.disabled=!available||!supported()||!voiceReady();}
+      const s = {audio,stream,token,model:live.model,mic,tap,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
+        control:Promise.resolve(),floor:.004,loud:0,quiet:0,pre:[],chunk:null,lastVoice:null,turnVoice:null,
+        playhead:audio.currentTime,firstStart:null,received:0,finish:null};
+      run = s; tap.port.onmessage = e => onSpeech(s,e.data);
+      for (const track of stream.getTracks()) track.addEventListener("ended", () =>
+        trackEnd(s, "Microphone disconnected. Choose a device and start again."));
+      audio.addEventListener("statechange", () => {
+        if (audio.state === "interrupted" || audio.state === "suspended") {
+          trackEnd(s, "Playback device interrupted. Check your audio and start again.");
+        }
+      });
+      emit("live", {session:token,model:live.model,text_only:false});
+      show("Listening","Listening…"); pump(s); enumerateDevices();
+    } catch (e) {
+      stream?.getTracks().forEach(track => track.stop());
+      if (audio) audio.close().catch(() => {});
+      if (token) action("close",{session:token},true).catch(() => {});
+      show("Mic off", e.name === "NotAllowedError" ? "Microphone access was denied. Allow it in the browser and try again." :
+        e.name === "NotFoundError" || e.name === "OverconstrainedError" ? "Audio device unavailable. Choose a device and try again." : e.message);
+    } finally {
+      busy = false;
+      if (run) refresh();
+      else start.disabled = !available || !supported() || !voiceReady();
+    }
   };
-  end.onclick=()=>stopRun();
-  interrupt.onclick=async()=>{
-    const s=run;if(!s)return;
-    clearAudio(s);s.block=true;s.gate++;
-    try{const r=await action("interrupt",{session:s.token});if(run===s){s.generation=Math.max(s.generation,r.turn);show("Listening","Interrupted. Listening…");}}
-    catch{if(run===s)await stopRun(true);}
-    finally{s.block=false;}
+  end.onclick = () => stopRun("Conversation ended. Mic off.");
+  finishTurn.onclick = () => { if (run) flush(run); };
+  interrupt.onclick = async () => {
+    const s = run;
+    if (!s) return;
+    const epoch = ++s.gate;
+    s.block = true; clearAudio(s); clearCapture(s);
+    try {
+      await sendInterrupt(s, epoch);
+      if (valid(s, epoch)) { s.block = false; show("Listening","Interrupted. Listening…"); }
+    } catch { if (s === run) recover(s); }
   };
-  window.addEventListener("pagehide",()=>{if(run){run.stream.getTracks().forEach(t=>t.stop());action("close",{session:run.token},true).catch(()=>{});}});
-  window.voxLive={
-    configure(enabled,cards,fixture=false){available=enabled;cast=cards;testVoices=fixture;refresh();},
-    character(id){if(character===id)return;stopRun(true);character=id;refresh();},
-    away(){stopRun(true);}
+  for (const select of [micDevice, outputDevice]) select.addEventListener("change", () => {
+    if (run) stopRun("Audio selection changed. Start again to use it.");
+  });
+  outputDevice.disabled = !outputSupported();
+  if (!outputSupported()) deviceHint.textContent = "Change playback in your system sound settings. Device names may appear after microphone permission.";
+  media?.addEventListener("devicechange", enumerateDevices);
+  $("liveSettings").addEventListener("toggle", () => { if ($("liveSettings").open) enumerateDevices(); });
+  window.addEventListener("focus", enumerateDevices);
+  window.addEventListener("pagehide", () => { viewRevision++; stopRun(null, true); });
+  window.voxLive = {
+    configure(enabled,cards,fixture=false) { available=enabled; cast=cards; testVoices=fixture; refresh(); },
+    character(id) {
+      if (character === id) return;
+      viewRevision++; stopRun(); character=id; refresh(); emit("character",id);
+    },
+    away() { viewRevision++; stopRun(); emit("away", null); },
+    toTranscript
   };
 })();

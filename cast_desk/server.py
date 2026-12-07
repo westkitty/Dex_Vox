@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from .mic import transcribe
+from .profiles import ProfileStore
 from .shelf import Shelf
 from .live import LiveBackend, LiveDesk, MAX_MIC
 from .studio import Studio, Problem, cast_list, load_cast, MAX_WAV
@@ -69,7 +70,8 @@ for d in SHELF_TOOLS:
 class App:
     def __init__(self, studio, key="", model=None, whisper=None):
         self.studio, self.key, self.model, self.whisper = studio, key, model, whisper
-        self.live=LiveDesk(LiveBackend(studio,model,whisper))
+        self.profiles=ProfileStore(studio.root)
+        self.live=LiveDesk(LiveBackend(studio,model,whisper),self.profiles,synthetic=studio.test_voices)
         self.wake = threading.Event()
         self.stop = threading.Event()
         self.talking = threading.Lock()
@@ -89,6 +91,7 @@ class App:
             self.wake.wait(0.5)
             self.wake.clear()
             if self.stop.is_set():return
+            self.live.reap()
             for job in self.studio.pending():
                 if self.stop.is_set():
                     return
@@ -129,14 +132,58 @@ class App:
             action=path.rsplit("/",1)[-1]
             if action=="start":
                 if not isinstance(a["speaker"],str):raise Problem("Choose a cast member.")
-                return self.live.start(a["speaker"])
+                return self.live.start(a["speaker"],model=a.get("model"),recap_id=a.get("recap_id"),
+                                       no_history=a.get("no_history") is True,text_only=a.get("text_only") is True,
+                                       warm=a.get("warm") is True)
+            if action=="models":
+                backend=self.live.backend
+                return {"installed":backend.models(),"default":backend.model} if isinstance(backend,LiveBackend) and backend.model else {"installed":[],"default":None}
             if action=="close":return self.live.close(a["session"])
             session=self.live.get(a["session"])
             if action=="interrupt":return session.interrupt()
             if action=="utterance":return session.submit(base64.b64decode(a["pcm"],validate=True))
+            if action=="text":return session.submit_text(a["text"])
+            if action=="transcript-mode":return session.transcript_mode()
+            if action=="diagnostics":
+                result=session.diagnostics()
+                try:
+                    result["loaded"]=session.backend.loaded(session.model) if session.model else None
+                except Problem:
+                    result["loaded"]=None
+                return result
+            if action=="measurement":return session.measure(a["turn"],a["ms"])
             if action=="poll":return session.poll(int(a["cursor"]))
             if action=="heard":return session.ack(int(a["turn"]),int(a["samples"]))
             raise Problem("Unknown Live Talk action.")
+        if path.startswith("/api/profile/"):
+            op=path.rsplit("/",1)[-1]
+            speaker=a["speaker"]
+            if op=="read":
+                settings=self.profiles.settings(speaker)
+                return {"settings":settings,"recaps":self.profiles.recaps(speaker)}
+            if op=="update":
+                result=self.profiles.update_settings(speaker,a["settings"])
+                if result["no_history"]:
+                    self.live.close_character(speaker)
+                return result
+            if op=="save-recap":
+                return self.profiles.save_recap(speaker,a["name"],a["text"],a.get("recap_id"))
+            if op=="remove-recap":
+                return {"removed":self.profiles.remove_recap(speaker,a["recap_id"])}
+            if op=="export":
+                result=self.profiles.export(speaker)
+                with s.connect() as c:
+                    result["legacy_text_talk"]=[dict(row) for row in c.execute(
+                        "SELECT session, user, reply FROM talk WHERE speaker=? ORDER BY seq",(speaker,))]
+                return result
+            if op=="delete":
+                self.live.close_character(speaker)
+                with self.talking:
+                    with s.connect() as c:
+                        c.execute("PRAGMA secure_delete=ON")
+                        count=c.execute("DELETE FROM talk WHERE speaker=?",(speaker,)).rowcount
+                return {"deleted":self.profiles.delete(speaker),"deleted_legacy_text_turns":count}
+            raise Problem("Unknown character data action.")
         if path.startswith("/api/shelf/"):
             return self.shelf_call(path.split("/")[-1],a)
         if path == "/api/start":
@@ -158,7 +205,8 @@ class App:
             if not self.talking.acquire(blocking=False):
                 raise Problem("A Talk turn is still running.")
             try:
-                reply, wav = s.turn(a["session"], a["speaker"], a["text"], self.model)
+                settings=self.profiles.settings(a["speaker"])
+                reply, wav = s.turn(a["session"],a["speaker"],a["text"],self.model,settings=settings)
                 return {"text": reply, "wav": base64.b64encode(wav).decode("ascii")}
             finally:
                 self.talking.release()
@@ -274,7 +322,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(403, {"error": "Only the local app origin is allowed."})
         path = urlsplit(self.path).path
         app = self.server.app
-        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
+        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
         try:
             if path in static:
                 f, mime = static[path]

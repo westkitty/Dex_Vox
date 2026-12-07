@@ -1,0 +1,49 @@
+name: Dex Vox private-data-free regression
+on:
+  pull_request:
+  push:
+    paths:
+      - cast_desk/**
+      - tests/**
+      - scripts/voice_*
+      - pilot_mlx_server.py
+      - pilot_mlx_tts.py
+      - pilot_startup.py
+      - macbook_client/**
+      - .github/workflows/dex-vox-regression.yml
+permissions:
+  contents: read
+jobs:
+  synthetic-live-call:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install dependency for synthetic NumPy paths
+        run: python -m pip install 'numpy==2.2.6'
+      - name: Test transport, voice approval, and privacy using fixtures only
+        run: |
+          python -m unittest discover -s tests -p 'test_*.py'
+          python scripts/voice_release_gate.py fixture
+      - name: Install synthetic browser test dependencies
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dex-vox-browser" --ignore-scripts --no-audit playwright@1.62.1
+          "$RUNNER_TEMP/dex-vox-browser/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get install -y ffmpeg
+      - name: Exercise browser mic, speaker acknowledgement and release UI
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
+          export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
+          bash scripts/voice_browser_ci.sh
+          DEX_LONG_REPLY=1 bash scripts/voice_browser_ci.sh
+          DEX_RECOVERY_TEST=1 bash scripts/voice_browser_ci.sh
+          bash scripts/voice_browser_ci.sh tests/voice_receipt_browser.cjs
+          bash scripts/voice_browser_ci.sh tests/live_settings_browser.cjs

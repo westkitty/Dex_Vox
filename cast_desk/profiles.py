@@ -1,0 +1,272 @@
+"""Owner-authored character preferences; no raw conversation or audio storage."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import stat
+import tempfile
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from threading import RLock
+
+from .studio import CAST, Problem, ident
+
+MAX_PROFILE_BYTES = 128 * 1024
+MAX_RECAPS = 12
+APOSTROPHES = "'’‘"
+APOSTROPHE_RE = "[" + APOSTROPHES + "]"
+NORMAL_APOSTROPHES = str.maketrans({"’": "'", "‘": "'"})
+
+
+def _text(value, limit, label, *, optional=False):
+    if not isinstance(value, str) or "\x00" in value:
+        raise Problem(f"Enter valid {label}.")
+    value = value.strip()
+    try:
+        value.encode("utf-8")
+    except UnicodeError as exc:
+        raise Problem(f"Enter valid {label}.") from exc
+    if len(value) > limit or not value and not optional:
+        raise Problem(f"{label.capitalize()} must be {0 if optional else 1}–{limit} characters.")
+    return value
+
+
+def _term_key(text):
+    return text.translate(NORMAL_APOSTROPHES).lower()
+
+
+def _term_pattern(text):
+    return "".join(APOSTROPHE_RE if c in APOSTROPHES else re.escape(c) for c in text)
+
+
+def _pronunciation_list(entries):
+    if not isinstance(entries, list) or len(entries) > 30:
+        raise Problem("Add at most 30 pronunciation entries.")
+    terms = set()
+    result = []
+    for row in entries:
+        if not isinstance(row, dict) or set(row) != {"text", "spoken"}:
+            raise Problem("Each pronunciation needs text and a spoken form.")
+        term = _text(row["text"], 60, "pronunciation term")
+        spoken = _text(row["spoken"], 60, "spoken form")
+        if any(ord(c) < 32 or ord(c) == 127 for c in term + spoken) or not any(c.isalnum() for c in term):
+            raise Problem("Use a single-line word or phrase for pronunciation.")
+        key = _term_key(term)
+        if key in terms:
+            raise Problem("A pronunciation term can be entered only once.")
+        terms.add(key)
+        result.append({"text": term, "spoken": spoken})
+    return result
+
+
+def pronunciations_for(text, entries):
+    """Create a TTS-only string without mutating text, cascading or partial-word matches."""
+    rules = sorted(_pronunciation_list(entries), key=lambda r: -len(r["text"]))
+    if not rules:
+        return text
+    pattern = re.compile(r"(?<!\w)(?:" + "|".join(
+        f"(?P<p{i}>{_term_pattern(row['text'])})" for i, row in enumerate(rules)
+    ) + r")(?!\w)", re.IGNORECASE)
+    spoken = pattern.sub(lambda match: rules[int(match.lastgroup[1:])]["spoken"], text)
+    if len(spoken) > 700:
+        raise Problem("The spoken form is too long; shorten the pronunciation entries.")
+    return spoken
+
+
+class ProfileStore:
+    """One independent record per cast ID. Binding privilege remains in Voice Shelf."""
+
+    def __init__(self, root):
+        self.root = Path(root) / "character-profiles"
+        self.lock = RLock()
+
+    @contextmanager
+    def _guard(self):
+        # The service owns a private subdirectory, not an arbitrary location named in a request.
+        with self.lock:
+            try:
+                self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+                directory = self.root.lstat()
+                if (not stat.S_ISDIR(directory.st_mode) or directory.st_mode & 0o077
+                        or directory.st_uid != os.getuid()):
+                    raise Problem("Character profiles need an owner-only directory.")
+            except OSError as exc:
+                raise Problem("Could not open private character profiles.") from exc
+            yield
+
+    @staticmethod
+    def _defaults(character):
+        if ident(character) not in CAST:
+            raise Problem("Choose a character from the cast.")
+        return {
+            "version": 1,
+            "character": character,
+            "settings": {
+                "prompt": CAST[character]["persona"],
+                "pronunciation": [
+                    {"text": k, "spoken": v} for k, v in CAST[character].get("pronunciation", {}).items()
+                ],
+                "no_history": False,
+                "voice_slot": character,
+            },
+            "recaps": [],
+        }
+
+    def _load(self, character):
+        data = self._defaults(character)
+        path = self.root / f"{character}.json"
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return data
+        except OSError as exc:
+            raise Problem("Could not read this character profile.") from exc
+        try:
+            with os.fdopen(fd, "rb") as source:
+                file_stat = os.fstat(source.fileno())
+                if (not stat.S_ISREG(file_stat.st_mode) or file_stat.st_mode & 0o077
+                        or file_stat.st_uid != os.getuid() or file_stat.st_size > MAX_PROFILE_BYTES):
+                    raise ValueError
+                saved = json.loads(source.read(MAX_PROFILE_BYTES + 1))
+            if saved["version"] != 1 or saved["character"] != character:
+                raise ValueError
+            settings = saved["settings"]
+            data["settings"].update(self._validate_patch({
+                k: settings[k] for k in ("prompt", "pronunciation", "no_history")
+            }))
+            recaps = saved["recaps"]
+            if not isinstance(recaps, list) or len(recaps) > MAX_RECAPS:
+                raise ValueError
+            for row in recaps:
+                recap = self._recap(row["id"], row["name"], row["text"])
+                if any(r["id"] == recap["id"] or r["name"].casefold() == recap["name"].casefold()
+                       for r in data["recaps"]):
+                    raise ValueError
+                data["recaps"].append(recap)
+            return data
+        except (OSError, TypeError, KeyError, ValueError) as exc:
+            raise Problem("Could not read this character profile; the saved file was not changed.") from exc
+
+    @staticmethod
+    def _validate_patch(patch):
+        if not isinstance(patch, dict) or set(patch) - {"prompt", "pronunciation", "no_history"}:
+            raise Problem("Only character instructions, pronunciation and no-history are editable here.")
+        result = {}
+        if "prompt" in patch:
+            result["prompt"] = _text(patch["prompt"], 2400, "character instructions")
+        if "pronunciation" in patch:
+            result["pronunciation"] = _pronunciation_list(patch["pronunciation"])
+        if "no_history" in patch:
+            if type(patch["no_history"]) is not bool:
+                raise Problem("No-history must be on or off.")
+            result["no_history"] = patch["no_history"]
+        return result
+
+    @staticmethod
+    def _recap(recap_id, name, text):
+        return {
+            "id": ident(recap_id),
+            "name": _text(name, 70, "recap name"),
+            "text": _text(text, 1600, "recap text"),
+        }
+
+    def _write(self, data):
+        raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+        if len(raw) > MAX_PROFILE_BYTES:
+            raise Problem("Character profile exceeds the storage limit.")
+        temp = None
+        try:
+            with tempfile.NamedTemporaryFile(mode="wb", dir=self.root, delete=False) as target:
+                temp = Path(target.name)
+                target.write(raw)
+                target.flush()
+                os.fsync(target.fileno())
+            os.replace(temp, self.root / (data["character"] + ".json"))
+        except OSError as exc:
+            raise Problem("Could not save this character profile.") from exc
+        finally:
+            if temp is not None:
+                temp.unlink(missing_ok=True)
+
+    def settings(self, character):
+        with self._guard():
+            return self._load(character)["settings"]
+
+    def update_settings(self, character, data):
+        patch = self._validate_patch(data)
+        with self._guard():
+            record = self._load(character)
+            record["settings"].update(patch)
+            self._write(record)
+            return record["settings"]
+
+    def recaps(self, character):
+        with self._guard():
+            return self._load(character)["recaps"]
+
+    def save_recap(self, character, name, text, recap_id=None):
+        row = self._recap(uuid.uuid4().hex if recap_id is None else recap_id, name, text)
+        with self._guard():
+            record = self._load(character)
+            if record["settings"]["no_history"]:
+                raise Problem("Turn off no-history before saving a continuity recap.")
+            rows = record["recaps"]
+            index = next((i for i, old in enumerate(rows) if old["id"] == row["id"]), None)
+            if recap_id is not None and index is None:
+                raise Problem("This character does not have that recap.")
+            if any(old["name"].casefold() == row["name"].casefold() and old["id"] != row["id"] for old in rows):
+                raise Problem("Choose a distinct recap name for this character.")
+            if index is None:
+                if len(rows) >= MAX_RECAPS:
+                    raise Problem("Delete an older recap before adding another.")
+                rows.append(row)
+            else:
+                rows[index] = row
+            self._write(record)
+            return row
+
+    def remove_recap(self, character, recap_id):
+        ident(recap_id)
+        with self._guard():
+            record = self._load(character)
+            rows = record["recaps"]
+            record["recaps"] = [r for r in rows if recap_id != r["id"]]
+            if len(record["recaps"]) == len(rows):
+                return False
+            self._write(record)
+            return True
+
+    def live_settings(self, character, recap_id=None):
+        """Take one consistent snapshot of the settings plus explicitly selected recap."""
+        with self._guard():
+            record = self._load(character)
+            settings = record["settings"]
+            if settings["no_history"] or recap_id is None:
+                return settings, ""
+            ident(recap_id)
+            for recap in record["recaps"]:
+                if recap["id"] == recap_id:
+                    return settings, recap["text"]
+            raise Problem("This character does not have that recap.")
+
+    def continuity(self, character, recap_id):
+        return self.live_settings(character, recap_id)[1]
+
+    def export(self, character):
+        with self._guard():
+            return self._load(character)
+
+    def delete(self, character):
+        self._defaults(character)
+        with self._guard():
+            path = self.root / f"{character}.json"
+            try:
+                path.unlink()
+                return True
+            except FileNotFoundError:
+                return False
+            except OSError as exc:
+                raise Problem("Could not delete this character profile.") from exc
