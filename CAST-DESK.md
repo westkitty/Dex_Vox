@@ -43,3 +43,18 @@ Open **Voice Shelf** in Dex Vox. Pick a saved, ready voice and assign it to a ca
 When private ChatGPT MCP is separately connected, DexGPT can query the shelf, start one requested draft or audition, verify status and return its audio. You approve candidates in Dex Vox itself. Until that connector is linked to ChatGPT, use the Dex Vox browser panel on Big Mac. The panel talks only to the console on loopback. The matching release and local Qwen voice-design engine must already be in place; the release admission gate never installs or upgrades DexDiffusion. No live Big Mac verification is implied by the fixture tests.
 
 `tests/test_voice_shelf.py` verifies the revision and profile/engine identity gates, no fallback on identity change, deduplication of uncertain audition submissions, checksum verification and MCP exposure boundaries. `tests/shelf_browser.cjs` verifies the full design and selection flow through the actual Desk UI against `tests/shelf_fixture_server.py`.
+
+## Live Talk: speak naturally instead of pressing Send
+
+When both existing engines are configured, Dex Vox opens at **Live Talk**. Choose a character and click **Start conversation** once. Permission comes from the browser. It detects pauses, sends completed phrases to the local MLX Whisper model, streams text from local Ollama, and plays the synthesized reply in segments. Select **I’m using headphones** before using spoken interruption. On speakers use the on-screen **Interrupt** control; microphone speech detection is suppressed during playback in that mode. End or change character to close the mic. Using the text fallback is optional and separate.
+
+Launch example using only existing local model and directory (fill both with values from the target Mac):
+
+```bash
+cd "$HOME/Downloads/Dex Vox Cast" &&
+python3 -m cast_desk.server --ollama-model 'EXACT_ALREADY_INSTALLED_TAG' \
+  --whisper-model-dir '/absolute/path/to/existing/mlx-whisper-model' \
+  --dexdiffusion-port 31337
+```
+
+Start in the same Python environment in which MLX Whisper is already available. For this first cut use Brave/Chromium on the host Mac. Port 4298 is loopback-only. A remote phone cannot see this local page without a separately approved private connection. No installed Tiger files change. Unlike the old text fallback, the Live Talk conversation itself has no saved transcript or recording; only recent acknowledged turns stay in a single character's memory until the session closes. If an assigned voice renders through DexDiffusion, generated reply audio may appear in its private media library. Audio from an interrupted DexDiffusion job is dropped; this build does not cancel that upstream render. Some assigned engines may be slower than Tiger’s native pilot. No physical-hardware latency or echo-cancellation claim has been made.

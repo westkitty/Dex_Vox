@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from .mic import transcribe
 from .shelf import Shelf
+from .live import LiveBackend, LiveDesk, MAX_MIC
 from .studio import Studio, Problem, cast_list, load_cast, MAX_WAV
 
 HERE = Path(__file__).resolve().parent
@@ -68,6 +69,7 @@ for d in SHELF_TOOLS:
 class App:
     def __init__(self, studio, key="", model=None, whisper=None):
         self.studio, self.key, self.model, self.whisper = studio, key, model, whisper
+        self.live=LiveDesk(LiveBackend(studio,model,whisper))
         self.wake = threading.Event()
         self.stop = threading.Event()
         self.talking = threading.Lock()
@@ -115,6 +117,18 @@ class App:
 
     def routes(self, path, a):
         s = self.studio
+        if path.startswith("/api/live/"):
+            action=path.rsplit("/",1)[-1]
+            if action=="start":
+                if not isinstance(a["speaker"],str):raise Problem("Choose a cast member.")
+                return self.live.start(a["speaker"])
+            if action=="close":return self.live.close(a["session"])
+            session=self.live.get(a["session"])
+            if action=="interrupt":return session.interrupt()
+            if action=="utterance":return session.submit(base64.b64decode(a["pcm"],validate=True))
+            if action=="poll":return session.poll(int(a["cursor"]))
+            if action=="heard":return session.ack(int(a["turn"]),int(a["samples"]))
+            raise Problem("Unknown Live Talk action.")
         if path.startswith("/api/shelf/"):
             return self.shelf_call(path.split("/")[-1],a)
         if path == "/api/start":
@@ -226,7 +240,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
         for h, v in headers:
             self.send_header(h, v)
         self.end_headers()
@@ -246,13 +260,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(403, {"error": "Only the local app origin is allowed."})
         path = urlsplit(self.path).path
         app = self.server.app
-        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/desk.css": ("desk.css", "text/css")}
+        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
         try:
             if path in static:
                 f, mime = static[path]
-                return self.payload(200, (HERE / f).read_bytes(), mime + "; charset=utf-8")
+                return self.payload(200, (HERE / f).read_bytes(), mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
             if path == "/api/cast":
-                return self.json(200, {"cast": cast_list(), "talk_enabled": bool(app.model), "mic_enabled": bool(app.whisper), "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None})
+                return self.json(200, {"cast": cast_list(), "talk_enabled": bool(app.model), "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
             if path == "/api/scenes":
                 return self.json(200, app.studio.scenes())
             if path.startswith("/api/scene/"):
@@ -289,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(415, {"error": "JSON required."})
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            limit = MAX_WAV * 4 // 3 + 2048 if path == "/api/import" else 2_668_000 if path == "/api/transcribe" else 16000
+            limit = MAX_WAV * 4 // 3 + 2048 if path == "/api/import" else 2_668_000 if path == "/api/transcribe" else MAX_MIC*4//3+2048 if path == "/api/live/utterance" else 16000
             if not 0 < n <= limit:
                 return self.json(413, {"error": "Request too large or empty."})
             request = json.loads(self.rfile.read(n))
@@ -341,6 +355,7 @@ def main():
                 pass
             finally:
                 server.app.stop.set()
+                server.app.live.shutdown()
 
 
 if __name__ == "__main__":

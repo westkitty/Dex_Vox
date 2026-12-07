@@ -41,8 +41,8 @@ await p.getByRole("button",{name:"Add to scene"}).click();
 await p.getByRole("heading",{name:"01 / Mabel"}).waitFor();
 await p.getByRole("button",{name:"Render line",exact:true}).click();
 await p.getByRole("button",{name:"Play take"}).waitFor();
-await p.getByRole("button",{name:"Talk",exact:true}).click();
-await p.locator("#talkReply").filter({hasText:"Not configured:"}).waitFor();
+await p.getByRole("button",{name:"Live Talk",exact:true}).click();
+await p.getByText("Type a message instead").click();await p.locator("#talkReply").filter({hasText:"Not configured:"}).waitFor();
 assert.deepEqual(errors,[]);
 console.log("PASS: mobile viewport, 3 voices rendered, actual audio playback, exact one-line retake, undo, WAV download, Talk-disabled diagnostic.");
 }finally{await b.close();}

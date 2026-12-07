@@ -4,7 +4,7 @@ const node = (tag, content) => {const e=document.createElement(tag); if(content!
 const wait = n=>new Promise(resolve=>setTimeout(resolve,n));
 const player = $("#player");
 const sec = n=>(n/24000).toFixed(2)+"s";
-let cast=[], current, busy=false, talkBlob, recorder;
+let cast=[], current, busy=false, talkBlob, recorder, liveEnabled=false;
 let conversation=crypto.randomUUID();
 const notice = s=>{$("#notice").textContent=s;};
 const err = e=>notice(e.message||String(e));
@@ -16,7 +16,7 @@ async function request(path,data) {
 function option(select,value,label){const o=node("option",label);o.value=value;select.add(o);}
 function play(src,label){
   if(talkBlob&&talkBlob!==src){URL.revokeObjectURL(talkBlob);talkBlob=null;}
-  player.src=src;$("#playing").textContent=label;
+  $("#listenDock").hidden=false;player.src=src;$("#playing").textContent=label;
   return player.play();
 }
 async function loadScenes(sid){
@@ -28,7 +28,7 @@ async function show(id=current?.id){
   const s=await request("/api/scene/"+id);current=s;
   $("#scenes").value=id;$("#sceneName").textContent=s.title;
   const ready=s.lines.filter(l=>l.active).length;
-  $("#time").textContent=ready+" / "+s.lines.length+" ready · "+sec(s.samples);
+  $("#time").textContent=ready+" / "+s.lines.length+" ready · "+(ready===s.lines.length&&ready?sec(s.samples)+" total":(s.lines.length-ready)+" missing");
   $("#lines").replaceChildren(...s.lines.map(line));
   const ok=ready>0&&ready===s.lines.length;
   $("#play").disabled=!ok;$("#export").hidden=!ok;$("#export").href="/export/"+s.id;
@@ -89,11 +89,11 @@ $("#newScene").onsubmit=async e=>{e.preventDefault();if(busy)return;try{const s=
 $("#add").onsubmit=async e=>{e.preventDefault();if(busy)return;try{await request("/api/line",{scene_id:current.id,speaker:$("#speaker").value,text:$("#text").value,gap:Number($("#gap").value)});$("#text").value="";await show();}catch(e){err(e);}};
 $("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.active)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
 $("#play").onclick=()=>play("/mix/"+current.id,current.title).catch(err);
-function tab(talk){$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
+function tab(talk){if(!talk)window.voxLive.away();$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
 $("#sceneTab").onclick=()=>tab(false);$("#talkTab").onclick=()=>tab(true);
-function stopAudio(){player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";}
+function stopAudio(){$("#listenDock").hidden=true;player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";}
 $("#newTalk").onclick=()=>{if(recorder?.state==="recording")recorder.stop();conversation=crypto.randomUUID();$("#talkReply").textContent="";stopAudio();notice("New local conversation.");};
-$("#talkSpeaker").onchange=()=>{if(recorder?.state==="recording")recorder.stop();$("#talkReply").textContent="";stopAudio();};
+$("#talkSpeaker").onchange=()=>{window.voxLive.character($("#talkSpeaker").value);if(recorder?.state==="recording")recorder.stop();$("#talkReply").textContent="";stopAudio();};
 $("#talk").onsubmit=async e=>{e.preventDefault();
   const speaker=$("#talkSpeaker").value,sid=conversation,b=e.submitter;b.disabled=true;
   notice("Waiting for the local model…");try{
@@ -128,20 +128,31 @@ $("#mic").onclick=async()=>{
  }catch(e){stream?.getTracks().forEach(t=>t.stop());err(e);}finally{b.disabled=false;}
 };
 (async()=>{const r=await request("/api/cast");
-  $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);option($("#talkSpeaker"),c.id,c.name+" · "+c.voice);}
+  $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);option($("#talkSpeaker"),c.id,c.name);}
   if(!r.talk_enabled){$("#talk").querySelector("button:not([type])").disabled=true;$("#talkReply").textContent="Not configured: start with --ollama-model to add local replies.";}
-  await loadScenes();
+  window.voxLive.configure(r.live_enabled,cast.map(c=>r.bound?.[c.id]?{...c,voice:"Assigned DexDiffusion voice"}:c));window.voxLive.character($("#talkSpeaker").value);
+  await loadScenes();if(r.live_enabled)tab(true);
 })().catch(err);
 
 let shelfProfiles=[], activeRound=null;
 const shelf=(action,args={})=>request("/api/shelf/"+action,args);
 const getVoice=()=>shelfProfiles.find(p=>p.id===$("#savedVoice").value);
+function voiceStatus(){
+  const p=getVoice();const canAudition=p?.type==="designed"&&p.approval==="draft"&&!p.locked;
+  $("#bindVoice").querySelector("button").disabled=!p?.ready;
+  $("#auditionStep").hidden=!canAudition;
+  $("#voiceReadiness").textContent=!p?"No saved voice selected.":p.ready?"Ready to assign to a cast slot.":canAudition?"This draft needs an audition and your approval before it can be assigned.":"This voice is not ready to use.";
+  $("#candidates").replaceChildren();$("#checkRound").hidden=true;activeRound=null;
+}
+$("#savedVoice").onchange=voiceStatus;
 async function refreshShelf(id){
   const s=await shelf("library");shelfProfiles=s.profiles;const list=$("#savedVoice");
   list.replaceChildren();
   for(const p of s.profiles)option(list,p.id,p.name+" · "+(p.ready?"ready":p.approval));
   if(id)list.value=id;
+  voiceStatus();
   const labels=Object.entries(s.bindings).map(([c,v])=>cast.find(x=>x.id===c)?.name+": "+s.profiles.find(p=>p.id===v.profile)?.name);
+  window.voxLive.configure(liveEnabled,cast.map(c=>{const bound=s.bindings[c.id];const p=bound&&s.profiles.find(v=>v.id===bound.profile);return p?{...c,voice:"Assigned voice: "+p.name}:c;}));
   notice(labels.length?"Bound: "+labels.join(" · "):"Choose a voice from the shelf.");
 }
 $("#shelfTab").onclick=()=>{tab(false);$("#sceneView").hidden=true;$("#shelfView").hidden=false;$("#sceneTab").setAttribute("aria-pressed","false");$("#shelfTab").setAttribute("aria-pressed","true");refreshShelf($("#savedVoice").value).catch(err);};

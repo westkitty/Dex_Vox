@@ -210,12 +210,14 @@ class Shelf:
         audio_info(b)
         return b
 
-    def render(self,speaker,text,bound):
+    def render(self,speaker,text,bound,stop=None):
         self.verify()
         pid=bound["profile"]
         p=self.brief(self.api("/api/voice/profiles/"+key(pid)).get("profile"))
         if not p["ready"] or p["id"]!=pid or p["engine"]!=bound["engine"] or p["fingerprint"]!=bound["fingerprint"]:
             raise Problem("Pinned DexDiffusion voice changed or is not ready. No substitute was used.")
+        if stop is not None and stop.is_set():
+            return b""
         try:
             r=self.api("/api/voice/render",{"profile_id":pid,"engine":p["engine"],"text":text,"save_prompts":False})
             job=key(r.get("job_id"))
@@ -231,7 +233,7 @@ class Shelf:
                 a=d.get("artifact") or {};m=a.get("meta") or {}
                 if (m.get("profile_id"),m.get("profile_fingerprint"),m.get("engine"))!=(pid,p["fingerprint"],p["engine"]):
                     raise Problem("Audio receipt does not match the selected voice.")
-                return self.read_audio(a.get("artifact_id"),a.get("sha256"))
+                return b"" if stop is not None and stop.is_set() else self.read_audio(a.get("artifact_id"),a.get("sha256"))
             if d.get("status") not in {"QUEUED","RUNNING","TRANSFERRING"}:
                 break
             time.sleep(2)

@@ -1,23 +1,69 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Dex Vox · Recording Desk</title><link rel="stylesheet" href="/desk.css"><script defer src="/desk.js"></script></head>
-<body><main><header><p class="stamp">DEX VOX / LOCAL STUDIO</p><h1>Recording Desk</h1><p>Cast a scene. Replace one performance. Keep the rest.</p></header>
-<nav aria-label="Desk view"><button id="sceneTab" aria-pressed="true">Scene</button><button id="talkTab" aria-pressed="false">Talk</button><button id="shelfTab" aria-pressed="false" hidden>Voice Shelf</button></nav>
+<meta name="color-scheme" content="dark"><title>Dex Vox · Voice Chamber</title>
+<link rel="stylesheet" href="/desk.css"><script defer src="/live.js"></script><script defer src="/desk.js"></script></head>
+<body>
+<a class="skip" href="#workspace">Skip to workspace</a>
+<header class="mast">
+  <div class="mast-inner">
+    <svg aria-hidden="true" class="mark" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="M18 3 33 18 18 33 3 18 18 3Z M18 3v30M3 18h30M11 11l14 14m0-14L11 25" stroke="currentColor" stroke-width="1"/><circle cx="18" cy="18" r="4" fill="currentColor"/></svg>
+    <h1>Dex Vox</h1><span class="mast-detail">Local voice studio</span>
+    <nav aria-label="Workspaces"><button id="talkTab" aria-pressed="false">Live Talk</button><button id="shelfTab" aria-pressed="false" hidden>Voice Shelf</button><button id="sceneTab" aria-pressed="true">Recording Desk</button></nav>
+  </div>
+</header>
+<main id="workspace">
 <p id="notice" role="status" aria-live="polite"></p>
-<section id="sceneView"><div class="bar"><label>Scene <select id="scenes"></select></label><button id="create">New scene</button><button id="fill">Render missing</button><button id="play">Play scene</button><a id="export" hidden>Download WAV</a></div>
-<form id="newScene" hidden><label>Scene title <input id="title" maxlength="90" required></label><button>Create</button></form>
-<article id="sheet"><div id="head"><h2 id="sceneName"></h2><output id="time"></output></div><div id="lines"></div></article>
-<details><summary>Add a line</summary><form id="add"><label>Character <select id="speaker"></select></label>
-<label>Pause after (ms) <input id="gap" type="number" min="0" max="5000" value="600" required></label>
-<label class="full">Dialogue <textarea id="text" required maxlength="700"></textarea></label><button>Add to scene</button></form></details>
+<section id="talkView" hidden aria-labelledby="liveHeading">
+  <div class="intro"><h2 id="liveHeading">Voice Chamber</h2><p>Pick a character and speak naturally. Nothing listens until you start.</p></div>
+  <div class="chamber">
+    <section class="castChoice"><label for="talkSpeaker">Character</label><select id="talkSpeaker"></select>
+      <p id="liveVoice"></p><p id="liveVoiceSource"></p>
+
+      <label class="headphone"><input id="liveHeadphones" type="checkbox">I’m using headphones</label>
+      <p class="hint">Headphones let you interrupt by speaking. On speakers, use the Interrupt button to avoid echo.</p>
+      <details class="privacy"><summary>Privacy and voice settings</summary><p class="hint">The last few heard replies stay in memory until you leave. Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips. An unavailable assigned voice is never silently replaced.</p></details>
+    </section>
+    <section class="channel" aria-label="Live conversation">
+      <div class="channel-art" aria-hidden="true">
+       <svg viewBox="0 0 620 220" fill="none" preserveAspectRatio="xMidYMid meet">
+        <path d="M0 110h620M62 110 310 22l248 88-248 88L62 110Z M128 110l182-64 182 64-182 64-182-64Z M195 110l115-40 115 40-115 40-115-40Z" stroke="currentColor" stroke-width="1"/>
+        <path d="M310 22v176M286 86l24-16 24 16 8 24-8 24-24 16-24-16-8-24 8-24Z" stroke="currentColor" stroke-width="1"/>
+        <circle cx="62" cy="110" r="2" fill="currentColor"/><circle cx="558" cy="110" r="2" fill="currentColor"/><circle cx="310" cy="110" r="10" class="channel-core" fill="currentColor"/><circle cx="310" cy="110" r="18" stroke="currentColor"/>
+       </svg>
+      </div>
+      <div class="channel-copy"><h3 id="liveIdentity">Choose a character</h3>
+       <p id="liveStatus" role="status" aria-live="polite" data-phase="Mic off">Mic off. Start when you’re ready.</p>
+       <div class="channel-actions"><button id="liveStart" class="primary">Start conversation</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button></div>
+      </div>
+    </section>
+  </div>
+  <details class="secondary"><summary>Type a message instead</summary><p>Separate from Live Talk. Use this when a microphone isn’t available.</p>
+    <form id="talk"><button id="newTalk" type="button">New text conversation</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send</button></form><p id="talkReply" aria-live="polite"></p></details>
 </section>
-<section id="talkView" hidden><h2>Talk to one character</h2><p>Each character has a separate conversation. All voices in this demo are stand-ins. Type a message or enable local push-to-talk.</p>
-<form id="talk"><label>Character <select id="talkSpeaker"></select></label><button id="newTalk" type="button">New conversation</button><label class="full">Say something <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Record</button><button>Send</button></form><p id="talkReply" aria-live="polite"></p></section>
-<section id="shelfView" hidden><h2>DexDiffusion Voice Shelf</h2>
-<p>Browse voices on this Mac. Drafts stay unapproved until you listen and approve an exact take here.</p>
-<div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener">Open DexDiffusion on this Mac</a></div>
-<form id="bindVoice"><label>Saved voice <select id="savedVoice"></select></label><label>Cast slot <select id="bindSpeaker"></select></label><button>Assign to cast</button></form>
-<details id="designDetails"><summary>Design a new voice</summary><form id="design">
-<label>Name <input id="designName" maxlength="80" required></label><label>Accent <input id="accent" maxlength="150"></label><label>Register <input id="register" maxlength="150"></label><label>Timbre <input id="timbre" maxlength="150"></label><label class="full">Speaking character <textarea id="personality" maxlength="150" required></textarea></label><button>Create draft on DexDiffusion</button></form></details>
-<form id="audition"><label class="full">Audition line <textarea id="auditionText" maxlength="360" required></textarea></label><button>Render two auditions</button><button id="checkRound" type="button" hidden>Check audition</button></form>
-<div id="candidates"></div></section><footer><audio id="player" controls preload="none" aria-label="Audio playback"></audio><span id="playing"></span></footer></main></body></html>
+<section id="sceneView" aria-labelledby="deskHeading">
+  <div class="intro"><h2 id="deskHeading">Recording Desk</h2><p>Build a scene one performance at a time. Retake a line without replacing the rest.</p></div>
+  <div class="bar deskbar"><label for="scenes">Scene <select id="scenes"></select></label><button id="create">New scene</button><button id="fill" class="primary">Render missing</button><button id="play" aria-describedby="time">Play scene</button><a id="export" hidden>Download WAV</a></div>
+  <form id="newScene" hidden><label>Scene title <input id="title" maxlength="90" required></label><button>Create</button></form>
+  <article id="sheet"><div id="head"><h3 id="sceneName"></h3><output id="time"></output></div><div id="lines"></div></article>
+  <details class="secondary"><summary>Add a line</summary><form id="add"><label>Character <select id="speaker"></select></label>
+  <label>Pause after (ms) <input id="gap" type="number" min="0" max="5000" value="600" required></label>
+  <label class="full">Dialogue <textarea id="text" required maxlength="700"></textarea></label><button>Add to scene</button></form></details>
+</section>
+<section id="shelfView" hidden aria-labelledby="shelfHeading">
+  <div class="intro"><h2 id="shelfHeading">Voice Shelf</h2><p>Audition before you cast. A draft never becomes a character’s voice until you choose it.</p></div>
+  <section class="shelf-step"><h3>Pick a saved voice</h3>
+    <form id="bindVoice"><label>Saved voice <select id="savedVoice"></select></label><label>Cast slot <select id="bindSpeaker"></select></label><button class="primary">Assign to cast</button></form>
+    <p id="voiceReadiness" class="hint"></p><div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener">Open DexDiffusion on this Mac</a></div>
+  </section>
+  <details id="designDetails" class="shelf-step"><summary>Design a new voice</summary><form id="design">
+    <label>Name <input id="designName" maxlength="80" required></label><label>Accent <input id="accent" maxlength="150"></label><label>Register <input id="register" maxlength="150"></label><label>Timbre <input id="timbre" maxlength="150"></label>
+    <label class="full">Speaking character <textarea id="personality" maxlength="150" required></textarea></label><button class="primary">Create draft on DexDiffusion</button></form>
+  </details>
+  <section class="shelf-step" id="auditionStep" hidden><h3>Audition the draft</h3>
+    <form id="audition"><label class="full">Audition line <textarea id="auditionText" maxlength="360" required></textarea></label><button class="primary">Render two auditions</button><button id="checkRound" type="button" hidden>Check audition</button></form>
+    <div id="candidates"></div>
+  </section>
+</section>
+</main>
+<footer id="listenDock" hidden><span id="playing"></span><audio id="player" controls preload="none" aria-label="Take playback"></audio></footer>
+</body></html>
