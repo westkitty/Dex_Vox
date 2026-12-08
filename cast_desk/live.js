@@ -1,5 +1,35 @@
 "use strict";
 (() => {
+  // capture.js supplies 320 samples at 16 kHz: one 20 ms frame.
+  const TURN_FRAME_MS=20, MAX_TURN_FRAMES=725, BALANCED_MS=560;
+  const ADAPTIVE_MIN_FRAMES=32, ADAPTIVE_MAX_FRAMES=50, PAUSE_MARGIN_FRAMES=8;
+  function createTurnTiming(choice){
+    return {adaptive:choice==="adaptive",fixedFrames:Math.ceil(
+      (["300","560","1000"].includes(choice)?Number(choice):BALANCED_MS)/TURN_FRAME_MS
+    ),quiet:0,longestPause:0,resumePause:0,resumeVoice:0};
+  }
+  function turnTimingFrame(t,loud,bufferedFrames){
+    if(loud){
+      if(t.quiet>0){t.resumePause=t.quiet;t.resumeVoice=0;}
+      t.quiet=0;
+      if(t.adaptive&&t.resumePause&&++t.resumeVoice>=3){
+        // Learn only from a pause followed by sustained speech in this turn.
+        t.longestPause=Math.max(t.longestPause,t.resumePause);
+        t.resumePause=0;
+      }
+    }else{
+      t.quiet++;
+      t.resumePause=0;t.resumeVoice=0;
+    }
+    const threshold=t.adaptive
+      ? Math.min(ADAPTIVE_MAX_FRAMES,Math.max(ADAPTIVE_MIN_FRAMES,t.longestPause+PAUSE_MARGIN_FRAMES))
+      : t.fixedFrames;
+    return bufferedFrames>=MAX_TURN_FRAMES||t.quiet>=threshold;
+  }
+  if(typeof document==="undefined"&&typeof module!=="undefined"){
+    module.exports={createTurnTiming,turnTimingFrame,MAX_TURN_FRAMES};
+    return;
+  }
   const $ = id => document.getElementById(id);
   const start = $("liveStart"), end = $("liveEnd"), interrupt = $("liveInterrupt"),
     finishTurn = $("liveFinishTurn"), replay = $("liveReplay"), hold=$("liveHold"), resume=$("liveResume"), phones = $("liveHeadphones"), state = $("liveStatus"),
@@ -82,7 +112,7 @@
     s.playhead = s.audio?.currentTime||0; s.received = 0; s.finish = null; s.firstStart = null; s.firstStages = null;
   }
   function clearCapture(s) {
-    s.chunk = null; s.pre = []; s.loud = 0; s.quiet = 0; s.lastVoice = null;
+    s.chunk = null; s.pre = []; s.loud = 0; s.turnTiming = null; s.lastVoice = null;
   }
   function clearReview(s,unmute=true){
     const draft=!!s.waitReview||s.reviewTurn!=null;
@@ -250,16 +280,16 @@
         s.block = true; const epoch = ++s.gate; clearAudio(s);
         sendInterrupt(s, epoch).catch(() => { if (s === run) recover(s); });
       }
-      s.chunk = s.pre.slice(); s.quiet = 0;
+      s.chunk = s.pre.slice(); s.turnTiming = createTurnTiming(turnEnd.value);
       show("Listening", "Listening…");
       return;
     }
-    s.chunk.push(frame); s.quiet = loud ? 0 : s.quiet + 1;
-    if (s.quiet >= Math.ceil(Number(turnEnd.value) / 20) || s.chunk.length >= 725) flush(s);
+    s.chunk.push(frame);
+    if (turnTimingFrame(s.turnTiming,loud,s.chunk.length)) flush(s);
   }
   function flush(s) {
     if (!s.chunk) return;
-    const frames = s.chunk.slice(0, s.chunk.length - Math.max(0, s.quiet - 8));
+    const frames = s.chunk.slice(0, s.chunk.length - Math.max(0, s.turnTiming.quiet - 8));
     const lastVoice = s.lastVoice;
     clearCapture(s);
     if (frames.length >= 16) sendUtterance(s, frames, lastVoice);
@@ -412,7 +442,7 @@
       await audio.audioWorklet.addModule("/capture.js");
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
       const s={token,model:live.model,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
-        control:Promise.resolve(),floor:.004,loud:0,quiet:0,pre:[],chunk:null,lastVoice:null,turnVoice:null,
+        control:Promise.resolve(),floor:.004,loud:0,turnTiming:null,pre:[],chunk:null,lastVoice:null,turnVoice:null,
         firstStart:null,received:0,finish:null,replayCache:null,replayParts:[],replaySamples:0,replaying:false};
       attachCapture(s,audio,stream);
       s.opened=performance.now();s.lastMeter=-Infinity;stamp(s);

@@ -45,7 +45,8 @@
         <div class="live-settings">
           <label><input id="reviewSpeech" type="checkbox"> Review what was heard before sending</label>
           <label for="liveTurnEnd">Wait after speaking</label>
-          <select id="liveTurnEnd"><option value="300">Quick · 0.3 s</option><option value="560" selected>Balanced · 0.56 s</option><option value="1000">Relaxed · 1 s</option></select>
+          <select id="liveTurnEnd" aria-describedby="liveTurnEndHint"><option value="300">Quick · 0.3 s</option><option value="560" selected>Balanced · 0.56 s</option><option value="1000">Relaxed · 1 s</option><option value="adaptive">Adaptive · experimental</option></select>
+          <p id="liveTurnEndHint" class="hint">Adaptive allows 0.64 to 1 second of silence, based on pauses in the current turn. Balanced is the default. You can always finish a turn manually.</p>
           <label for="liveMicDevice">Microphone</label>
           <select id="liveMicDevice"><option value="">System default</option></select>
           <label for="liveOutputDevice">Playback</label>
