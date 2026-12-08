@@ -2,7 +2,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const start = $("liveStart"), end = $("liveEnd"), interrupt = $("liveInterrupt"),
-    finishTurn = $("liveFinishTurn"), phones = $("liveHeadphones"), state = $("liveStatus"),
+    finishTurn = $("liveFinishTurn"), replay = $("liveReplay"), phones = $("liveHeadphones"), state = $("liveStatus"),
     micDevice = $("liveMicDevice"), outputDevice = $("liveOutputDevice"),
     turnEnd = $("liveTurnEnd"), deviceHint = $("liveDeviceHint");
   const media = navigator.mediaDevices;
@@ -37,7 +37,9 @@
     document.querySelector(".channel").dataset.phase=phase;
     state.textContent = detail || phase;
     interrupt.hidden = !run;
-    interrupt.disabled = !["Thinking","Speaking","Transcribing"].includes(phase);
+    interrupt.disabled = !["Thinking","Speaking","Transcribing","Replay"].includes(phase);
+    replay.hidden = !run?.replayCache?.length;
+    replay.disabled = phase!=="Listening"||!!run?.chunk;
     finishTurn.hidden = !run?.chunk;
   }
   function voiceReady() { return (testVoices && character!=="tiger") || cast.find(x => x.id === character)?.approved === true; }
@@ -70,13 +72,15 @@
       node.disconnect();
     }
     s.nodes.clear();
+    s.replaying=false;
+    s.replayParts=[];s.replaySamples=0;
     s.playhead = s.audio.currentTime; s.received = 0; s.finish = null; s.firstStart = null; s.firstStages = null;
   }
   function clearCapture(s) {
     s.chunk = null; s.pre = []; s.loud = 0; s.quiet = 0; s.lastVoice = null;
   }
   function detach(s) {
-    run = null; clearInterval(s.clockTimer);meter.value=0; s.gate++; clearAudio(s); clearCapture(s);
+    run = null; s.replayCache=null; clearInterval(s.clockTimer);meter.value=0; s.gate++; clearAudio(s); clearCapture(s);
     s.tap.port.onmessage = null;
     s.mic.disconnect(); s.tap.disconnect();
     s.stream.getTracks().forEach(track => track.stop());
@@ -160,7 +164,7 @@
   }
   function recover(s) {
     if (s !== run || s.recovery) return s.recovery;
-    s.gate++; s.block = true; s.transportDown = true;
+    s.gate++; s.block = true; s.transportDown = true; s.replayCache=null;
     clearAudio(s); clearCapture(s); s.turnVoice = null;
     show("Connecting", "Reconnecting. Interrupted replies won’t replay.");
     s.recovery = (async () => {
@@ -184,7 +188,7 @@
     return s.recovery;
   }
   function onSpeech(s, frame) {
-    if (s !== run || s.transportDown) return;
+    if (s !== run || s.transportDown || s.replaying) return;
     const phase = state.dataset.phase;
     let energy = 0; for (const sample of frame) energy += sample * sample;
     const rms = Math.sqrt(energy / frame.length) / 32768;
@@ -270,6 +274,11 @@
           browser_first_audio_poll_ms:pollMs,
           browser_schedule_lead_ms:Math.max(0,Math.round((s.firstStart-s.audio.currentTime)*1000))};
       }
+      if(s.replayParts){
+        s.replaySamples+=event.samples;
+        if(s.replaySamples<=24*24000)s.replayParts.push(pcm);
+        else s.replayParts=null; // Do not retain a partial replay.
+      }
       s.nodes.add(node); s.received += event.samples;
       node.onended = () => {
         node.disconnect(); s.nodes.delete(node);
@@ -291,15 +300,17 @@
     const clock = s.audio.getOutputTimestamp?.();
     const ms = !clock?.performanceTime || !Number.isFinite(s.turnVoice) || s.firstStart === null ? null
       : Math.round(clock.performanceTime + 1000 * (s.firstStart - clock.contextTime) - s.turnVoice);
-    const stages=s.firstStages;
+    const stages=s.firstStages, replayParts=s.replayParts;
+    s.replayParts=[];s.replaySamples=0;
     s.finish = null; s.received = 0; s.firstStart = null; s.firstStages=null;
     control(s, async () => {
       if (!valid(s, epoch, turn)) return;
       // Commit playback and its optional estimate together; End still releases
       // all local devices immediately and waits only before closing the session.
       const estimate=Number.isInteger(ms)&&ms>0&&ms<=60000 ? ms : null;
-      await action("heard", {session:s.token,turn,samples:actual,ms:estimate,stages});
+      const receipt=await action("heard", {session:s.token,turn,samples:actual,ms:estimate,stages});
       if (!valid(s, epoch, turn)) return;
+      if(receipt.heard)s.replayCache=replayParts;
       show("Listening", "Listening…");
     }).catch(() => { if (s === run) recover(s); });
   }
@@ -359,7 +370,8 @@
       mic.connect(tap);
       const s = {audio,stream,token,model:live.model,mic,tap,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
         control:Promise.resolve(),floor:.004,loud:0,quiet:0,pre:[],chunk:null,lastVoice:null,turnVoice:null,
-        playhead:audio.currentTime,firstStart:null,received:0,finish:null};
+        playhead:audio.currentTime,firstStart:null,received:0,finish:null,
+        replayCache:null,replayParts:[],replaySamples:0,replaying:false};
       s.opened=performance.now(); s.lastMeter=-Infinity; stamp(s);
       meter.value=0; $("micLevelState").textContent="Quiet";
       s.clockTimer=setInterval(()=>stamp(s),1000);
@@ -389,9 +401,30 @@
   };
   end.onclick = () => stopRun("Conversation ended. Mic off.");
   finishTurn.onclick = () => { if (run) flush(run); };
+  replay.onclick = () => {
+    const s=run;
+    if(!s||!s.replayCache?.length||s.chunk||state.dataset.phase!=="Listening")return;
+    s.replaying=true;
+    clearCapture(s);
+    let at=s.audio.currentTime+.03;
+    for(const pcm of s.replayCache){
+      const node=s.audio.createBufferSource();node.buffer=pcm;node.connect(s.audio.destination);
+      s.nodes.add(node);
+      node.onended=()=>{
+        node.disconnect();s.nodes.delete(node);
+        if(s===run&&s.replaying&&!s.nodes.size){
+          s.replaying=false;show("Listening","Replay finished. Listening…");
+        }
+      };
+      node.start(at);at+=pcm.duration;
+    }
+    meter.value=0;$("micLevelState").textContent="Replay";
+    show("Replay","Replaying the last reply. New speech is ignored until it finishes.");
+  };
   interrupt.onclick = async () => {
     const s = run;
     if (!s) return;
+    if(s.replaying){clearAudio(s);clearCapture(s);show("Listening","Replay stopped. Listening…");return;}
     const epoch = ++s.gate;
     s.block = true; clearAudio(s); clearCapture(s);
     try {

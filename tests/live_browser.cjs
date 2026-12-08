@@ -8,7 +8,16 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  const p=await b.newPage({viewport:{width:1280,height:880}});
  const issues=[];p.on("pageerror",e=>issues.push(e.message));
  await p.addInitScript(() => {
-   window.proof = {streams:[],receipts:[]};
+   window.proof = {streams:[],receipts:[],scheduled:[]};
+   const ids=new WeakMap();let serial=0;
+   const start=AudioBufferSourceNode.prototype.start;
+   AudioBufferSourceNode.prototype.start=function(...args){
+     if(this.buffer){
+       if(!ids.has(this.buffer))ids.set(this.buffer,++serial);
+       proof.scheduled.push(ids.get(this.buffer));
+     }
+     return start.apply(this,args);
+   };
    const media = navigator.mediaDevices;
    const original = media.getUserMedia.bind(media);
    media.getUserMedia = async options => {
@@ -75,6 +84,28 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    await p.getByRole("button",{name:"End conversation"}).click();
    assert.deepEqual(issues,[]);
    console.log("PASS: connection loss invalidated an in-flight reply; fresh speech played without replay.");
+   return;
+ }
+ if(process.env.DEX_REPLAY_TEST){
+   const mutations=[];
+   p.on("request",r=>{if(/\/api\/live\/(utterance|interrupt|heard)$/.test(r.url()))mutations.push(r.url());});
+   await p.getByRole("button",{name:"Start conversation"}).click();
+   const replay=p.getByRole("button",{name:"Replay last reply"});
+   await replay.waitFor({timeout:18000});
+   const original=await p.evaluate(()=>proof.scheduled);
+   assert(original.length>0);
+   const before=mutations.length;
+   await replay.click();
+   await p.getByText(/Replaying the last reply/).waitFor();
+   assert.deepEqual(await p.evaluate(()=>proof.scheduled),[...original,...original]);
+   await p.getByRole("button",{name:"Interrupt",exact:true}).click();
+   await p.getByText("Replay stopped. Listening…",{exact:true}).waitFor();
+   assert.equal(mutations.length,before,"Replay or local interrupt must not mutate server state");
+   await p.getByRole("button",{name:"End conversation"}).click();
+   assert(await replay.isHidden());
+   assert(await p.evaluate(()=>proof.streams.every(s=>s.getTracks().every(t=>t.readyState==="ended"))));
+   assert.deepEqual(issues,[]);
+   console.log("PASS: identical audio buffers replayed locally, no duplicate inference/ACK/history, local stop and cleanup.");
    return;
  }
  let heard;

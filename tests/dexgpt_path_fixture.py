@@ -6,7 +6,7 @@ from http.server import ThreadingHTTPServer
 from cast_desk.live import LiveBackend
 from cast_desk.server import App, Handler
 from cast_desk.shelf import Shelf
-from cast_desk.studio import Studio
+from cast_desk.studio import Studio, Problem
 from test_voice_shelf import DexFixture
 
 class TextFixture(LiveBackend):
@@ -17,6 +17,9 @@ class TextFixture(LiveBackend):
         return {"loaded":selected,"idle_seconds":90}
     def generate(self,messages,stop,**kwargs):
         assert "DexGPT" in messages[0]["content"] and "text chat" in messages[0]["content"]
+        if messages[-1]["content"]=="Fail this fixture turn.":
+            time.sleep(.8)
+            raise Problem("Fixture model unavailable.")
         time.sleep(.4)
         if len(messages)>2:
             yield "The first receipt is still on the desk. The drawer is empty. The ledger is closed. The seal is intact. The copy is signed. The last page is here."

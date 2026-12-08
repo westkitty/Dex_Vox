@@ -3,6 +3,8 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
+Current source tally: **13 verified**, **25 implemented with acceptance still open**, **42 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
 | U01 | Living Chamber: state-driven SVG geometry | implemented | State-driven geometry in live.js and desk.css; full visual re-review pending. |
@@ -14,16 +16,16 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | U07 | Explicit conversation phases | implemented | Live status and SVG share one existing transport state. |
 | U08 | Service connection/readiness indicator | implemented | Passive service readout in desk.js and /api/readiness. |
 | U09 | Monotonic session clock | implemented | Live clock uses performance.now and is cleared on detach. |
-| U10 | Searchable Voice Shelf | verified | Voice names, exact IDs, readiness and fingerprints searchable; stale binding status visible; fixture approval unchanged. |
-| U11 | Improved reference/candidate A/B audition | pending | Synchronized positions, clear attribution, manual approval |
+| U10 | Searchable Voice Shelf | verified | Brave tests cover named inline choices, contextual Tiger suggestion, draft rejection, exact search, and unchecked listening approval. IDs and fingerprints are in technical details. |
+| U11 | Improved reference/candidate A/B audition | implemented | Browser-local reference and audition comparison with matched gains and shared start position; full audition acceptance still open. |
 | U12 | Sample-accurate recording timeline | verified | Exact sample tape and pause counts; browser seek from a line and WAV sample count tested. |
-| U13 | Contextual settings | pending | Audio, conversation, character, privacy; no lost settings |
+| U13 | Contextual settings | implemented | Independent audio, model, character and privacy controls; persistence and accessibility re-audit remain. |
 | U14 | Keyboard command palette | verified | Keyboard navigation with central registry, native dialog, unavailable command gating, no mic action. |
 | U15 | Persistent low-stimulation Migraine Mode | verified | tests/viewport_browser.cjs: persists on reload; separate reduced-motion CSS. |
 | U16 | Responsive layout | implemented | tests/viewport_browser.cjs: four widths checked, zoom still pending. |
 | U17 | Typography and spacing hierarchy | pending | Preserve Chamber identity; readable controls and diagnostics |
 | U18 | Useful empty states | implemented | No-voice cold path: Chat by text, exact slot setup, no stand-in; other workspaces pending. |
-| U19 | Structured actionable errors | pending | Specific permission, network, engine and rendering recovery |
+| U19 | Structured actionable errors | implemented | Brave verifies a terminal model error preserves the failed message separately from newer typing without auto-resend. Full error catalog still open. |
 | U20 | Accessibility | pending | Keyboard-only journeys, focus, semantic controls, announcements, contrast |
 | E01 | Voice integrity monitor/history | implemented | Shared exact fingerprint/engine/readiness predicate; longitudinal history pending. |
 | E02 | Scripted conversation rehearsal runner | pending | Isolated scenarios; production profiles unchanged |
@@ -33,14 +35,14 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | E06 | Explicit acoustic calibration | pending | Noise floor, clipping, levels; no retained audio by default |
 | E07 | Echo diagnostics | pending | Report actual device settings; physical loopback test before relaxing safeguards |
 | E08 | Explicit conversation bookmarks | pending | Character isolation, deletion, no-history enforcement |
-| E09 | Continuity editor | pending | Search, revisions, preview, explicit activation |
+| E09 | Continuity editor | implemented | Named recaps and explicit per-session selection; search and revision history remain. |
 | E10 | Multi-character roundtable | pending | One input and active speaker; isolated personas, global interrupt |
 | E11 | Director Mode | pending | Manual order, turn limits, pause/resume; no runaway loops |
 | E12 | Script import | verified | JSON v1 preview is read-only; bounded validation, atomic commit and idempotent retry with rollback tests. |
 | E13 | Scene recovery | verified | Interrupted job listing, explicit exact pinned retry, stable retry ID, active take/voice gates and fixture browser playback. |
 | E14 | Performance presets | pending | Installed compatible models/options only; benchmark, no voice substitution |
 | E15 | Service readiness | implemented | Bounded isolated read-only service probes; ASR readiness is not a physical-audio assertion. |
-| E16 | Resource-aware inference | pending | Admission control, warm model lifecycle, benchmark contention |
+| E16 | Resource-aware inference | implemented | Installed-model preload is bounded, one at a time, and disallowed during calls; exact selected context size. Hardware contention benchmark pending. |
 | E17 | Pronunciation rehearsal | pending | Exact approved voice, preserve authored text |
 | E18 | Portable profiles | pending | Versioned validated import/export; private content opt-in; revalidate bindings |
 | E19 | Bidirectional translation conversation | pending | Explicit languages; verify ASR/translation/TTS support; disabled until proven |
@@ -48,7 +50,7 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | 41 | Character response length, initiative, cadence policies | pending | Scenario differences without identity drift |
 | 42 | Alternate replies | pending | Bounded branch of last turn; commit only chosen path |
 | 43 | Hold/resume conversation | pending | Release microphone on hold; explicit reacquisition; permitted context preserved |
-| 44 | Replay last reply | pending | Identical cached audio, no inference or duplicate history; privacy cleanup |
+| 44 | Replay last reply | verified | Brave fixture verifies replay of identical acknowledged audio buffers, no new inference or ACK, local interruption, and disposal on End. Hardware not certified. |
 | 45 | Editable recognition confirmation | pending | Correct transcript before generation; optional mode |
 | 46 | Character revision history | pending | Diff/rollback without changing voice approval |
 | 47 | Character comparison arena | pending | Same inputs/settings, attributable revisions, blind review option |
@@ -57,13 +59,13 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | 50 | Signature performance library | pending | Private approved reference clips linked to exact revisions; no fake emotion controls |
 | 51 | Multi-scene productions | pending | Migrate existing scenes; chapters/sequences; streaming export |
 | 52 | Nondestructive scene editing | verified | Chromium 390px and SQLite fixtures exercise reorder, script-only duplicate, revise, removal, one-step undo, stale revisions, render guards, and preserved takes. |
-| 53 | Audio finishing | implemented | Selected-take trim/fades and optional sample-peak normalization, separate WAV and timing/captions; immutable original and PCM fixture tests passed, browser CI pending. |
+| 53 | Audio finishing | verified | Immutable originals, browser trim revision invalidation, exact WAV frame counts and independent finished timing verified by timeline browser suite. |
 | 54 | Caption/timing export | verified | Revision-pinned JSON, SRT and WebVTT use the selected take boundaries; exact JSON samples, rounded captions, no word alignment. |
-| 55 | Portable production packages | implemented | Versioned ZIP with selected audio, aligned stems, mix and manifest; loopback and isolated roundtrip verified, browser download CI pending. |
+| 55 | Portable production packages | implemented | Versioned ZIP with selected audio, aligned stems, mix and provenance; isolated roundtrip verified. Browser ZIP download and large-scene resource checks remain. |
 | 56 | Conversation-priority scheduler | pending | Interactive work prioritized; safe cancellation only; contention benchmark |
-| 57 | Recoverable local vault | implemented | Private SQLite backup, hash manifest and isolated validation; actual host verification pending. |
+| 57 | Recoverable local vault | verified | Owner-private SQLite backup and verified isolated restore rehearsal on the inference host; no restoration over live data. |
 | 58 | Local capability adapters | pending | Narrow ASR/LLM/TTS protocols; existing backend regression parity |
-| 59 | Automation API/MCP | pending | Bounded production operations, idempotency, permissions, no private conversation access |
+| 59 | Automation API/MCP | implemented | Existing bearer-gated local MCP and production endpoints; comprehensive authorization and ChatGPT connector acceptance remain. |
 | 60 | Self-diagnosing launcher | implemented | Dock launcher checks protocol and exact serving SHA before launch. |
 | 61 | Typed voice event bus | implemented | Versioned typed frames preserve the prior cursor and turn fields; correlation ID is not the session token. Browser evidence pending. |
 | 62 | Priority interruption channel | implemented | Server interrupt clears bounded queue and releases blocked producer without waiting for playback; network priority benchmark pending. |

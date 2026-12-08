@@ -424,6 +424,9 @@ function voiceStatus(){
   const canAudition=p?.type==="designed"&&p.approval==="draft"&&!p.locked;
   $("#bindVoice").querySelector("button").disabled=!canAssign(p,slot);
   $("#auditionStep").hidden=!canAudition;
+  $("#voiceTechnical").hidden=!p;
+  $("#voiceTechnicalCopy").textContent=p?[p.id,p.engine,p.fingerprint].filter(Boolean).join(" · "):"";
+
   const profile=shelfProfiles.find(v=>v.id===bound?.profile);
   const available=profile?.ready&&profile.engine===bound.engine&&profile.fingerprint===bound.fingerprint;
   $("#selectedBinding").textContent=bound?"Current voice: "+(profile?.name||"Unavailable saved voice")+(available?"":" · unavailable")
@@ -443,7 +446,7 @@ function recommendedTiger(p){
 function applyVoiceFilter(selection=savedVoice){
   const query=$("#voiceSearch").value.trim().toLowerCase();
   const slot=$("#bindSpeaker").value, list=$("#savedVoices");
-  const profiles=shelfProfiles.filter(p=>[p.name,p.id,p.approval,p.ready?"ready":"unavailable"].join(" ").toLowerCase().includes(query));
+  const profiles=shelfProfiles.filter(p=>[p.name,p.id,p.engine,p.fingerprint,p.approval,p.ready?"ready":"unavailable"].join(" ").toLowerCase().includes(query));
   const priority=p=>p.id===bindings[slot]?.profile?0:slot==="tiger"&&recommendedTiger(p)?1:canAssign(p,slot)?2:3;
   profiles.sort((a,b)=>priority(a)-priority(b)||a.name.localeCompare(b.name));
   savedVoice=profiles.some(v=>v.id===selection)?selection:"";

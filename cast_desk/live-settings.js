@@ -150,6 +150,19 @@
   const form=el("form");form.hidden=true;
   const text=field(form,"Message","textarea","liveTranscriptInput");text.maxLength=700;text.required=true;
   const send=el("button","Send text");form.append(send);
+  const failedBox=el("details");failedBox.hidden=true;
+  failedBox.append(el("summary","Recover failed message"));
+  const failedText=field(failedBox,"Failed message","textarea","liveFailedMessage");failedText.readOnly=true;
+  const restoreFailed=button(failedBox,"Move to message box",()=>{
+    if(!text.value&&!send.disabled){
+      text.value=failedText.value;clearFailed();text.focus();
+    }
+  });
+  failedBox.append(el("p","Copy the failed message if you already have a new draft. Nothing is sent automatically."));
+  form.append(failedBox);
+  function clearFailed(){failedBox.hidden=true;failedBox.open=false;failedText.value="";}
+  function syncFailed(){restoreFailed.disabled=!!text.value||send.disabled;}
+  text.addEventListener("input",syncFailed);
   const log=el("div");log.setAttribute("aria-live","polite");
   textSection.append(form,log);
   button(textSection,"End text conversation",wrap(endText));
@@ -191,20 +204,29 @@
           return api("live/start",{speaker,...window.voxLive.selectedOptions(),text_only:true});
         })();
       if(speaker!==character||pane.hidden){await api("live/close",{session:result.session});return;}
-      const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false};
+      const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null};
       textRun=run;syncModelControls();form.hidden=false;log.replaceChildren();
       textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
       pollText(run);
     }finally{textStarting=false;}
   }
   form.onsubmit=async e=>{
-    e.preventDefault();const run=textRun;if(!run||run.sending)return;
-    run.sending=true;send.disabled=true;
+    e.preventDefault();const run=textRun;if(!run||run.sending||run.pending)return;
+    const submitted=text.value;
+    run.sending=true;send.disabled=true;syncFailed();
     try{
-      const accepted=await api("live/text",{session:run.session,text:text.value});
-      if(run===textRun){run.generation=accepted.turn;text.value="";}
-    }catch(error){if(run===textRun)textStatus.textContent=error.message;}
-    finally{run.sending=false;send.disabled=false;}
+      const accepted=await api("live/text",{session:run.session,text:submitted});
+      if(run===textRun){
+        run.generation=accepted.turn;run.pending={turn:accepted.turn,text:submitted};
+        if(text.value===submitted)text.value="";
+        textStatus.textContent="Preparing a reply…";
+      }
+    }catch(error){
+      if(run===textRun)textStatus.textContent=error.message+" Your draft is still here; nothing was retried.";
+    }finally{
+      run.sending=false;
+      if(run===textRun){send.disabled=!!run.pending;syncFailed();}
+    }
   };
   async function pollText(run){
     try{
@@ -217,17 +239,27 @@
         for(const event of results.events){
           if(event.turn!==run.generation)continue;
           if(event.type==="transcript"){
+            run.pending=null;send.disabled=false;syncFailed();
+            textStatus.textContent="Text only. Microphone and voice playback are off.";
             log.append(el("p","You: "+event.input),el("p",event.reply));
             while(log.childElementCount>12)log.firstElementChild.remove();
           }
-          if(event.type==="error")textStatus.textContent=event.detail;
+          if(event.type==="error"){
+            const pending=run.pending;run.pending=null;
+            send.disabled=false;
+            if(pending?.turn===event.turn){
+              failedText.value=pending.text;failedBox.hidden=false;
+            }
+            syncFailed();
+            textStatus.textContent=event.detail+(pending?" Recover your message below.":"");
+          }
         }
       }
     }catch(e){if(textRun===run){textStatus.textContent=e.message;await endText(true);}}
     if(textRun===run){textStatus.textContent="Text chat ended. Start a new conversation when you’re ready.";await endText(true);}
   }
   async function endText(keepStatus=false){
-    const run=textRun;textRun=null;syncModelControls();form.hidden=true;log.replaceChildren();text.value="";
+    const run=textRun;textRun=null;syncModelControls();form.hidden=true;log.replaceChildren();text.value="";send.disabled=false;clearFailed();
     if(keepStatus!==true)textStatus.textContent="";
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }

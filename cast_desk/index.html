@@ -21,7 +21,7 @@
 <p id="notice" role="status" aria-live="polite"></p>
 <section id="talkView" hidden aria-labelledby="liveHeading">
   <div class="intro"><h2 id="liveHeading">Voice Chamber</h2><p>Talk or type to a character. The microphone stays off until you start a call.</p></div>
-  <div class="channel-actions" id="voiceTransport"><button id="liveStart" class="primary" disabled>Start conversation</button><button id="openLiveText" type="button" disabled>Chat by text</button><button id="openVoiceShelf" type="button" hidden>Set up voice</button><button id="liveFinishTurn" hidden>Finish turn</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button></div>
+  <div class="channel-actions" id="voiceTransport"><button id="liveStart" class="primary" disabled>Start conversation</button><button id="openLiveText" type="button" disabled>Chat by text</button><button id="openVoiceShelf" type="button" hidden>Set up voice</button><button id="liveFinishTurn" hidden>Finish turn</button><button id="liveReplay" type="button" hidden>Replay last reply</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button></div>
   <div class="chamber">
     <section class="castChoice">
       <details id="characterPicker">
@@ -122,7 +122,7 @@
     <p id="voiceFilterCount" class="hint" role="status"></p>
     <div id="savedVoices" class="saved-voices" role="group" aria-label="Saved voices"></div>
     <form id="bindVoice"><label>Cast slot <select id="bindSpeaker"></select></label><label class="approval-check"><input type="checkbox" id="manualReview" required>I listened and approve this voice for this character.</label><button class="primary">Assign to cast</button></form>
-    <p id="voiceReadiness" class="hint"></p><p id="selectedBinding" class="hint"></p><div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener">Open DexDiffusion on this Mac</a></div>
+    <p id="voiceReadiness" class="hint"></p><p id="selectedBinding" class="hint"></p><details id="voiceTechnical" class="privacy" hidden><summary>Technical voice details</summary><p id="voiceTechnicalCopy" class="hint"></p></details><div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener">Open DexDiffusion on this Mac</a></div>
   </section>
   <details id="designDetails" class="shelf-step"><summary>Design a new voice</summary><form id="design">
     <label>Name <input id="designName" maxlength="80" required></label><label>Accent <input id="accent" maxlength="150"></label><label>Register <input id="register" maxlength="150"></label><label>Timbre <input id="timbre" maxlength="150"></label>
