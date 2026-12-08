@@ -54,6 +54,22 @@
           <p id="liveTurnEndHint" class="hint">Adaptive allows 0.64 to 1 second of silence, based on pauses in the current turn. Balanced is the default. You can always finish a turn manually.</p>
           <label for="liveMicDevice">Microphone</label>
           <select id="liveMicDevice"><option value="">System default</option></select>
+          <section id="inputCheck" aria-labelledby="inputCheckHeading">
+            <h4 id="inputCheckHeading">Check microphone levels</h4>
+            <p class="hint" id="inputCheckHint">Stay quiet, then speak when prompted. This tab measures your microphone for four seconds. No audio is sent, saved, or played.</p>
+            <div class="actions">
+              <button type="button" id="startInputCheck" aria-describedby="inputCheckHint">Check microphone</button>
+              <button type="button" id="cancelInputCheck" hidden>Cancel check</button>
+            </div>
+            <p class="hint" id="inputCheckStatus" role="status"></p>
+            <dl class="service-readout" id="inputCheckResults" hidden>
+              <dt>Background level</dt><dd id="inputQuiet"></dd>
+              <dt>Speech level</dt><dd id="inputSpeech"></dd>
+              <dt>Peak level</dt><dd id="inputPeak"></dd>
+              <dt>Full-scale samples</dt><dd id="inputClip"></dd>
+            </dl>
+            <p class="hint" id="inputCheckScale" hidden>Levels are measured after browser audio processing.</p>
+          </section>
           <label for="liveOutputDevice">Playback</label>
           <select id="liveOutputDevice" aria-describedby="liveDeviceHint"><option value="">System default</option></select>
           <p class="hint" id="liveDeviceHint">Device names may appear only after microphone permission. If audio disconnects, pick a device and start again.</p>

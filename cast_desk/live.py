@@ -13,7 +13,7 @@ import uuid
 
 from .live_events import VoiceEvent, MAX_TRACE
 from .model_stream import stream_chat
-from .profiles import pronunciations_for
+from .profiles import DEFAULT_RESPONSE_POLICY, pronunciations_for
 from .speech_segments import sentences, text_reply
 from .studio import CAST, Problem, audio_info, dialogue
 
@@ -22,6 +22,36 @@ MIC_RATE = 16000
 MAX_MIC = MIC_RATE * 2 * 15
 IDLE_SECONDS = 90
 MAX_VOICE_CHUNKS = 5
+REPLY_POLICY = {
+    "brief": (
+        "Response style: answer in one or two short, direct points. "
+        "Do not steer into a new topic or ask a routine follow-up.",
+        2, 650,
+    ),
+    "deliberate": (
+        "Response style: use measured, well-separated thoughts and natural punctuation. "
+        "Answer first; ask at most one useful follow-up when it helps.",
+        4, 1600,
+    ),
+}
+
+
+def _policy_text(parts, stop, limit):
+    """Keep short policies bounded even when a model ignores the style request."""
+    if limit is None:
+        return text_reply(parts, stop)
+    chunks = []
+    for part in parts:
+        if stop.is_set():
+            return ""
+        if len(part) > limit:
+            chunks.append(part[:limit])
+            clipped = "".join(chunks)[:-1].strip()
+            return clipped + "…" if clipped else ""
+        if part:
+            chunks.append(part)
+            limit -= len(part)
+    return "" if stop.is_set() else "".join(chunks).strip()
 
 
 class VoiceNotReady(Problem):
@@ -310,6 +340,11 @@ class LiveSession:
             prompt+=(" This is a text chat. Reply directly and concisely."
                      if self.text_only else
                      " Speak briefly, in natural sentences. You are having a voice conversation; no gestures, markdown, or stage directions.")
+            policy=REPLY_POLICY.get(self.settings.get("response_policy", DEFAULT_RESPONSE_POLICY))
+            voice_limit,text_limit=MAX_VOICE_CHUNKS,None
+            if policy:
+                instruction,voice_limit,text_limit=policy
+                prompt+=" " + instruction
             if self.recap and not self.no_history:
                 prompt+="\nOwner-authored continuity notes: "+self.recap
             messages=[{"role":"system","content":prompt}]
@@ -328,8 +363,8 @@ class LiveSession:
                         first=False
                     yield piece
             stream=observed_parts()
-            reply=text_reply(stream,stop) if self.text_only else ""
-            voice_chunks=() if self.text_only else islice(sentences(stream,stop),MAX_VOICE_CHUNKS)
+            reply=_policy_text(stream,stop,text_limit) if self.text_only else ""
+            voice_chunks=() if self.text_only else islice(sentences(stream,stop),voice_limit)
             for sentence in voice_chunks:
                 if stop.is_set():return
                 line=pronunciations_for(sentence,self.settings.get("pronunciation",[]))

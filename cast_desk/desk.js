@@ -454,7 +454,12 @@ characterPicker.addEventListener("keydown",event=>{
   if(event.key!=="Escape"||!characterPicker.open)return;
   event.preventDefault();characterPicker.open=false;characterSummary.focus();
 });
+let legacyOpening=false,legacySending=false;
+window.voxLive.isLegacyMicBusy=()=>legacyOpening||legacySending||recorder?.state==="recording";
 $("#talk").onsubmit=async e=>{e.preventDefault();
+  if(window.voxLive.isCalibrating?.()){notice("Finish or cancel the microphone check before speaking.");return;}
+  if(legacySending)return;
+  legacySending=true;window.voxLive.refreshInputCheck?.();
   const speaker=selectedSpeaker,sid=conversation,b=e.submitter;b.disabled=true;
   notice("Waiting for the local model…");try{
     const r=await request("/api/talk",{speaker,session:sid,text:$("#talkText").value});
@@ -463,10 +468,13 @@ $("#talk").onsubmit=async e=>{e.preventDefault();
     if(talkBlob)URL.revokeObjectURL(talkBlob);
     talkBlob=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.wav),c=>c.charCodeAt(0))],{type:"audio/wav"}));
     try{await play(talkBlob,cast.find(v=>v.id===speaker).name);}catch{notice("Reply ready. Press play to hear it.");}
-  }catch(e){err(e);}finally{b.disabled=false;}
+  }catch(e){err(e);}finally{legacySending=false;b.disabled=false;window.voxLive.refreshInputCheck?.();}
 };
 $("#mic").onclick=async()=>{
  const b=$("#mic");if(recorder?.state==="recording"){recorder.stop();return;}
+ if(window.voxLive.isCalibrating?.()){notice("Finish or cancel the microphone check before dictating.");return;}
+ if(legacyOpening)return;
+ legacyOpening=true;window.voxLive.refreshInputCheck?.();
  let stream;try{
    b.disabled=true;stopAudio();stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
    if($("#talkView").hidden){stream.getTracks().forEach(t=>t.stop());return;}
@@ -474,7 +482,7 @@ $("#mic").onclick=async()=>{
    const r=new MediaRecorder(stream);recorder=r;
    let timer;
    r.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
-   r.onstop=async()=>{clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());b.textContent="Record";b.disabled=true;
+   r.onstop=async()=>{clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());b.textContent="Record";b.disabled=true;window.voxLive.refreshInputCheck?.();
      try{
        if($("#talkView").hidden||conversation!==sid||selectedSpeaker!==speaker)return;
        notice("Transcribing locally…");
@@ -485,7 +493,7 @@ $("#mic").onclick=async()=>{
    };
    r.start();timer=setTimeout(()=>{if(r.state==="recording")r.stop();},19000);
    b.textContent="Stop recording";notice("Recording locally…");
- }catch(e){stream?.getTracks().forEach(t=>t.stop());err(e);}finally{b.disabled=false;}
+ }catch(e){stream?.getTracks().forEach(t=>t.stop());err(e);}finally{legacyOpening=false;b.disabled=false;window.voxLive.refreshInputCheck?.();}
 };
 (async()=>{const r=await request("/api/cast");
   $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;testVoices=r.test_voices;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);const button=node("button",c.name);button.type="button";button.dataset.speaker=c.id;
@@ -783,3 +791,109 @@ scriptCommit.onclick=async()=>{
     scriptCreating=false;scriptSource.readOnly=false;$("#previewScript").disabled=false;scriptCommit.disabled=!scriptPreview;
   }
 };
+
+// A production is an ordered reference list; editing it never edits a scene.
+(()=>{
+  const panel=node("details");panel.id="productionGroups";panel.className="secondary";
+  panel.append(node("summary","Productions"),node("p","Group existing scenes and set their chapter order. Scenes and recordings stay unchanged."));
+  const actions=node("div");actions.className="bar";
+  const makeField=(title,tag,id)=>{
+    const label=node("label",title+" "),f=node(tag);f.id=id;label.append(f);actions.append(label);return f;
+  };
+  const selected=makeField("Production","select","productionChoice");
+  const name=makeField("Production name","input","productionName");name.maxLength=90;name.autocomplete="off";
+  const scene=makeField("Scene to add","select","productionSceneChoice");
+  const btn=(text,fn,parent=actions)=>{
+    const b=node("button",text);b.type="button";b.onclick=fn;parent.append(b);return b;
+  };
+  const list=node("ol");list.id="productionScenes";
+  const info=node("p");info.id="productionStatus";info.setAttribute("role","status");
+  let productions=[], scenes=[], order=[], group=null, saving=false, seen=false, epoch=0;
+  const add=btn("Add scene",()=>{
+    if(!scene.value||order.includes(scene.value)||order.length>=24)return;
+    order.push(scene.value);paint();info.textContent="Scene added to this draft. Save to keep the order.";
+  });
+  panel.append(actions,list);
+  const final=node("div");final.className="bar";panel.append(final,info);
+  const save=btn("Save production",()=>send(false),final);
+  const remove=btn("Delete production",()=>{
+    if(group&&confirm("Delete this production? Its scenes and recordings will stay."))send(true);
+  },final);
+  const reload=btn("Reload productions",()=>{
+    if(changed()&&!confirm("Discard the unsaved name and scene order?"))return;
+    load(group?.id);
+  },final);
+  $("#scriptImport").before(panel);
+  function differs(a,b){return a.length!==b.length||a.some((v,i)=>v!==b[i]);}
+  function changed(){
+    return (group?.name??"")!==name.value.trim()||differs((group?.scenes??[]).map(s=>s.id),order);
+  }
+  function paint(){
+    selected.disabled=saving||!seen;name.disabled=saving||!seen;reload.disabled=saving;
+    save.disabled=saving||!seen||!name.value.trim()||!changed();
+    remove.disabled=saving||!group;
+    const previous=scene.value;scene.replaceChildren();option(scene,"","Choose an existing scene");
+    for(const row of scenes)if(!order.includes(row.id))option(scene,row.id,row.title);
+    if([...scene.options].some(o=>o.value===previous))scene.value=previous;
+    scene.disabled=saving||order.length>=24||scene.options.length===1;
+    add.disabled=scene.disabled||!scene.value;
+    const known=new Map([...(group?.scenes??[]),...scenes].map(row=>[row.id,row]));
+    list.replaceChildren();
+    order.forEach((id,i)=>{
+      const row=known.get(id),title=row?.title??"Unavailable scene";
+      const item=node("li"),text=node("span",title+" · "+(row?.state==="ready"?"Ready":row?.state==="incomplete"?"Incomplete":"Unavailable"));
+      item.append(text);const lineActions=node("div");lineActions.className="actions";item.append(lineActions);
+      function move(direction){
+        const j=i+direction;if(j<0||j>=order.length)return;
+        [order[i],order[j]]=[order[j],order[i]];
+        paint();list.children[j]?.querySelector("button:not(:disabled)")?.focus();
+        info.textContent="Order changed. Save production to keep it.";
+      }
+      const open=btn("Open scene",async()=>{
+        try{await loadScenes(id);const heading=$("#sceneName");heading.tabIndex=-1;heading.focus();}
+        catch(e){info.textContent=e.message;}
+      },lineActions);
+      open.disabled=saving||row?.state==="missing"||!row;
+      const up=btn("Move up",()=>move(-1),lineActions),down=btn("Move down",()=>move(1),lineActions);
+      up.disabled=saving||i===0;down.disabled=saving||i===order.length-1;
+      up.setAttribute("aria-label","Move "+title+" up");down.setAttribute("aria-label","Move "+title+" down");
+      const cut=btn("Remove from production",()=>{
+        order.splice(i,1);paint();add.focus();info.textContent="Removed from the draft. The original scene remains.";
+      },lineActions);cut.disabled=saving;
+      list.append(item);
+    });
+  }
+  function choose(id){
+    group=productions.find(p=>p.id===id)??null;
+    selected.value=group?.id??"";name.value=group?.name??"";order=(group?.scenes??[]).map(s=>s.id);
+    paint();
+  }
+  async function load(id){
+    const version=++epoch;
+    try{
+      const r=await request("/api/productions/list",{},AbortSignal.timeout(8000));if(version!==epoch)return;
+      seen=true;productions=r.productions;scenes=r.scenes;selected.replaceChildren();option(selected,"","New production");
+      for(const p of productions)option(selected,p.id,p.name);
+      choose(id);info.textContent="";
+    }catch(e){if(version===epoch)info.textContent=e.message;}
+  }
+  async function send(deleting){
+    if(saving||!seen)return;
+    saving=true;paint();
+    const body={name:name.value,scene_ids:order.slice(),production_id:group?.id,revision:group?.revision};
+    const action=deleting?"delete":group?"update":"create";
+    try{
+      const r=await request("/api/productions/"+action,body,AbortSignal.timeout(8000));
+      await load(deleting?"":r.id);
+      info.textContent=deleting?"Production removed. Original scenes are unchanged.":"Production saved.";
+    }catch(e){info.textContent=e.message;}
+    finally{saving=false;paint();}
+  }
+  selected.onchange=()=>{
+    if(changed()&&!confirm("Discard the unsaved name and scene order?")){selected.value=group?.id??"";return;}
+    choose(selected.value);
+  };
+  name.oninput=scene.onchange=paint;
+  panel.addEventListener("toggle",()=>{if(panel.open&&!seen)load();});
+  paint();
+})();

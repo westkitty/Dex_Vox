@@ -131,3 +131,9 @@ body:has(#talkView[data-focus-mode]) :is(.mast,.skip,#listenDock),
   #talkView[data-focus-mode] .chamber-heading{gap:.7rem}
   #talkView[data-focus-mode] .channel{min-height:11rem}
 }
+
+#inputCheck{margin-block:.6rem;padding-block:.65rem;border-block-start:1px solid var(--line)}
+#inputCheckHeading{margin:0 0 .3rem;font-size:.93rem}
+#inputCheck .actions{margin-block:.45rem}
+#inputCheckResults{margin-block:.55rem;font-variant-numeric:tabular-nums}
+#inputCheckStatus:empty{display:none}

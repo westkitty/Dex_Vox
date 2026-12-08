@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **22 verified**, **29 implemented with acceptance still open**, **29 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **23 verified**, **31 implemented with acceptance still open**, **26 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -32,7 +32,7 @@ Current source tally: **22 verified**, **29 implemented with acceptance still op
 | E03 | Voice quality laboratory | implemented | Check selected audio measures duration, sample peak/RMS, full-scale sample count and quiet sections from exact source WAV without changes. Browser and numerical fixtures pass; listening/likeness judgment remains human. |
 | E04 | Stage latency profiler | implemented | Live diagnostics captures worker wait, ASR, first model delta, first synthesis, first chunk, browser poll/decode/schedule and output estimate. Hardware benchmark pending. |
 | E05 | Adaptive silence detection | implemented | Experimental and opt-in, not default. Bounded synthetic traces and microphone fixture distinguish a 600 ms hesitation from turn end; physical latency and false-end rates remain unverified. |
-| E06 | Explicit acoustic calibration | pending | Noise floor, clipping, levels; no retained audio by default |
+| E06 | Explicit acoustic calibration | implemented | User-started local microphone level check; no requests or retained raw audio and immediate track release on cancel/leave. Real device calibration remains open. |
 | E07 | Echo diagnostics | pending | Report actual device settings; physical loopback test before relaxing safeguards |
 | E08 | Explicit conversation bookmarks | verified | Save only an explicitly named, delivered text or acknowledged voice exchange. Private character isolation, removal, no-history denial, and absence of automatic saving covered by Python and Chromium (fixture audio only). |
 | E09 | Continuity editor | verified | Search, preview, bounded revisions and restore tested in private profile/Chromium fixtures. Explicit recap selection for new sessions, with active privacy shown from the server and locked until the session ends. No-history never recalls notes. |
@@ -47,7 +47,7 @@ Current source tally: **22 verified**, **29 implemented with acceptance still op
 | E18 | Portable profiles | pending | Versioned validated import/export; private content opt-in; revalidate bindings |
 | E19 | Bidirectional translation conversation | pending | Explicit languages; verify ASR/translation/TTS support; disabled until proven |
 | E20 | Versioned diagnostics | implemented | Build SHA and diagnostic schema in /api/health and live diagnostics. |
-| 41 | Character response length, initiative, cadence policies | pending | Scenario differences without identity drift |
+| 41 | Character response length, initiative, cadence policies | implemented | Validated per-character reply style; Standard unchanged and opt-in styles bound replies. Browser persistence and fixture policy enforcement pass; human likeness/cadence remains open. |
 | 42 | Alternate replies | pending | Bounded branch of last turn; commit only chosen path |
 | 43 | Hold/resume conversation | verified | Chromium fixture proves immediate track stop, explicit reacquisition, focus and ending on hold. Unit tests preserve acknowledged context, reject new input while held, and refuse a changed voice on resume. Physical mic remains unverified. |
 | 44 | Replay last reply | verified | Brave fixture verifies replay of identical acknowledged audio buffers, no new inference or ACK, local interruption, and disposal on End. Hardware not certified. |
@@ -57,7 +57,7 @@ Current source tally: **22 verified**, **29 implemented with acceptance still op
 | 48 | Canon boundary checks | pending | Private contracts, deterministic checks, semantic flags for human review |
 | 49 | Situational character modes | pending | Explicit precedence; preserve protected identity and voice |
 | 50 | Signature performance library | pending | Private approved reference clips linked to exact revisions; no fake emotion controls |
-| 51 | Multi-scene productions | pending | Migrate existing scenes; chapters/sequences; streaming export |
+| 51 | Multi-scene productions | verified | Ordered production groups preserve existing scenes and takes; browser create/reorder/reopen/delete and exact read-only group chapter export/resume pass using fixtures. |
 | 52 | Nondestructive scene editing | verified | Chromium 390px and SQLite fixtures exercise reorder, script-only duplicate, revise, removal, one-step undo, stale revisions, render guards, and preserved takes. |
 | 53 | Audio finishing | verified | Immutable originals, browser trim revision invalidation, exact WAV frame counts and independent finished timing verified by timeline browser suite. |
 | 54 | Caption/timing export | verified | Revision-pinned JSON, SRT and WebVTT use the selected take boundaries; exact JSON samples, rounded captions, no word alignment. |

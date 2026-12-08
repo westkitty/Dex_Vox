@@ -83,9 +83,13 @@ Use the same manual process as the Mid-Century Projector voice: make or refine t
 
 To check a saved pronunciation, use **Live Talk → Audio, conversation and privacy settings → Edit this character’s private profile → Check how this voice says a line**. Save pronunciation edits first, enter one short example, then choose **Render a rehearsal** and play the result. Written text stays unchanged. Rehearsal requires the character’s reviewed, approved saved voice; there is no substitute, automatic playback, or microphone capture. The preview is not saved in Dex Vox; DexDiffusion may retain its rendered clip. End a conversation before rehearsing.
 
+Use **Check microphone** in Live Talk audio settings to measure the currently selected input. Follow the quiet and spoken prompts. The browser computes levels locally and does not send, play, or save audio from this check. End the check before opening a conversation.
+
 The **Focus mode** button in Live Talk hides workspace navigation and extra controls. The microphone only starts after **Start conversation**. Press **Exit focus mode** or Escape to end the call and release the mic; Interrupt and End stay available during a call.
 
 Use **Earlier instructions and pronunciations** in the character profile to compare or restore one of the five most recent saved versions. Restoring does not change the assigned voice, the current privacy setting, or an already running conversation.
+
+Under the private character profile, **Reply style for the next conversation** offers Standard, Brief and direct, or Measured and deliberate. Standard keeps the original pacing; the other choices influence wording and bound reply length. They do not change the voice, audio speed, or privacy.
 
 **Conversation bookmarks** lets you save the last delivered exchange under a name while the conversation is still open. Each bookmark belongs only to the current character, is never loaded into model context, and can be removed. No-history conversations cannot access or save bookmarks.
 
@@ -248,6 +252,18 @@ Optional normalization adjusts the entire export together toward
 target or a true-peak limiter. Finished exports support up to four
 minutes.
 
+
+### Organize scenes into productions
+
+Open **Productions** in the Recording Desk. Name a new production, add existing scenes, and use **Move up** or **Move down** to set the order before saving. A scene can appear in more than one production. Incomplete scenes stay visible and can be opened to finish their takes. Deleting a production does not delete any scene or recording.
+
+To export a saved production by its name in that exact order, use:
+
+```sh
+python3 -m cast_desk.chapter_export --data /path/to/private/dex-vox-data --production "Production name" --output /path/to/new-private-export
+```
+
+If you reorder, rename, or edit the saved production after starting, use a new output folder rather than resuming the original plan.
 
 ### Export completed scenes as ordered chapters
 

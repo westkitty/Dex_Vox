@@ -144,7 +144,29 @@ def _receipt_path(output, chapter):
     return output / (Path(chapter["file"]).stem + ".sha256.json")
 
 
-def export_chapters(studio, scene_ids, output, *, resume=False, max_new=None):
+def _production_selection(studio, choice):
+    if not isinstance(choice, str) or not 1 <= len(choice) <= 90:
+        raise Problem("Choose an exact production name or ID.")
+    with studio.connect() as db:
+        db.execute("BEGIN")
+        if db.execute("""SELECT COUNT(*) FROM sqlite_master
+                WHERE type='table' AND name IN ('production_group','production_group_scene')""").fetchone()[0] != 2:
+            raise Problem("No production library exists yet. Create a production in Recording Desk.")
+        fields = "SELECT id,name,revision FROM production_group"
+        row = db.execute(fields + " WHERE id=?", (choice,)).fetchone()
+        if row is None:
+            row = db.execute(fields + " WHERE name=?", (choice,)).fetchone()
+        if row is None:
+            raise Problem("Production not found. Use its exact name or ID.")
+        scene_ids = [r["scene"] for r in db.execute(
+            "SELECT scene FROM production_group_scene WHERE production=? ORDER BY position", (row["id"],)
+        )]
+    if not scene_ids:
+        raise Problem("Add at least one scene to this production before exporting.")
+    return scene_ids, dict(row)
+
+
+def export_chapters(studio, scene_ids, output, *, resume=False, max_new=None, production=None):
     """Package explicitly ordered scenes, or resume the exact unchanged plan.
 
     Stops after at most max_new newly published chapters (optional). Every
@@ -152,7 +174,16 @@ def export_chapters(studio, scene_ids, output, *, resume=False, max_new=None):
     """
     if max_new is not None and (type(max_new) is not int or not 0 <= max_new <= MAX_CHAPTERS):
         raise Problem("Set a chapter batch size from 0 to 24.")
-    expected = _plan(studio, scene_ids)
+    if production is not None and scene_ids is not None:
+        raise Problem("Choose a production or explicit scenes, not both.")
+
+    def current_plan():
+        if production is None:
+            return _plan(studio, scene_ids)
+        ordered, group = _production_selection(studio, production)
+        return {**_plan(studio, ordered), "production": group}
+
+    expected = current_plan()
     output = Path(output).expanduser().absolute()
     if not resume:
         output.mkdir(mode=0o700)
@@ -226,8 +257,8 @@ def export_chapters(studio, scene_ids, output, *, resume=False, max_new=None):
 
         complete = len(accepted) == len(chapters)
         if complete:
-            if _plan(studio, scene_ids) != expected:
-                raise Problem("A chapter source changed while exporting. Use a new folder.")
+            if current_plan() != expected:
+                raise Problem("The production or a chapter source changed while exporting. Use a new folder.")
             if not _exists(output / MANIFEST):
                 _publish_json(output / MANIFEST, final_manifest())
         return {"complete": complete, "chapters": len(chapters), "verified": len(accepted),
@@ -254,7 +285,9 @@ def _scene_choices(studio, selected):
 def main():
     parser = ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", required=True, type=Path, help="Existing private Dex Vox data folder")
-    parser.add_argument("--list-scenes", action="store_true", help="List exact scene titles and IDs locally")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--list-scenes", action="store_true", help="List exact scene titles and IDs locally")
+    choice.add_argument("--production", help="Export a saved Recording Desk production by exact name or ID")
     parser.add_argument("--output", type=Path, help="New private export folder, or the exact folder with --resume")
     parser.add_argument("--resume", action="store_true", help="Review outputs and resume only the same pinned plan")
     parser.add_argument("--max-new", type=int, help="Stop after this many additional ZIPs")
@@ -262,15 +295,18 @@ def main():
     args = parser.parse_args()
     if args.list_scenes and (args.output or args.scenes or args.resume or args.max_new is not None):
         parser.error("--list-scenes is a read-only action; use it by itself with --data.")
-    if not args.list_scenes and (not args.output or not args.scenes):
-        parser.error("Provide --output and the scenes in chapter order, or use --list-scenes.")
+    if args.production is not None and args.scenes:
+        parser.error("Use --production or explicit scenes, not both.")
+    if not args.list_scenes and (not args.output or (not args.scenes and args.production is None)):
+        parser.error("Provide --output and chapter scenes or --production, or use --list-scenes.")
     try:
         source = ReadOnlyStudio(args.data)
         if args.list_scenes:
             result = source.scenes()
         else:
-            scenes = _scene_choices(source, args.scenes)
-            result = export_chapters(source, scenes, args.output, resume=args.resume, max_new=args.max_new)
+            scenes = None if args.production is not None else _scene_choices(source, args.scenes)
+            result = export_chapters(source, scenes, args.output, resume=args.resume, max_new=args.max_new,
+                                     production=args.production)
     except (OSError, sqlite3.Error, ValueError) as exc:
         parser.exit(1, f"{exc}\n")
     print(json.dumps(result, ensure_ascii=True))

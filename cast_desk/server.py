@@ -18,6 +18,7 @@ from .timeline import captions
 from .take_metrics import measure_take
 from .spoken_check import check_selected_take
 from .scene_package import export_package
+from .production_groups import ProductionGroups
 from .finishing import scene_finish, save_finish
 from .script_import import preview as preview_script, create as create_script
 from .runtime import RuntimeStatus
@@ -82,6 +83,7 @@ class App:
     def __init__(self, studio, key="", model=None, whisper=None):
         self.studio, self.key, self.model, self.whisper = studio, key, model, whisper
         self.profiles=ProfileStore(studio.root)
+        self.productions=ProductionGroups(studio)
         self.live=LiveDesk(LiveBackend(studio,model,whisper),self.profiles,synthetic=studio.test_voices)
         self.wake = threading.Event()
         self.stop = threading.Event()
@@ -215,6 +217,8 @@ class App:
                 return self.profiles.preview_character_revision(speaker,a["revision_id"])
             if op=="restore-character-revision":
                 return self.profiles.restore_character_revision(speaker,a["revision_id"],a["expected_current"])
+            if op=="response-policy":
+                return self.profiles.update_settings(speaker,{"response_policy":a["response_policy"]})
             if op=="update":
                 result=self.profiles.update_settings(speaker,a["settings"])
                 if result["no_history"]:
@@ -260,6 +264,14 @@ class App:
             return preview_script(a["script"])
         if path == "/api/script/create":
             return create_script(s,a["script"],a["digest"],a["operation"])
+        if path == "/api/productions/list":
+            return self.productions.list()
+        if path == "/api/productions/create":
+            return self.productions.create(a["name"],a["scene_ids"])
+        if path == "/api/productions/update":
+            return self.productions.update(a["production_id"],a["revision"],a["name"],a["scene_ids"])
+        if path == "/api/productions/delete":
+            return self.productions.delete(a["production_id"],a["revision"])
         if path == "/api/scene":
             return s.add_scene(a["title"])
         if path == "/api/line":

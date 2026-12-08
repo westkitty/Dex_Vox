@@ -22,6 +22,8 @@ MAX_RECAP_REVISIONS = 3
 MAX_BOOKMARKS = 12
 MAX_CHARACTER_REVISIONS = 5
 CHARACTER_REVISION_FIELDS = ("prompt", "pronunciation")
+DEFAULT_RESPONSE_POLICY = "standard"
+RESPONSE_POLICIES = (DEFAULT_RESPONSE_POLICY, "brief", "deliberate")
 APOSTROPHES = "'’‘"
 APOSTROPHE_RE = "[" + APOSTROPHES + "]"
 NORMAL_APOSTROPHES = str.maketrans({"’": "'", "‘": "'"})
@@ -116,6 +118,7 @@ class ProfileStore:
                     {"text": k, "spoken": v} for k, v in CAST[character].get("pronunciation", {}).items()
                 ],
                 "no_history": False,
+                "response_policy": DEFAULT_RESPONSE_POLICY,
                 "voice_slot": character,
             },
             "recaps": [],
@@ -141,7 +144,8 @@ class ProfileStore:
                 raise ValueError
             settings = saved["settings"]
             data["settings"].update(self._validate_patch({
-                k: settings[k] for k in ("prompt", "pronunciation", "no_history")
+                **{k: settings[k] for k in ("prompt", "pronunciation", "no_history")},
+                "response_policy": settings.get("response_policy", DEFAULT_RESPONSE_POLICY),
             }))
             recaps = saved["recaps"]
             if not isinstance(recaps, list) or len(recaps) > MAX_RECAPS:
@@ -181,8 +185,8 @@ class ProfileStore:
 
     @staticmethod
     def _validate_patch(patch):
-        if not isinstance(patch, dict) or set(patch) - {"prompt", "pronunciation", "no_history"}:
-            raise Problem("Only character instructions, pronunciation and no-history are editable here.")
+        if not isinstance(patch, dict) or set(patch) - {"prompt", "pronunciation", "no_history", "response_policy"}:
+            raise Problem("Only character instructions, pronunciation, response policy and no-history are editable here.")
         result = {}
         if "prompt" in patch:
             result["prompt"] = _text(patch["prompt"], 2400, "character instructions")
@@ -192,6 +196,11 @@ class ProfileStore:
             if type(patch["no_history"]) is not bool:
                 raise Problem("No-history must be on or off.")
             result["no_history"] = patch["no_history"]
+        if "response_policy" in patch:
+            policy = patch["response_policy"]
+            if not isinstance(policy, str) or policy not in RESPONSE_POLICIES:
+                raise Problem("Choose standard, brief, or deliberate response style.")
+            result["response_policy"] = policy
         return result
 
     @staticmethod

@@ -53,6 +53,9 @@
     testVoices = false, shelfAvailable = false, deviceRevision = 0, viewRevision = 0;
   const focusView=$("talkView"), enterFocus=$("enterFocus"), exitFocus=$("exitFocus");
   let cancelPendingCapture=null;
+  const startInputCheck=$("startInputCheck"),cancelInputCheck=$("cancelInputCheck"),
+    inputCheckStatus=$("inputCheckStatus"),inputCheckResults=$("inputCheckResults"),inputCheckScale=$("inputCheckScale");
+  let calibration=null;
   function paintFocus(active){
     focusView.toggleAttribute("data-focus-mode",active);
     enterFocus.hidden=active;exitFocus.hidden=!active;
@@ -62,6 +65,7 @@
   function invalidateCapture(){
     viewRevision++;
     cancelPendingCapture?.();
+    abortInputCheck();
   }
   function leaveFocus(){
     if(!focusView.hasAttribute("data-focus-mode"))return;
@@ -77,6 +81,7 @@
       return;
     }
     $("notice").textContent="";
+    abortInputCheck();
     $("player").pause();
     paintFocus(true);
     exitFocus.focus();
@@ -128,8 +133,13 @@
     $("openVoiceShelf").hidden = !!run || busy || !shelfAvailable || !c || voiceReady() || c.voiceState === "checking";
     $("openLiveText").classList.toggle("primary",!run&&(!voiceReady()||!supported()));
     $("openLiveText").textContent = run ? "Switch to text (mic off)" : "Chat by text";
-    start.disabled = !available || !supported() || busy || !voiceReady();
-    if (!run && !busy) show("Mic off", available
+    start.disabled = !available || !supported() || busy || !!calibration || !voiceReady();
+    paintInputCheck();
+    if (!run && !busy && calibration)show("Input check",
+      calibration.cancelled?"Waiting for the microphone permission request to finish."
+        :calibration.stream?"Checking microphone levels in this tab. No audio is sent."
+        :"Opening the microphone for a local level check…");
+    else if (!run && !busy) show("Mic off", available
       ? supported()
         ? voiceReady() ? "Mic off. Start when you’re ready."
           : c?.voiceState === "checking" ? "Mic off. Checking the saved voice…"
@@ -189,6 +199,114 @@
     if(inputId)constraints.deviceId={exact:inputId};
     return media.getUserMedia({audio:constraints});
   }
+  const QUIET_INPUT_SAMPLES=16000,SPEECH_INPUT_SAMPLES=48000;
+  function inputCheckBusy(){
+    return !!(busy||run||window.voxLive?.isTextStarting?.()||window.voxLive?.isTextActive?.()||
+      window.voxLive?.isLegacyMicBusy?.());
+  }
+  function paintInputCheck(){
+    startInputCheck.disabled=!!calibration||inputCheckBusy()||!supported();
+    cancelInputCheck.hidden=!calibration||calibration.cancelled;
+  }
+  function finishInputCheck(check,detail,returnFocus=false){
+    if(calibration!==check)return;
+    if(check.awaitingPermission)check.returnFocus=returnFocus;
+    check.cancelled=true;
+    clearTimeout(check.timer);
+    releaseCapture(check);
+    if(detail)inputCheckStatus.textContent=detail;
+    if(!check.awaitingPermission){
+      calibration=null;
+      emit("calibration",false);
+    }
+    refresh();
+    if(returnFocus&&!startInputCheck.disabled&&!focusView.hidden&&$("liveSettings").open)startInputCheck.focus();
+  }
+  function abortInputCheck(detail="Microphone check canceled."){
+    const check=calibration;
+    if(!check||check.cancelled)return;
+    finishInputCheck(check,check.awaitingPermission
+      ?"Check canceled. Close the browser permission prompt to retry."
+      :detail,document.activeElement===cancelInputCheck);
+  }
+  function clearInputCheckResult(){
+    inputCheckResults.hidden=true;inputCheckScale.hidden=true;
+  }
+  function reportInputCheck(check){
+    const quiet=Math.sqrt(check.quietSum/QUIET_INPUT_SAMPLES),speech=Math.sqrt(check.speechSum/SPEECH_INPUT_SAMPLES);
+    const dbfs=level=>level?Math.round(20*Math.log10(level))+" dBFS":"No signal";
+    $("inputQuiet").textContent=dbfs(quiet);
+    $("inputSpeech").textContent=dbfs(speech);
+    $("inputPeak").textContent=dbfs(check.peak);
+    $("inputClip").textContent=String(check.clipped);
+    const advice=check.clipped?"Clipping detected. Lower the input gain or move back."
+      :check.peak>=.89?"Peak near clipping. Move back slightly or lower the input gain."
+      :speech<.015?"Speech was quiet or absent. Move closer and try again."
+      :quiet>.025&&speech<quiet*2?"Background is close to the speech level. Try somewhere quieter."
+      :"Speech level is usable. Speak at the same distance in a call.";
+    inputCheckResults.hidden=false;inputCheckScale.hidden=false;
+    finishInputCheck(check,"Microphone off. "+advice,true);
+  }
+  function inputCheckFrame(check,frame){
+    if(calibration!==check||check.cancelled)return;
+    const before=check.count;
+    for(const sample of frame){
+      const level=Math.abs(sample)/32768;
+      if(check.count<QUIET_INPUT_SAMPLES)check.quietSum+=level*level;
+      else check.speechSum+=level*level;
+      if(sample===32767||sample===-32768)check.clipped++;
+      check.peak=Math.max(check.peak,level);
+      if(++check.count===QUIET_INPUT_SAMPLES+SPEECH_INPUT_SAMPLES){
+        reportInputCheck(check);return;
+      }
+    }
+    if(before<QUIET_INPUT_SAMPLES&&check.count>=QUIET_INPUT_SAMPLES){
+      inputCheckStatus.textContent="Speak normally now for three seconds.";
+    }
+  }
+  startInputCheck.onclick=async()=>{
+    if(calibration||inputCheckBusy()||!supported()||focusView.hidden||focusView.hasAttribute("data-focus-mode")||
+       !$("liveSettings").open||document.hidden)return;
+    const check={inputId:micDevice.value,audio:null,stream:null,mic:null,tap:null,timer:null,awaitingPermission:false,
+      cancelled:false,quietSum:0,speechSum:0,count:0,clipped:0,peak:0};
+    calibration=check;clearInputCheckResult();
+    inputCheckStatus.textContent="Opening the selected microphone…";
+    const wasFocused=document.activeElement===startInputCheck;
+    refresh();emit("calibration",true);
+    if(wasFocused)cancelInputCheck.focus();
+    check.timer=setTimeout(()=>abortInputCheck("Microphone check timed out. Try again."),20000);
+    try{
+      check.audio=new AudioContext();await check.audio.resume();
+      if(check.cancelled)return;
+      check.awaitingPermission=true;
+      try{check.stream=await microphone(check.inputId);}finally{check.awaitingPermission=false;}
+      if(check.cancelled){
+        finishInputCheck(check,"Microphone off. Check canceled.",check.returnFocus&&document.activeElement===document.body);
+        return;
+      }
+      clearTimeout(check.timer);
+      check.timer=setTimeout(()=>abortInputCheck("Microphone off. No usable samples arrived. Check your input and try again."),7000);
+      refresh();
+      for(const track of check.stream.getTracks())track.addEventListener("ended",()=>{
+        if(calibration===check)abortInputCheck("Microphone disconnected. Choose an input and try again.");
+      });
+      if(check.audio.sampleRate<16000)throw Error("The selected input sample rate is not supported.");
+      await check.audio.audioWorklet.addModule("/capture.js");
+      if(check.cancelled)return;
+      check.tap=new AudioWorkletNode(check.audio,"vox-capture",{numberOfOutputs:0});
+      check.mic=check.audio.createMediaStreamSource(check.stream);
+      check.tap.port.onmessage=e=>inputCheckFrame(check,e.data);
+      check.mic.connect(check.tap);
+      inputCheckStatus.textContent="Keep quiet for one second…";
+    }catch(e){
+      if(calibration===check)finishInputCheck(check,check.cancelled?"Microphone off. Check canceled."
+        :e.name==="NotAllowedError"?"Microphone access was denied. Allow it in the browser and try again."
+        :"Microphone check could not start. Check your input and try again.",
+        document.activeElement===cancelInputCheck||(check.returnFocus&&document.activeElement===document.body));
+    }
+  };
+  cancelInputCheck.onclick=()=>abortInputCheck();
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)abortInputCheck();});
   function detach(s) {
     run=null;s.replayCache=null;
     clearInterval(s.clockTimer);meter.value=0;s.gate++;clearAudio(s);clearCapture(s);
@@ -465,7 +583,7 @@
   }
   function characterLabel() { return cast.find(c => c.id === character)?.name || "Character"; }
   start.onclick = async () => {
-    if (busy || run || window.voxLive.isTextStarting?.()) return;
+    if (busy || run || calibration || window.voxLive.isTextStarting?.()) return;
     // Some browsers blur a focused button synchronously when refresh disables it.
     const returnKeyboardFocus=document.activeElement===start;
     busy = true; emit("opening",true); refresh(); show("Connecting", "Opening a local conversation…");
@@ -516,7 +634,7 @@
         refresh();
         if(focusEnd)end.focus();
       }
-      else start.disabled = !available || !supported() || !voiceReady();
+      else { start.disabled = !available || !supported() || !!calibration || !voiceReady(); paintInputCheck(); }
     }
   };
   end.onclick = () => {
@@ -634,12 +752,21 @@
     } catch { if (s === run) recover(s); }
   };
   for (const select of [micDevice, outputDevice]) select.addEventListener("change", () => {
+    if(select===micDevice){
+      const hadResult=!inputCheckResults.hidden;
+      clearInputCheckResult();
+      if(calibration)abortInputCheck("Microphone changed. Start a new check to measure this input.");
+      else if(hadResult)inputCheckStatus.textContent="Input changed. Check this microphone to get new levels.";
+    }
     if (run) stopRun("Audio selection changed. Start again to use it.");
   });
   outputDevice.disabled = !outputSupported();
   if (!outputSupported()) deviceHint.textContent = "Change playback in your system sound settings. Device names may appear after microphone permission.";
   media?.addEventListener("devicechange", enumerateDevices);
-  $("liveSettings").addEventListener("toggle", () => { if ($("liveSettings").open) enumerateDevices(); });
+  $("liveSettings").addEventListener("toggle", () => {
+    if ($("liveSettings").open) { enumerateDevices();paintInputCheck(); }
+    else abortInputCheck();
+  });
   window.addEventListener("focus", enumerateDevices);
   window.addEventListener("pagehide", () => { invalidateCapture(); paintFocus(false); stopRun(null, true); });
   window.voxLive = {
@@ -651,6 +778,8 @@
       invalidateCapture(); stopRun(); character=id; refresh(); emit("character",id);
     },
     away() { invalidateCapture(); paintFocus(false); stopRun(); emit("away", null); },
-    toTranscript
+    toTranscript,
+    isCalibrating:()=>!!calibration,
+    refreshInputCheck:paintInputCheck
   };
 })();

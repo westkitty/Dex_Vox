@@ -67,6 +67,8 @@ jobs:
           bash scripts/voice_browser_ci.sh tests/bookmark_browser.cjs
           bash scripts/voice_browser_ci.sh tests/character_revision_browser.cjs
           bash scripts/voice_browser_ci.sh tests/immersive_browser.cjs
+          bash scripts/voice_browser_ci.sh tests/response_policy_browser.cjs
+          bash scripts/voice_browser_ci.sh tests/calibration_browser.cjs
           node tests/adaptive_turn_timing.cjs
           bash scripts/voice_browser_ci.sh tests/adaptive_turn_browser.cjs
           DEX_PRONUNCIATION_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/pronunciation_browser.cjs
@@ -104,4 +106,5 @@ jobs:
           node tests/wording_browser.cjs
           node tests/scene_edit_browser.cjs
           node tests/timeline_browser.cjs
+          node tests/production_groups_browser.cjs
           node tests/production_zip_browser.cjs

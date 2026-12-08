@@ -25,6 +25,7 @@
   function syncModelControls(){
     models.disabled=!!session||!!textRun||textStarting||voiceStarting;
     loadAgain.hidden=models.disabled||!menuLoaded;
+    window.voxLive.refreshInputCheck?.();
   }
   const loadAgain=button(modelRoot,"Load selected model",()=>prepare(true));
   loadAgain.hidden=true;
@@ -108,6 +109,17 @@
     await api("profile/update",{speaker,settings:{prompt:prompt.value,pronunciation,no_history:defaultPrivate.checked}});
     await loadProfile({refreshSettings:true});await loadCharacterRevisions();
     msg.textContent="Character settings saved. New calls use these changes.";
+  }));
+  const cadence=field(details,"Reply style for the next conversation","select","responsePolicy");
+  cadence.parentElement.className="full";
+  for(const [name,value] of [["Standard","standard"],["Brief and direct","brief"],["Measured and deliberate","deliberate"]])addRecapChoice(cadence,name,value);
+  button(details,"Save reply style",wrap(async()=>{
+    const speaker=needCharacter();
+    const saved=await api("profile/response-policy",{speaker,response_policy:cadence.value});
+    if(character===speaker){
+      cadence.value=saved.response_policy;
+      msg.textContent="Reply style saved. It applies to new conversations and does not change the voice.";
+    }
   }));
   const characterHistory=el("details");characterHistory.id="characterRevisionHistory";
   characterHistory.append(el("summary","Earlier instructions and pronunciations"));
@@ -432,7 +444,7 @@
     if(refreshSettings){
       prompt.value=s.prompt||"";
       terms.value=s.pronunciation.map(x=>x.text+" = "+x.spoken).join("\n");
-      noHistory.checked=s.no_history;defaultPrivate.checked=s.no_history;
+      noHistory.checked=s.no_history;defaultPrivate.checked=s.no_history;cadence.value=s.response_policy||"standard";
     }
     loadedRecaps=result.recaps;
     recap.replaceChildren();
@@ -442,6 +454,7 @@
     renderEditor(edit);paintRecap();paintActivation();loadBookmarks();
   }
   async function startText(){
+    if(window.voxLive.isCalibrating?.())throw Error("Finish or cancel the microphone check before starting a conversation.");
     if(textRun){text.focus();return;}
     if(textStarting||voiceStarting)return;
     const speaker=needCharacter();
