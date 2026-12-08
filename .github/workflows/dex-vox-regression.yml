@@ -98,7 +98,8 @@ jobs:
             curl -fsS http://127.0.0.1:4343/api/health >/dev/null && break
             sleep .2
           done
+          # Check the original fixture selection before later tests edit the scene.
+          node tests/wording_browser.cjs
           node tests/scene_edit_browser.cjs
           node tests/timeline_browser.cjs
-          node tests/wording_browser.cjs
           node tests/production_zip_browser.cjs
