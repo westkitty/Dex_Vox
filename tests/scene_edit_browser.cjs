@@ -32,7 +32,7 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
   await anotherChange;
   await p.waitForFunction(()=>document.querySelector("#lines textarea")?.value==="Second take.");
   assert.equal(await lines.nth(1).locator("textarea").inputValue(),"Unfinished dictation.");
-  assert.equal(await lines.nth(1).locator("input[type=number]").inputValue(),"321");
+  assert.equal(await lines.nth(1).getByRole("spinbutton",{name:"Pause after line (ms)",exact:true}).inputValue(),"321");
   await p.getByRole("button",{name:"Undo last script edit",exact:true}).click();
   await p.waitForFunction(()=>document.querySelector("#lines textarea")?.value==="Unfinished dictation.");
   await lines.first().getByRole("button",{name:"Discard draft",exact:true}).click();
