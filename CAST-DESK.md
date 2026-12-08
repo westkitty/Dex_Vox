@@ -83,6 +83,10 @@ Use the same manual process as the Mid-Century Projector voice: make or refine t
 
 To check a saved pronunciation, use **Live Talk → Audio, conversation and privacy settings → Edit this character’s private profile → Check how this voice says a line**. Save pronunciation edits first, enter one short example, then choose **Render a rehearsal** and play the result. Written text stays unchanged. Rehearsal requires the character’s reviewed, approved saved voice; there is no substitute, automatic playback, or microphone capture. The preview is not saved in Dex Vox; DexDiffusion may retain its rendered clip. End a conversation before rehearsing.
 
+The **Focus mode** button in Live Talk hides workspace navigation and extra controls. The microphone only starts after **Start conversation**. Press **Exit focus mode** or Escape to end the call and release the mic; Interrupt and End stay available during a call.
+
+Use **Earlier instructions and pronunciations** in the character profile to compare or restore one of the five most recent saved versions. Restoring does not change the assigned voice, the current privacy setting, or an already running conversation.
+
 **Conversation bookmarks** lets you save the last delivered exchange under a name while the conversation is still open. Each bookmark belongs only to the current character, is never loaded into model context, and can be removed. No-history conversations cannot access or save bookmarks.
 
 **Check recorded wording** on a selected Recording Desk take compares the current written line with speech recognition on the local host. It takes the unchanged original audio (0.1–20 seconds). The results can miss or mishear words, so listen before approving; the check never edits audio or text. Design reference: [ebook2audiobook’s read-only review workflow](https://github.com/DrewThomasson/ebook2audiobook/blob/6be186622779015fce11c2fc2132571de331cefd/README.md#check-an-audiobook-for-hallucinations), Apache-2.0, no upstream code reused.
@@ -243,3 +247,27 @@ Optional normalization adjusts the entire export together toward
 −1 dBFS sample peak, with a gain limit of 8×. This is not a loudness
 target or a true-peak limiter. Finished exports support up to four
 minutes.
+
+
+### Export completed scenes as ordered chapters
+
+Use the local advanced CLI on the host that stores the Desk scenes. It reads only the
+existing database. First list titles without changing anything:
+
+```sh
+python3 -m cast_desk.chapter_export --data /path/to/private/dex-vox-data --list-scenes
+```
+
+Create the export in a **new private folder**, listing the complete scenes in the
+desired order. Use unique exact titles or their listed IDs:
+
+```sh
+python3 -m cast_desk.chapter_export --data /path/to/private/dex-vox-data --output /path/to/new-private-export "Opening scene" "Final scene"
+```
+
+To divide work across runs, add `--max-new 1` on the first run, then repeat with
+the same order, sources and output path and add `--resume`. The exporter checks
+each existing ZIP and its receipt before writing a missing chapter. It refuses
+a changed source or plan, never replaces an existing ZIP, and writes the final
+manifest after all chapters verify. Outputs use original selected takes, not
+finishing effects. Each ZIP also works with the isolated scene restore workflow.

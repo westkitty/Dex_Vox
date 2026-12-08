@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -19,6 +20,8 @@ MAX_PROFILE_BYTES = 128 * 1024
 MAX_RECAPS = 12
 MAX_RECAP_REVISIONS = 3
 MAX_BOOKMARKS = 12
+MAX_CHARACTER_REVISIONS = 5
+CHARACTER_REVISION_FIELDS = ("prompt", "pronunciation")
 APOSTROPHES = "'’‘"
 APOSTROPHE_RE = "[" + APOSTROPHES + "]"
 NORMAL_APOSTROPHES = str.maketrans({"’": "'", "‘": "'"})
@@ -164,6 +167,14 @@ class ProfileStore:
                 if len({r["id"] for r in rows}) != len(rows) or len({r["name"].casefold() for r in rows}) != len(rows):
                     raise ValueError
                 data["bookmarks"] = rows
+            revisions = saved.get("character_revisions", [])
+            if not isinstance(revisions, list) or len(revisions) > MAX_CHARACTER_REVISIONS:
+                raise ValueError
+            if revisions:
+                rows = [self._character_revision(row) for row in revisions]
+                if len({row["id"] for row in rows}) != len(rows):
+                    raise ValueError
+                data["character_revisions"] = rows
             return data
         except (OSError, TypeError, KeyError, ValueError) as exc:
             raise Problem("Could not read this character profile; the saved file was not changed.") from exc
@@ -192,16 +203,19 @@ class ProfileStore:
         }
 
     @staticmethod
-    def _revision(row):
+    def _revision_stamp(row):
         timestamp = row["saved_at"]
         if not isinstance(timestamp, str) or not re.fullmatch(
             r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}\+00:00", timestamp
         ):
             raise ValueError
         datetime.fromisoformat(timestamp)
+        return {"id": ident(row["id"]), "saved_at": timestamp}
+
+    @classmethod
+    def _revision(cls, row):
         return {
-            "id": ident(row["id"]),
-            "saved_at": timestamp,
+            **cls._revision_stamp(row),
             "name": _text(row["name"], 70, "recap name"),
             "text": _text(row["text"], 1600, "recap text"),
         }
@@ -219,8 +233,13 @@ class ProfileStore:
         row["revisions"] = [revision, *previous.get("revisions", [])][:MAX_RECAP_REVISIONS]
         return row
 
-    def _write(self, data, *, trim_history=False):
+    def _write(self, data, *, trim_history=False, trim_character_history=False):
         raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+        if trim_character_history:
+            rows = data.get("character_revisions", [])
+            while len(raw) > MAX_PROFILE_BYTES and len(rows) > 1:
+                rows.pop()  # Keep the newly captured previous settings or reject the edit.
+                raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
         while trim_history and len(raw) > MAX_PROFILE_BYTES:
             rows = [r for r in data["recaps"] if r.get("revisions")]
             if not rows:
@@ -254,8 +273,78 @@ class ProfileStore:
         patch = self._validate_patch(data)
         with self._guard():
             record = self._load(character)
-            record["settings"].update(patch)
-            self._write(record)
+            self._apply_character_settings(record, patch)
+            return record["settings"]
+
+    @staticmethod
+    def _versioned_settings(settings):
+        return {key: settings[key] for key in CHARACTER_REVISION_FIELDS}
+
+    @classmethod
+    def _character_revision(cls, row):
+        if not isinstance(row, dict) or set(row) != {"id", "saved_at", *CHARACTER_REVISION_FIELDS}:
+            raise ValueError
+        tracked = cls._validate_patch(cls._versioned_settings(row))
+        return {**cls._revision_stamp(row), **tracked}
+
+    @staticmethod
+    def _settings_digest(settings):
+        canonical = json.dumps(settings, ensure_ascii=True, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+    def _apply_character_settings(self, record, patch):
+        settings = record["settings"]
+        previous = self._versioned_settings(settings)
+        settings.update(patch)
+        changed = previous != self._versioned_settings(settings)
+        if changed:
+            revision = {
+                "id": uuid.uuid4().hex,
+                "saved_at": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+                **previous,
+            }
+            record["character_revisions"] = [
+                revision, *record.get("character_revisions", []),
+            ][:MAX_CHARACTER_REVISIONS]
+        self._write(record, trim_character_history=changed)
+
+    @staticmethod
+    def _find_character_revision(record, revision_id):
+        ident(revision_id)
+        for row in record.get("character_revisions", []):
+            if row["id"] == revision_id:
+                return row
+        raise Problem("This character does not have that settings revision.")
+
+    def character_revisions(self, character):
+        with self._guard():
+            record = self._load(character)
+            return [self._revision_stamp(row) for row in record.get("character_revisions", [])]
+
+    def preview_character_revision(self, character, revision_id):
+        with self._guard():
+            record = self._load(character)
+            revision = self._find_character_revision(record, revision_id)
+            current = self._versioned_settings(record["settings"])
+            previous = self._versioned_settings(revision)
+            return {
+                **self._revision_stamp(revision),
+                "current": current,
+                "previous": previous,
+                "changed_fields": [key for key in CHARACTER_REVISION_FIELDS if current[key] != previous[key]],
+                "expected_current": self._settings_digest(current),
+            }
+
+    def restore_character_revision(self, character, revision_id, expected_current):
+        with self._guard():
+            record = self._load(character)
+            revision = self._find_character_revision(record, revision_id)
+            current = self._versioned_settings(record["settings"])
+            if expected_current != self._settings_digest(current):
+                raise Problem("The settings changed. Open the preview again before restoring.")
+            previous = self._versioned_settings(revision)
+            if current != previous:
+                self._apply_character_settings(record, previous)
             return record["settings"]
 
     def recaps(self, character):

@@ -117,3 +117,17 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 :root[data-quiet-display] #talkView #liveIdentity{color:var(--ink)}
 
 #pronunciationRehearsal{min-width:0}#pronunciationRehearsal audio{width:100%;max-width:24rem}.rehearsal-result{overflow-wrap:anywhere}#rehearsalLine{display:block;width:100%;min-width:0;margin:.4rem 0 .55rem}
+
+.chamber-heading{display:flex;align-items:start;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+#talkView[data-focus-mode]{max-width:56rem;margin-inline:auto}
+body:has(#talkView[data-focus-mode]) :is(.mast,.skip,#listenDock),
+#talkView[data-focus-mode] :is(.castChoice,#openLiveText,#textConversation,#spokenText){display:none}
+#talkView[data-focus-mode] .chamber{display:block;min-height:0}
+#talkView[data-focus-mode] .channel{min-height:clamp(13rem,50svh,25rem)}
+#talkView[data-focus-mode] #liveStatus{margin-block:.55rem;min-height:0}
+#focusMicState{font-size:.85rem;color:var(--muted);white-space:nowrap}
+:root[data-quiet-display] #talkView[data-focus-mode] .channel{min-height:10rem}
+@media(max-width:590px){
+  #talkView[data-focus-mode] .chamber-heading{gap:.7rem}
+  #talkView[data-focus-mode] .channel{min-height:11rem}
+}

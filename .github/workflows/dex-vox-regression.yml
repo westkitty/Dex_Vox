@@ -65,6 +65,8 @@ jobs:
           bash scripts/voice_browser_ci.sh tests/continuity_browser.cjs
           bash scripts/voice_browser_ci.sh tests/session_privacy_browser.cjs
           bash scripts/voice_browser_ci.sh tests/bookmark_browser.cjs
+          bash scripts/voice_browser_ci.sh tests/character_revision_browser.cjs
+          bash scripts/voice_browser_ci.sh tests/immersive_browser.cjs
           node tests/adaptive_turn_timing.cjs
           bash scripts/voice_browser_ci.sh tests/adaptive_turn_browser.cjs
           DEX_PRONUNCIATION_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/pronunciation_browser.cjs

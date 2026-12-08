@@ -106,8 +106,73 @@
       return {text:line.slice(0,i).trim(),spoken:line.slice(i+1).trim()};
     });
     await api("profile/update",{speaker,settings:{prompt:prompt.value,pronunciation,no_history:defaultPrivate.checked}});
-    await loadProfile({refreshSettings:true});msg.textContent="Character settings saved. New calls use these changes.";
+    await loadProfile({refreshSettings:true});await loadCharacterRevisions();
+    msg.textContent="Character settings saved. New calls use these changes.";
   }));
+  const characterHistory=el("details");characterHistory.id="characterRevisionHistory";
+  characterHistory.append(el("summary","Earlier instructions and pronunciations"));
+  const historySelect=field(characterHistory,"Earlier version to compare","select","characterRevision");
+  historySelect.parentElement.className="full";
+  const historyStatus=el("p");historyStatus.setAttribute("role","status");
+  const historyComparison=el("div");historyComparison.hidden=true;
+  const historyBefore=field(historyComparison,"Earlier instructions and pronunciations","textarea","revisionOldText");
+  const historyNow=field(historyComparison,"Current saved settings","textarea","revisionCurrentText");
+  for(const input of [historyBefore,historyNow]){input.readOnly=true;input.rows=5;input.parentElement.className="full";}
+  let revisionEpoch=0, chosenRevision=null, restoringRevision=false;
+  function clearRevisionPreview(){
+    revisionEpoch++;chosenRevision=null;historyComparison.hidden=true;historyBefore.value="";historyNow.value="";
+    historyRestore.disabled=true;
+  }
+  const historyRestore=button(characterHistory,"Restore this saved version",async()=>{
+    const receipt=chosenRevision,who=character;
+    if(!receipt||restoringRevision||!confirm("Restore these instructions and pronunciations? Unsaved edits in the editor will be replaced. The voice and privacy settings will stay the same."))return;
+    restoringRevision=true;historyRestore.disabled=true;
+    try{
+      await api("profile/restore-character-revision",{speaker:who,revision_id:receipt.id,expected_current:receipt.expected_current});
+      if(character!==who)return;
+      await loadProfile({refreshSettings:true});await loadCharacterRevisions();
+      historyStatus.textContent="Restored. The new settings apply when you start a conversation.";
+    }catch(e){
+      if(character===who){clearRevisionPreview();historyStatus.textContent=e.message;}
+    }finally{restoringRevision=false;}
+  });
+  historyRestore.disabled=true;
+  characterHistory.append(historyStatus,historyComparison,historyRestore);
+  details.append(characterHistory);
+  async function loadCharacterRevisions(){
+    clearRevisionPreview();
+    historySelect.replaceChildren();
+    const first=el("option","Choose an earlier version");first.value="";historySelect.append(first);historySelect.disabled=true;
+    if(!characterHistory.open||!character)return;
+    const who=character,epoch=revisionEpoch;
+    historyStatus.textContent="Loading saved versions…";
+    try{
+      const r=await api("profile/character-revisions",{speaker:who});
+      if(epoch!==revisionEpoch||character!==who)return;
+      for(const [i,revision] of r.revisions.entries()){
+        const choice=el("option",String(i+1)+" · "+new Date(revision.saved_at).toLocaleString());choice.value=revision.id;historySelect.append(choice);
+      }
+      historySelect.disabled=!r.revisions.length;
+      historyStatus.textContent=r.revisions.length?"Choose a version to compare it with current settings.":"No earlier versions yet.";
+    }catch(e){if(epoch===revisionEpoch&&character===who)historyStatus.textContent=e.message;}
+  }
+  function formatRevision(s){
+    const rules=s.pronunciation.map(row=>row.text+" = "+row.spoken).join("\n")||"None";
+    return "Character instructions:\n"+s.prompt+"\n\nPronunciations:\n"+rules;
+  }
+  historySelect.onchange=async()=>{
+    clearRevisionPreview();if(!character||!historySelect.value)return;
+    const who=character,epoch=revisionEpoch;
+    try{
+      const r=await api("profile/preview-character-revision",{speaker:who,revision_id:historySelect.value});
+      if(epoch!==revisionEpoch||character!==who)return;
+      historyBefore.value=formatRevision(r.previous);historyNow.value=formatRevision(r.current);historyComparison.hidden=false;
+      chosenRevision=r;historyRestore.disabled=!r.changed_fields.length;
+      const labels={prompt:"character instructions",pronunciation:"pronunciations"};
+      historyStatus.textContent=r.changed_fields.length?"Changes: "+r.changed_fields.map(x=>labels[x]).join(" and ")+".":"This version matches the current settings.";
+    }catch(e){if(epoch===revisionEpoch&&character===who)historyStatus.textContent=e.message;}
+  };
+  characterHistory.addEventListener("toggle",loadCharacterRevisions);
   const rehearsal=el("details");rehearsal.id="pronunciationRehearsal";
   rehearsal.append(el("summary","Check how this voice says a line"),
     el("p","Uses this character’s approved voice and saved pronunciations. Save edits above first. DexDiffusion may keep the generated clip."));
@@ -452,11 +517,12 @@
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
   window.addEventListener("vox:character",e=>{
-    clearRehearsal(true);bookmarkEpoch++;bookmarkTurn=null;bookmarkName.value="";bookmarkStatus.textContent="";bookmarkList.replaceChildren();character=e.detail;endText();loadBookmarks();loadedRecaps=[];recap.replaceChildren();
+    clearRehearsal(true);bookmarkEpoch++;bookmarkTurn=null;bookmarkName.value="";bookmarkStatus.textContent="";bookmarkList.replaceChildren();character=e.detail;endText();loadBookmarks();loadCharacterRevisions();loadedRecaps=[];recap.replaceChildren();
     recapSearch.value="";renderEditor("");paintRecap();paintActivation();
     loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{msg.textContent=error.message;});
   });
   window.voxLive.isTextStarting=()=>textStarting;
+  window.voxLive.isTextActive=()=>!!textRun;
   window.addEventListener("vox:opening",e=>{voiceStarting=e.detail;syncModelControls();paintActivation();});
   window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();syncModelControls();paintActivation();loadBookmarks();});
   window.addEventListener("vox:away",()=>{endText();});

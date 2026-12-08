@@ -3,14 +3,14 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **20 verified**, **28 implemented with acceptance still open**, **32 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **22 verified**, **29 implemented with acceptance still open**, **29 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
 | U01 | Living Chamber: state-driven SVG geometry | implemented | State-driven geometry in live.js and desk.css; full visual re-review pending. |
 | U02 | Character-specific typography, geometry and accents | verified | All five built-in cast members have distinct chamber geometry and name accents. Chromium verifies narrow/desktop contrast, Migraine Mode, reduced motion, and no mic side effects. |
 | U03 | Real microphone RMS meter, reuse existing calculation | implemented | live.js reuses existing RMS and updates the meter at most 10 Hz; physical clipping test pending. |
-| U04 | Immersive conversation mode | pending | Controls remain reachable; leaving releases capture |
+| U04 | Immersive conversation mode | implemented | Focus mode keeps mic status, Start, Interrupt and End; desktop/narrow fixture proves keyboard exit and immediate active/pending track release. Physical microphone remains unverified. |
 | U05 | Sticky Interrupt/End transport | implemented | Sticky active transport in index.html and desk.css. |
 | U06 | Compact workspace navigation | pending | Preserve Live Talk, Voice Shelf, Recording Desk routing |
 | U07 | Explicit conversation phases | implemented | Live status and SVG share one existing transport state. |
@@ -52,7 +52,7 @@ Current source tally: **20 verified**, **28 implemented with acceptance still op
 | 43 | Hold/resume conversation | verified | Chromium fixture proves immediate track stop, explicit reacquisition, focus and ending on hold. Unit tests preserve acknowledged context, reject new input while held, and refuse a changed voice on resume. Physical mic remains unverified. |
 | 44 | Replay last reply | verified | Brave fixture verifies replay of identical acknowledged audio buffers, no new inference or ACK, local interruption, and disposal on End. Hardware not certified. |
 | 45 | Editable recognition confirmation | verified | Chromium and unit fixtures prove opt-in transcript edits are confirmed before generation, discard sends nothing, and stale confirmations fail. Physical recognition quality unverified. |
-| 46 | Character revision history | pending | Diff/rollback without changing voice approval |
+| 46 | Character revision history | verified | Private, capped, previewed and stale-safe revisions; syntax/voice slot/current no-history unaffected. Browser confirms rollback changes instructions and pronunciation only. |
 | 47 | Character comparison arena | pending | Same inputs/settings, attributable revisions, blind review option |
 | 48 | Canon boundary checks | pending | Private contracts, deterministic checks, semantic flags for human review |
 | 49 | Situational character modes | pending | Explicit precedence; preserve protected identity and voice |
@@ -86,4 +86,4 @@ Current source tally: **20 verified**, **28 implemented with acceptance still op
 | 77 | Service capability manifests | implemented | Versioned passive manifest and explicit ASR capability. |
 | 78 | Client/server compatibility negotiation | implemented | Local client checks protocol + exact release; existing loopback/origin policy unchanged. |
 | 79 | Spoken-script discrepancy detection | pending | ebook2audiobook; ASR comparison flags omissions/repetition; human review |
-| 80 | Chaptered production export | pending | ebook2audiobook; resumable, ordered, verified chapter outputs |
+| 80 | Chaptered production export | verified | Advanced local CLI chooses complete scenes by exact title/ID; individually verified ZIP chapters, exact ordered sample bounds, owner-only folder, checksum and safe resumability. Isolated synthetic content, no physical playback claim. |

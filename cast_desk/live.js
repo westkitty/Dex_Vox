@@ -51,6 +51,42 @@
   }
   let run = null, available = false, character = null, cast = [], busy = false,
     testVoices = false, shelfAvailable = false, deviceRevision = 0, viewRevision = 0;
+  const focusView=$("talkView"), enterFocus=$("enterFocus"), exitFocus=$("exitFocus");
+  let cancelPendingCapture=null;
+  function paintFocus(active){
+    focusView.toggleAttribute("data-focus-mode",active);
+    enterFocus.hidden=active;exitFocus.hidden=!active;
+    $("liveIntro").hidden=active;$("focusHint").hidden=!active;
+    $("focusMicState").hidden=!active;
+  }
+  function invalidateCapture(){
+    viewRevision++;
+    cancelPendingCapture?.();
+  }
+  function leaveFocus(){
+    if(!focusView.hasAttribute("data-focus-mode"))return;
+    invalidateCapture();
+    paintFocus(false);
+    if(run)stopRun("Focus mode ended. Microphone off.");
+    else if(busy)show("Mic off","Focus mode ended. Microphone off.");
+    enterFocus.focus();
+  }
+  enterFocus.onclick=()=>{
+    if(window.voxLive.isTextStarting?.()||window.voxLive.isTextActive?.()) {
+      $("notice").textContent="End your text chat before opening voice focus mode.";
+      return;
+    }
+    $("notice").textContent="";
+    $("player").pause();
+    paintFocus(true);
+    exitFocus.focus();
+  };
+  exitFocus.onclick=leaveFocus;
+  window.addEventListener("keydown",e=>{
+    if(e.key!=="Escape"||e.defaultPrevented||e.isComposing||document.querySelector("dialog[open]")||
+       !focusView.hasAttribute("data-focus-mode"))return;
+    e.preventDefault();leaveFocus();
+  });
   const supported = () => !!(window.AudioContext && window.AudioWorkletNode && media?.getUserMedia);
   const outputSupported = () => !!window.AudioContext?.prototype.setSinkId;
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -69,6 +105,8 @@
     state.dataset.phase = phase;
     document.querySelector(".channel").dataset.phase=phase;
     state.textContent = detail || phase;
+    const mic=run?.stream?.getAudioTracks().find(track=>track.readyState==="live");
+    $("focusMicState").textContent=mic?(mic.enabled?"Mic on":"Mic paused"):"Mic off";
     interrupt.hidden = !run;
     interrupt.disabled = !["Thinking","Speaking","Transcribing","Replay"].includes(phase);
     replay.hidden = !run?.replayCache?.length;
@@ -125,6 +163,10 @@
     s.tap=s.mic=s.stream=s.audio=null;
     if(tap){tap.port.onmessage=null;tap.disconnect();}
     mic?.disconnect();
+    stream?.getTracks().forEach(track=>track.stop());
+    audio?.close().catch(()=>{});
+  }
+  function disposePendingCapture(audio,stream){
     stream?.getTracks().forEach(track=>track.stop());
     audio?.close().catch(()=>{});
   }
@@ -427,7 +469,10 @@
     busy = true; emit("opening",true); refresh(); show("Connecting", "Opening a local conversation…");
     const revision = viewRevision;
     const chosen = character;
+    const returnKeyboardFocus=document.activeElement===start;
     let audio, stream, token, voiceRejected=false;
+    const cancel=()=>disposePendingCapture(audio,stream);
+    cancelPendingCapture=cancel;
     try {
       $("player").pause();
       const inputId = micDevice.value, outputId = outputDevice.value;
@@ -455,20 +500,29 @@
       emit("live", {session:token,model:live.model,text_only:false,no_history:live.no_history});
       show("Listening","Listening…"); pump(s); enumerateDevices();
     } catch (e) {
-      stream?.getTracks().forEach(track => track.stop());
-      if (audio) audio.close().catch(() => {});
+      cancel();
       if (token) action("close",{session:token},true).catch(() => {});
       voiceRejected=e.code==="voice_not_ready" && revision===viewRevision && chosen===character;
-      show("Mic off", e.name === "NotAllowedError" ? "Microphone access was denied. Allow it in the browser and try again." :
+      if(revision===viewRevision)show("Mic off", e.name === "NotAllowedError" ? "Microphone access was denied. Allow it in the browser and try again." :
         e.name === "NotFoundError" || e.name === "OverconstrainedError" ? "Audio device unavailable. Choose a device and try again." : e.message);
     } finally {
+      if(cancelPendingCapture===cancel)cancelPendingCapture=null;
       busy = false;emit("opening",false);
       if (voiceRejected) emit("voice-unready",chosen);
-      else if (run) refresh();
+      else if (run) {
+        const focusEnd=focusView.hasAttribute("data-focus-mode")&&
+          (document.activeElement===start||(returnKeyboardFocus&&document.activeElement===document.body));
+        refresh();
+        if(focusEnd)end.focus();
+      }
       else start.disabled = !available || !supported() || !voiceReady();
     }
   };
-  end.onclick = () => stopRun("Conversation ended. Mic off.");
+  end.onclick = () => {
+    invalidateCapture();
+    stopRun("Conversation ended. Mic off.");
+    if(focusView.hasAttribute("data-focus-mode"))exitFocus.focus();
+  };
   finishTurn.onclick = () => { if (run) flush(run); };
   hold.onclick=async()=>{
     const s=run;if(!s||s.held||s.transportDown)return;
@@ -491,6 +545,8 @@
     const s=run;if(!s?.held||!s.holdReady||s.resuming)return;
     s.resuming=true;show("On hold","Resuming. Microphone off until ready.");
     let audio,stream;
+    const cancel=()=>disposePendingCapture(audio,stream);
+    cancelPendingCapture=cancel;
     try{
       audio=new AudioContext();await audio.resume();
       const result=await control(s,()=>action("resume",{session:s.token}));
@@ -508,9 +564,10 @@
       show("Listening","Resumed. Listening…");
       hold.focus();
     }catch(e){
-      stream?.getTracks().forEach(track=>track.stop());
-      audio?.close().catch(()=>{});
+      cancel();
       if(s===run)stopRun("Couldn’t resume. Microphone off. "+e.message);
+    }finally{
+      if(cancelPendingCapture===cancel)cancelPendingCapture=null;
     }
   };
   reviewForm.onsubmit=async event=>{
@@ -583,16 +640,16 @@
   media?.addEventListener("devicechange", enumerateDevices);
   $("liveSettings").addEventListener("toggle", () => { if ($("liveSettings").open) enumerateDevices(); });
   window.addEventListener("focus", enumerateDevices);
-  window.addEventListener("pagehide", () => { viewRevision++; stopRun(null, true); });
+  window.addEventListener("pagehide", () => { invalidateCapture(); paintFocus(false); stopRun(null, true); });
   window.voxLive = {
     configure(enabled,cards,fixture=false,shelfEnabled=false) {
       available=enabled; cast=cards; testVoices=fixture; shelfAvailable=shelfEnabled; refresh();
     },
     character(id) {
       if (character === id) return;
-      viewRevision++; stopRun(); character=id; refresh(); emit("character",id);
+      invalidateCapture(); stopRun(); character=id; refresh(); emit("character",id);
     },
-    away() { viewRevision++; stopRun(); emit("away", null); },
+    away() { invalidateCapture(); paintFocus(false); stopRun(); emit("away", null); },
     toTranscript
   };
 })();

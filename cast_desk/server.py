@@ -209,6 +209,12 @@ class App:
                 return {"bookmarks":self.profiles.bookmarks(speaker)}
             if op=="remove-bookmark":
                 return {"removed":self.profiles.remove_bookmark(speaker,a["bookmark_id"])}
+            if op=="character-revisions":
+                return {"revisions":self.profiles.character_revisions(speaker)}
+            if op=="preview-character-revision":
+                return self.profiles.preview_character_revision(speaker,a["revision_id"])
+            if op=="restore-character-revision":
+                return self.profiles.restore_character_revision(speaker,a["revision_id"],a["expected_current"])
             if op=="update":
                 result=self.profiles.update_settings(speaker,a["settings"])
                 if result["no_history"]:
