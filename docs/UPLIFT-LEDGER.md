@@ -28,7 +28,7 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | E01 | Voice integrity monitor/history | implemented | Shared exact fingerprint/engine/readiness predicate; longitudinal history pending. |
 | E02 | Scripted conversation rehearsal runner | pending | Isolated scenarios; production profiles unchanged |
 | E03 | Voice quality laboratory | pending | Duration, clipping, loudness, silence; human likeness review |
-| E04 | Stage latency profiler | pending | ASR, first token, synthesis, transfer, decode, audible onset |
+| E04 | Stage latency profiler | implemented | Live diagnostics captures worker wait, ASR, first model delta, first synthesis, first chunk, browser poll/decode/schedule and output estimate. Hardware benchmark pending. |
 | E05 | Adaptive silence detection | pending | Compare fixed vs bounded adaptive timing; reject premature endings |
 | E06 | Explicit acoustic calibration | pending | Noise floor, clipping, levels; no retained audio by default |
 | E07 | Echo diagnostics | pending | Report actual device settings; physical loopback test before relaxing safeguards |
@@ -37,7 +37,7 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | E10 | Multi-character roundtable | pending | One input and active speaker; isolated personas, global interrupt |
 | E11 | Director Mode | pending | Manual order, turn limits, pause/resume; no runaway loops |
 | E12 | Script import | verified | JSON v1 preview is read-only; bounded validation, atomic commit and idempotent retry with rollback tests. |
-| E13 | Scene recovery | pending | Preserve completed takes, interrupted job summary and explicit retry |
+| E13 | Scene recovery | verified | Interrupted job listing, explicit exact pinned retry, stable retry ID, active take/voice gates and fixture browser playback. |
 | E14 | Performance presets | pending | Installed compatible models/options only; benchmark, no voice substitution |
 | E15 | Service readiness | implemented | Bounded isolated read-only service probes; ASR readiness is not a physical-audio assertion. |
 | E16 | Resource-aware inference | pending | Admission control, warm model lifecycle, benchmark contention |
@@ -66,8 +66,8 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | 59 | Automation API/MCP | pending | Bounded production operations, idempotency, permissions, no private conversation access |
 | 60 | Self-diagnosing launcher | implemented | Dock launcher checks protocol and exact serving SHA before launch. |
 | 61 | Typed voice event bus | pending | Pipecat; session/generation/sequence IDs and typed payloads |
-| 62 | Priority interruption channel | pending | Pipecat; cancellation bypasses ordinary work |
-| 63 | Bounded pipeline queues | implemented | Existing generation-guarded audio queue is bounded; overload proof remains pending. |
+| 62 | Priority interruption channel | implemented | Server interrupt clears bounded queue and releases blocked producer without waiting for playback; network priority benchmark pending. |
+| 63 | Bounded pipeline queues | verified | Browser acknowledgement/backpressure and deterministic saturated queue interruption regression. |
 | 64 | Deterministic event replay | pending | Pipecat-inspired; redacted fixtures reproduce race conditions |
 | 65 | Semantic end-of-turn detection | pending | LiveKit; compare silence-only vs transcript-aware endpointing |
 | 66 | False-interruption classification | pending | LiveKit; cough/noise vs genuine interruption tests; no stale replay |

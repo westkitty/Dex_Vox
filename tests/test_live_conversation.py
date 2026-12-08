@@ -68,6 +68,26 @@ class TestConversation(unittest.TestCase):
         time.sleep(.35)
         self.session.submit(PCM);self.wait_for(self.session,"drained")
         self.assertEqual(len(self.backend.inputs[-1]),2)
+    def test_interrupt_releases_a_backpressured_audio_producer(self):
+        s=self.session
+        generation=s.turn
+        for _ in range(6):
+            s._event("audio",generation,samples=1)
+        ready=threading.Event()
+        def produce():
+            ready.set()
+            s._event("audio",generation,samples=1)
+        worker=threading.Thread(target=produce,daemon=True)
+        worker.start()
+        self.assertTrue(ready.wait(1))
+        self.assertEqual(len(s.events),6)
+        boundary=s.interrupt()["turn"]
+        worker.join(1)
+        self.assertFalse(worker.is_alive())
+        self.assertGreater(boundary,generation)
+        self.assertEqual(s.poll(0,0)["events"],[])
+        self.assertFalse(s.ack(generation,6)["heard"])
+
     def test_first_turn_does_not_depend_on_system_clock_epoch(self):
         from unittest.mock import patch
         with patch("cast_desk.live.time.monotonic",return_value=.01):

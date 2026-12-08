@@ -8,7 +8,7 @@ import re
 import subprocess
 
 PROTOCOL = 1
-DIAGNOSTICS_SCHEMA = 2
+DIAGNOSTICS_SCHEMA = 3
 
 def build_identity(root):
     try:

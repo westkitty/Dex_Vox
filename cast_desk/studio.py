@@ -17,6 +17,8 @@ from urllib.request import Request, build_opener, ProxyHandler
 
 RATE = 24000
 MAX_WAV = 6 * 1024 * 1024
+INTERRUPTED_JOB = "Interrupted by app restart; existing takes preserved."
+UNCHECKED_VOICE = object()
 CAST = {
     "tiger": {"name":"Shard-God Tiger", "role":"Starsilk · separate character and voice",
               "voice_label":"Tiger requires his own approved voice",
@@ -250,29 +252,60 @@ class Studio:
             raise Problem("Line not found.")
         return line
 
-    def start(self, lid, text, job, expected):
+    def _queue_render(self, c, lid, text, job, expected, required_voice=UNCHECKED_VOICE):
         job, text = ident(job), dialogue(text)
+        old = c.execute("SELECT * FROM job WHERE id=?", (job,)).fetchone()
+        if old:
+            pinned = json.loads(old["voice"]) if old["voice"] else None
+            if ((old["line"], old["text"], old["expected"]) != (lid, text, expected)
+                    or required_voice is not UNCHECKED_VOICE and pinned != required_voice):
+                raise Problem("That render ID is already bound to another request.")
+            return self._status(c, job)
+        row = self._line(c, lid)
+        if row["speaker"] not in CAST:
+            raise Problem("This local cast card is unavailable. Load its original config first.")
+        if row["active"] != expected:
+            raise Problem("Selected take changed. Refresh before rendering.")
+        if c.execute("SELECT COUNT(*) FROM job WHERE status IN ('queued','running')").fetchone()[0] >= 8:
+            raise Problem("Render queue full. Check the existing jobs first.")
+        voice = self.voice_binding(row["speaker"],c)
+        if required_voice is not UNCHECKED_VOICE and voice != required_voice:
+            raise Problem("The cast voice changed. Review the current voice before rendering a new take.")
+        c.execute("INSERT INTO job VALUES(?,?,?,?,?,'queued',NULL,?)",
+                  (job, lid, row["speaker"],text,expected,json.dumps(voice) if voice else None))
+        return self._status(c, job)
+
+    def start(self, lid, text, job, expected):
         with self.connect() as c:
             c.execute("BEGIN IMMEDIATE")
-            old = c.execute("SELECT * FROM job WHERE id=?", (job,)).fetchone()
-            if old:
-                if (old["line"], old["text"], old["expected"]) != (lid, text, expected):
-                    raise Problem("That render ID is already bound to another request.")
-                return self._status(c, job)
-            row = self._line(c, lid)
-            if row["speaker"] not in CAST:
-                raise Problem("This local cast card is unavailable. Load its original config first.")
-            if row["active"] != expected:
-                raise Problem("Selected take changed. Refresh before rendering.")
-            if c.execute("SELECT COUNT(*) FROM job WHERE status IN ('queued','running')").fetchone()[0] >= 8:
-                raise Problem("Render queue full. Check the existing jobs first.")
-            voice = self.voice_binding(row["speaker"],c)
-            c.execute("INSERT INTO job VALUES(?,?,?,?,?,'queued',NULL,?)", (job, lid, row["speaker"], text, expected, json.dumps(voice) if voice else None))
-            return self._status(c, job)
+            return self._queue_render(c,lid,text,job,expected)
 
     def recover(self):
         with self.connect() as c:
-            c.execute("UPDATE job SET status='failed',error='Interrupted by app restart; existing takes preserved.' WHERE status='running'")
+            c.execute("UPDATE job SET status='failed',error=? WHERE status='running'",(INTERRUPTED_JOB,))
+
+    @staticmethod
+    def _recovery_id(job):
+        return uuid.uuid5(uuid.NAMESPACE_URL,"dex-vox-render-retry:"+job).hex
+
+    def interrupted_renders(self, scene):
+        with self.connect() as c:
+            rows=c.execute("""SELECT j.id,l.ord,l.speaker FROM job j JOIN line l ON j.line=l.id
+                              WHERE l.scene=? AND j.status='failed' AND j.error=?
+                              ORDER BY j.rowid DESC LIMIT 24""",(ident(scene),INTERRUPTED_JOB)).fetchall()
+            return [dict(r) for r in rows if not c.execute(
+                "SELECT 1 FROM job WHERE id=?",(self._recovery_id(r["id"]),)).fetchone()]
+
+    def retry_interrupted(self, job):
+        job=ident(job)
+        with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            row=c.execute("SELECT * FROM job WHERE id=? AND status='failed' AND error=?",
+                          (job,INTERRUPTED_JOB)).fetchone()
+            if row is None:
+                raise Problem("That render was not interrupted by a restart.")
+            pinned=json.loads(row["voice"]) if row["voice"] else None
+            return self._queue_render(c,row["line"],row["text"],self._recovery_id(job),row["expected"],pinned)
 
     def pending(self):
         with self.connect() as c:

@@ -164,7 +164,7 @@ class App:
                 except Problem:
                     result["loaded"]=None
                 return result
-            if action=="measurement":return session.measure(a["turn"],a["ms"])
+            if action=="measurement":return session.measure(a["turn"],a["ms"],a.get("stages"))
             if action=="poll":return session.poll(int(a["cursor"]))
             if action=="heard":return session.ack(int(a["turn"]),int(a["samples"]))
             raise Problem("Unknown Live Talk action.")
@@ -207,6 +207,12 @@ class App:
             return self.start(a["line_id"], a["text"], a["render_id"], a.get("expected"))
         if path == "/api/cancel":
             return s.cancel(a["render_id"])
+        if path == "/api/recovery/list":
+            return {"jobs":s.interrupted_renders(a["scene_id"])}
+        if path == "/api/recovery/retry":
+            result=s.retry_interrupted(a["job_id"])
+            self.wake.set()
+            return result
         if path == "/api/script/preview":
             return preview_script(a["script"])
         if path == "/api/script/create":

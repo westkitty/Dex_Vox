@@ -70,7 +70,7 @@
       node.disconnect();
     }
     s.nodes.clear();
-    s.playhead = s.audio.currentTime; s.received = 0; s.finish = null; s.firstStart = null;
+    s.playhead = s.audio.currentTime; s.received = 0; s.finish = null; s.firstStart = null; s.firstStages = null;
   }
   function clearCapture(s) {
     s.chunk = null; s.pre = []; s.loud = 0; s.quiet = 0; s.lastVoice = null;
@@ -248,22 +248,29 @@
       if (epoch === s.gate) { s.turnVoice = lastVoice; s.block = false; }
     }).catch(() => { if (s === run) recover(s); });
   }
-  async function processEvent(s, event) {
+  async function processEvent(s, event, pollMs) {
     if (s !== run || event.turn !== s.generation || s.block) return;
     if (event.type === "thinking" || event.type === "transcribing") {
       show(event.type === "thinking" ? "Thinking" : "Transcribing",
         event.type === "thinking" ? "Preparing a reply…" : "Processing your turn…");
     } else if (event.type === "audio") {
       const epoch = s.gate;
+      const decodeStarted=performance.now();
       const raw = Uint8Array.from(atob(event.wav), ch => ch.charCodeAt(0));
       const pcm = await s.audio.decodeAudioData(raw.buffer);
+      const decodeMs=Math.round(performance.now()-decodeStarted);
       if (!valid(s, epoch, event.turn) || s.block) return;
       if (Math.abs(pcm.duration - event.samples / 24000) > .03) throw Error("Unverified reply audio.");
       if (s.playhead - s.audio.currentTime > 24) throw Error("Playback fell behind.");
       const node = s.audio.createBufferSource();
       node.buffer = pcm; node.connect(s.audio.destination);
       s.playhead = Math.max(s.audio.currentTime + .03, s.playhead);
-      if (s.firstStart === null) s.firstStart = s.playhead;
+      if (s.firstStart === null) {
+        s.firstStart = s.playhead;
+        s.firstStages = {browser_first_decode_ms:decodeMs,
+          browser_first_audio_poll_ms:pollMs,
+          browser_schedule_lead_ms:Math.max(0,Math.round((s.firstStart-s.audio.currentTime)*1000))};
+      }
       s.nodes.add(node); s.received += event.samples;
       node.onended = () => {
         node.disconnect(); s.nodes.delete(node);
@@ -285,14 +292,15 @@
     const clock = s.audio.getOutputTimestamp?.();
     const ms = !clock?.performanceTime || !Number.isFinite(s.turnVoice) || s.firstStart === null ? null
       : Math.round(clock.performanceTime + 1000 * (s.firstStart - clock.contextTime) - s.turnVoice);
-    s.finish = null; s.received = 0; s.firstStart = null;
+    const stages=s.firstStages;
+    s.finish = null; s.received = 0; s.firstStart = null; s.firstStages=null;
     control(s, async () => {
       if (!valid(s, epoch, turn)) return;
       const result = await action("heard", {session:s.token, turn, samples:actual});
       if (!valid(s, epoch, turn)) return;
       if (result.heard && Number.isFinite(ms) && ms > 0 && ms <= 60000) {
         // This is a browser output-clock estimate, not an acoustic measurement.
-        s.measurement = action("measurement", {session:s.token,turn,ms,outcome:"played"});
+        s.measurement = action("measurement", {session:s.token,turn,ms,outcome:"played",stages});
         s.measurement.catch(() => {});
       }
       show("Listening", "Listening…");
@@ -303,7 +311,9 @@
       try {
         if (s.recovery && !(await s.recovery)) break;
         const epoch = s.gate;
+        const pollStart=performance.now();
         const data = await action("poll", {session:s.token,cursor:s.cursor});
+        const pollMs=Math.round(performance.now()-pollStart);
         if (s !== run) return;
         if (data.closed) break;
         if (epoch !== s.gate) continue;
@@ -315,7 +325,7 @@
         if (!s.block && data.turn > s.generation) {
           clearAudio(s); s.generation = data.turn;
         }
-        for (const event of data.events) await processEvent(s, event);
+        for (const event of data.events) await processEvent(s, event,pollMs);
         if (epoch === s.gate) s.cursor = data.cursor;
       } catch {
         if (!(await recover(s))) break;

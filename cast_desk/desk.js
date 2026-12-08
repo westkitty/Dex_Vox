@@ -42,6 +42,36 @@ async function show(id=current?.id){
   const ok=ready>0&&ready===s.lines.length;
   $("#play").disabled=!ok;$("#export").hidden=!ok;$("#export").href="/export/"+s.id;
   $("#fill").disabled=(ready===s.lines.length);
+  if(!$("#sceneView").hidden)loadInterrupted(s.id).catch(err);
+}
+async function loadInterrupted(id){
+  const result=await request("/api/recovery/list",{scene_id:id},AbortSignal.timeout(4000));
+  if(current?.id!==id)return;
+  $("#interruptedRenders").hidden=!result.jobs.length;
+  $("#interruptedList").replaceChildren(...result.jobs.map(job=>{
+    const wrap=node("div");wrap.className="actions";
+    const who=cast.find(x=>x.id===job.speaker)?.name||job.speaker;
+    const button=node("button","Retry line "+(job.ord+1)+" · "+who);button.type="button";
+    button.onclick=async()=>{
+      if(busy||current?.id!==id)return;
+      busy=true;button.disabled=true;
+      const progress=$("#interruptedStatus");
+      progress.textContent="Retry queued from the original render, not a new cast assignment.";
+      try{
+        const retried=await request("/api/recovery/retry",{job_id:job.id},AbortSignal.timeout(6000));
+        for(let i=0;i<105;i++){
+          if(current?.id!==id||$("#sceneView").hidden)return;
+          const state=await request("/api/status/"+retried.id,undefined,AbortSignal.timeout(6000));
+          if(state.status==="complete"){notice("Retry complete. Previous takes are preserved.");await show(id);return;}
+          if(state.status==="failed"||state.status==="cancelled")throw Error(state.error||"Retry stopped; original takes were preserved.");
+          await wait(500);
+        }
+        progress.textContent="Retry still queued or rendering. Use Recording Desk to check its status.";
+      }catch(error){if(current?.id===id)progress.textContent=error.message;}
+      finally{busy=false;button.disabled=false;}
+    };
+    wrap.append(button);return wrap;
+  }));
 }
 async function render(l,text,signal){
   const args={line_id:l.id,text,render_id:crypto.randomUUID(),expected:l.active};
@@ -99,7 +129,7 @@ $("#add").onsubmit=async e=>{e.preventDefault();if(busy)return;try{await request
 $("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.ready)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
 $("#play").onclick=()=>play("/mix/"+current.id,current.title).catch(err);
 function tab(talk){window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk)window.voxLive.away();$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
-$("#sceneTab").onclick=()=>tab(false);$("#talkTab").onclick=()=>tab(true);
+$("#sceneTab").onclick=()=>{tab(false);if(current?.id)loadInterrupted(current.id).catch(err);};$("#talkTab").onclick=()=>tab(true);
 function stopAudio(){$("#listenDock").hidden=true;player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";}
 $("#newTalk").onclick=()=>{if(recorder?.state==="recording")recorder.stop();conversation=crypto.randomUUID();$("#talkReply").textContent="";stopAudio();notice("New local conversation.");};
 $("#talkSpeaker").onchange=()=>{window.voxLive.character($("#talkSpeaker").value);if(recorder?.state==="recording")recorder.stop();$("#talkReply").textContent="";stopAudio();};

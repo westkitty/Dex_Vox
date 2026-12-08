@@ -223,11 +223,12 @@ class LiveSession:
             # Bound pending work: stop/cancel older queued futures, not the running ASR.
             prior=getattr(self,"future",None)
             if prior:prior.cancel()
-            self.future=self.work.submit(self._run,gen,stop,value,past)
+            self.future=self.work.submit(self._run,gen,stop,value,past,self.last_turn_mono)
         return {"turn":gen}
 
-    def _run(self,gen,stop,pcm,past):
+    def _run(self,gen,stop,pcm,past,received):
         then=time.monotonic()
+        self._stat(gen,worker_wait_ms=round(1000*(then-received)))
         try:
             if stop.is_set():return
             if isinstance(pcm,str):
@@ -235,7 +236,8 @@ class LiveSession:
             else:
                 self._event("transcribing",gen)
                 text=self.backend.hear(pcm,stop).strip()
-            self._stat(gen,asr_ms=round(1000*(time.monotonic()-then)))
+            if not isinstance(pcm,str):
+                self._stat(gen,asr_ms=round(1000*(time.monotonic()-then)))
             if stop.is_set():return
             if not text:
                 self._event("empty",gen)
@@ -255,19 +257,29 @@ class LiveSession:
             spoken=[]
             count=0
             parts=self.backend.generate(messages,stop,model=self.model,warm=self.warm) if isinstance(self.backend,LiveBackend) else self.backend.generate(messages,stop)
-            for sentence in sentences(parts,stop):
+            llm_started=time.monotonic()
+            def observed_parts():
+                first=True
+                for piece in parts:
+                    if first and piece.strip() and not stop.is_set():
+                        self._stat(gen,first_model_delta_ms=round(1000*(time.monotonic()-llm_started)))
+                        first=False
+                    yield piece
+            for sentence in sentences(observed_parts(),stop):
                 if stop.is_set() or len(spoken)>=5:break
                 if self.text_only:
                     spoken.append(sentence)
                     continue
                 line=pronunciations_for(sentence,self.settings.get("pronunciation",[]))
+                synth_started=time.monotonic()
                 wav=(self.backend.say(self.character,line,stop,pinned=self.pinned_voice)
                      if isinstance(self.backend,LiveBackend) else self.backend.say(self.character,line,stop))
                 if stop.is_set():return
                 n,audio=audio_info(wav)
                 count+=n
                 if not spoken:
-                    self._stat(gen,first_buffer_ms=round(1000*(time.monotonic()-then)))
+                    self._stat(gen,first_buffer_ms=round(1000*(time.monotonic()-received)),
+                               first_synthesis_ms=round(1000*(time.monotonic()-synth_started)))
                 self._event("audio",gen,wav=base64.b64encode(wav).decode("ascii"),samples=n,
                             first_ms=round(1000*(time.monotonic()-then)) if not spoken else None)
                 spoken.append(sentence)
@@ -319,16 +331,23 @@ class LiveSession:
     def diagnostics(self):
         with self.cv:
             return {"model":self.model,"warm_requested":self.warm,"active":self.active,
-                    "turn_count":len(self.metrics),"timings":list(self.metrics.values())[-12:]}
+                    "turn_count":len(self.metrics),
+                    "timings":[{"turn":number,**row} for number,row in list(self.metrics.items())[-12:]]}
 
-    def measure(self, gen, ms):
+    def measure(self, gen, ms, stages=None):
         with self.cv:
             row=self.metrics.get(gen)
             if not row or row.get("outcome")!="played" or row.get("utterance")!="mic":
                 raise Problem("There is no acknowledged microphone playback for that turn.")
             if type(ms) is not int or not 0<ms<=120000:
                 raise Problem("No valid first-audible output timing was supplied.")
+            keys={"browser_first_decode_ms","browser_first_audio_poll_ms","browser_schedule_lead_ms"}
+            if stages is not None and (not isinstance(stages,dict) or not stages.keys()<=keys or
+                any(type(v) is not int or not 0<=v<=60000 for v in stages.values())):
+                raise Problem("Invalid browser timing categories.")
             row.setdefault("mic_to_ear_ms",ms)
+            for name,value in (stages or {}).items():
+                row.setdefault(name,value)
             return {"accepted":True}
 
     def receipt(self):

@@ -27,6 +27,11 @@ class LiveFixture:
 with tempfile.TemporaryDirectory() as home:
     studio=Studio(home,test_voices=True)
     studio.shelf=Shelf(studio,31337,request=DexFixture())
+    if os.environ.get("DEX_RESTART_FIXTURE"):
+        first=studio.import_take("2","Completed fixture take.",synth("codec","Completed fixture take."))
+        studio.start("2","Interrupted synthetic take.","fixture-interrupted",first)
+        with studio.connect() as c:
+            c.execute("UPDATE job SET status='running' WHERE id='fixture-interrupted'")
     with ThreadingHTTPServer(("127.0.0.1",int(sys.argv[1])),Handler) as server:
         server.app=App(studio)
         server.app.live.backend=LiveFixture()

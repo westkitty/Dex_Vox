@@ -77,7 +77,16 @@ class LiveUpgrades(unittest.TestCase):
         with self.assertRaises(Problem):
             s.measure(turn,1200)
         self.assertTrue(s.ack(turn,48000)["heard"])
-        s.measure(turn,1200)
+        with self.assertRaises(Problem):
+            s.measure(turn,1200,{"private_words":8})
+        with self.assertRaises(Problem):
+            s.measure(turn,1200,{"browser_first_decode_ms":True})
+        s.measure(turn,1200,{"browser_first_decode_ms":4,"browser_first_audio_poll_ms":9})
+        timing=s.diagnostics()["timings"][-1]
+        for k in ("worker_wait_ms","asr_ms","first_model_delta_ms","first_synthesis_ms","first_buffer_ms"):
+            self.assertIsInstance(timing[k],int)
+        self.assertEqual(timing["browser_first_decode_ms"],4)
+        self.assertEqual(timing["browser_first_audio_poll_ms"],9)
         s.measure(turn,20)
         receipt=self.d.close(sid)["receipt"]
         self.assertEqual(receipt[0]["source"],"synthetic")

@@ -151,3 +151,20 @@ from 0–5000. For example:
 navigator; it does not start recording. **Voice Shelf** search accepts name,
 profile ID, readiness, engine, or fingerprint. It never changes a binding
 or checks the listening approval box.
+
+### Diagnosing a slow turn or a restarted render
+
+**Call diagnostics → Check model and timing** shows only timing and engine
+metadata, never conversation content. It distinguishes worker wait, ASR,
+first nonempty model delta, first sentence synthesis, and first audio buffer.
+The browser adds time spent waiting on its first audio poll, decoding its first
+buffer, and scheduling playback when it can acknowledge the turn and estimate
+the output timestamp. Poll time includes waiting on the host and is not a
+one-way network latency measurement. The existing downloadable release timing
+receipt remains compatible; it is not a physical microphone-to-speaker test.
+
+A render interrupted by restart is visible under **Recording Desk →
+Interrupted renders** for its original scene. An explicit retry preserves
+completed takes, keeps the exact pinned voice and original text, and uses one
+stable retry ID. If you selected another take or changed the voice, review
+that change and start a deliberate new render instead.

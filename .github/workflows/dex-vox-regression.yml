@@ -47,6 +47,7 @@ jobs:
           DEX_RECOVERY_TEST=1 bash scripts/voice_browser_ci.sh
           bash scripts/voice_browser_ci.sh tests/voice_receipt_browser.cjs
           bash scripts/voice_browser_ci.sh tests/live_settings_browser.cjs
+          DEX_RESTART_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/restart_browser.cjs
       - name: Verify cold DexGPT text chat without a voice
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
