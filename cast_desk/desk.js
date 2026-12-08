@@ -5,13 +5,12 @@ const wait = n=>new Promise(resolve=>setTimeout(resolve,n));
 const player = $("#player");
 const sec = n=>(n/24000).toFixed(2)+"s";
 let cast=[], current, busy=false, talkBlob, recorder, liveEnabled=false, testVoices=false, shelfEnabled=false;
-let bindings={}, voiceCheck=0;
-function showVoiceReadiness(readiness={}) {
+let voiceCheck=0, voiceReadiness={};
+function showVoiceReadiness() {
   window.voxLive.configure(liveEnabled,cast.map(c=>{
-    const status=readiness[c.id];
+    const status=voiceReadiness[c.id];
     if(status?.state==="ready")return {...c,voice:"Approved voice: "+status.name,approved:true};
-    if(bindings[c.id])return {...c,voice:"",voiceState:status?.state||"checking"};
-    return c;
+    return {...c,voice:"",approved:false,voiceState:status?.state};
   }),testVoices,shelfEnabled);
 }
 let conversation=crypto.randomUUID();
@@ -385,15 +384,14 @@ $("#mic").onclick=async()=>{
   $("#bindSpeaker").value="dexgpt";
   $("#speaker").value="dexgpt";
   $("#talkSpeaker").value="dexgpt";
-  shelfEnabled=r.shelf_enabled;bindings=r.bound||{};
+  shelfEnabled=r.shelf_enabled;
   $("#openLiveText").disabled=!(r.talk_enabled||r.live_enabled);
   showVoiceReadiness();window.voxLive.character($("#talkSpeaker").value);
   if(r.talk_enabled||r.live_enabled)tab(true);
   loadScenes().catch(err);
-  if(shelfEnabled&&Object.keys(bindings).length)checkAssignedVoices();
 })().catch(err);
 
-let shelfProfiles=[], activeRound=null;
+let bindings={}, shelfProfiles=[], activeRound=null, shelfCheck=0;
 const shelf=(action,args={})=>request("/api/shelf/"+action,args,AbortSignal.timeout(12000));
 const getVoice=()=>shelfProfiles.find(p=>p.id===$("#savedVoice").value);
 function voiceStatus(){
@@ -424,24 +422,32 @@ function applyVoiceFilter(selection){
 }
 $("#voiceSearch").oninput=()=>applyVoiceFilter();
 async function refreshShelf(id){
-  const check=++voiceCheck;
-  const s=await shelf("library");if(check!==voiceCheck)return;
-  bindings=s.bindings;showVoiceReadiness(s.readiness);
+  const check=++shelfCheck;
+  const s=await shelf("library");if(check!==shelfCheck)return;
+  bindings=s.bindings;
   shelfProfiles=s.profiles;
   applyVoiceFilter(id||s.profiles[0]?.id);
   const labels=Object.entries(s.readiness).map(([c,v])=>cast.find(x=>x.id===c)?.name+": "+(v.state==="ready"?v.name:"unavailable"));
   notice(labels.length?"Bound: "+labels.join(" · "):"Choose a voice from the shelf.");
 }
-async function checkAssignedVoices(){
+async function checkAssignedVoice(speaker=$("#talkSpeaker").value){
+  if(!shelfEnabled||!speaker)return;
   const check=++voiceCheck;
-  try{
-    const s=await shelf("library");
-    if(check!==voiceCheck)return;
-    bindings=s.bindings;showVoiceReadiness(s.readiness);
-  }catch{
-    if(check===voiceCheck)showVoiceReadiness(Object.fromEntries(Object.keys(bindings).map(c=>[c,{state:"unavailable"}])));
+  voiceReadiness={[speaker]:{state:"checking"}};showVoiceReadiness();
+  let status;
+  try {
+    status=await request("/api/live/voice-readiness",{speaker},AbortSignal.timeout(14000));
+  } catch { status={state:"unavailable"}; }
+  if(check===voiceCheck&&speaker===$("#talkSpeaker").value){
+    voiceReadiness={[speaker]:status};showVoiceReadiness();
   }
 }
+window.addEventListener("vox:character",e=>checkAssignedVoice(e.detail));
+window.addEventListener("vox:voice-unready",e=>{
+  if(e.detail!==$("#talkSpeaker").value)return;
+  ++voiceCheck;
+  voiceReadiness={[e.detail]:{state:"unavailable"}};showVoiceReadiness();
+});
 function openShelf(speaker){
   tab(false);$("#sceneView").hidden=true;$("#shelfView").hidden=false;
   if(speaker)$("#bindSpeaker").value=speaker;
@@ -453,7 +459,7 @@ function openShelf(speaker){
 }
 $("#shelfTab").onclick=()=>openShelf();
 $("#openVoiceShelf").onclick=()=>openShelf($("#talkSpeaker").value);
-$("#talkTab").addEventListener("click",()=>{if(shelfEnabled&&Object.keys(bindings).length)checkAssignedVoices();});
+$("#talkTab").addEventListener("click",()=>{checkAssignedVoice();});
 $("#shelfRefresh").onclick=()=>refreshShelf($("#savedVoice").value).catch(err);
 $("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!p?.ready){notice("Select a ready voice. Listen and approve a take in Voice Shelf first.");return;}
   try{

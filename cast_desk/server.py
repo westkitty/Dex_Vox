@@ -21,7 +21,7 @@ from .script_import import preview as preview_script, create as create_script
 from .runtime import RuntimeStatus
 from .profiles import ProfileStore
 from .shelf import Shelf
-from .live import LiveBackend, LiveDesk, MAX_MIC
+from .live import LiveBackend, LiveDesk, MAX_MIC, VoiceNotReady
 from .studio import Studio, Problem, cast_list, load_cast, MAX_WAV
 
 HERE = Path(__file__).resolve().parent
@@ -149,6 +149,10 @@ class App:
         s = self.studio
         if path.startswith("/api/live/"):
             action=path.rsplit("/",1)[-1]
+            if action=="voice-readiness":
+                if not isinstance(self.live.backend,LiveBackend):
+                    return {"state":"unassigned"}
+                return self.live.backend.voice_readiness(a["speaker"])
             if action=="start":
                 if not isinstance(a["speaker"],str):raise Problem("Choose a cast member.")
                 return self.live.start(a["speaker"],model=a.get("model"),recap_id=a.get("recap_id"),
@@ -469,6 +473,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(request, dict):
                 raise Problem("JSON object required.")
             return self.json(200, a.routes(path, request))
+        except VoiceNotReady as e:
+            return self.json(409, {"error":str(e),"code":"voice_not_ready"})
         except (Problem, KeyError, TypeError, ValueError, binascii.Error) as e:
             return self.json(400, {"error": str(e) if isinstance(e, Problem) else "Invalid request."})
 

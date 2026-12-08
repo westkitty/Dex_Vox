@@ -33,6 +33,21 @@ const assert=require("node:assert/strict");
     await p.getByRole("button",{name:"Live Talk",exact:true}).click();
     assert.equal(await p.locator("#talkSpeaker").inputValue(),"tiger");
     assert.equal(await p.locator("#liveStart").isDisabled(),true);
+    // Simulate a voice changing after a successful readiness lookup.
+    await p.route("**/api/live/voice-readiness",route=>route.fulfill({json:{state:"ready",name:"Exact saved voice"}}));
+    await p.route("**/api/live/start",route=>route.fulfill({
+      status:409,json:{code:"voice_not_ready",error:"Pinned voice no longer ready."},
+    }));
+    await p.locator("#talkSpeaker").selectOption("dexgpt");
+    await p.getByText("Approved voice: Exact saved voice",{exact:true}).waitFor();
+    await p.locator("#liveStart").click();
+    await p.getByText(/The assigned voice is unavailable/).waitFor();
+    assert.equal(await p.locator("#liveStart").isDisabled(),true);
+    assert.equal(await p.evaluate(()=>window.micRequests),0);
+    await p.getByRole("button",{name:"Set up voice",exact:true}).click();
+    await p.locator("#shelfView").waitFor({state:"visible"});
+    assert.equal(await p.locator("#bindSpeaker").inputValue(),"dexgpt");
+    assert.equal(await p.locator("#manualReview").isChecked(),false);
     assert.deepEqual(errors,[]);
     console.log("PASS: DexGPT cold entry, two text turns, no microphone, exact Tiger setup handoff.");
   } finally { await b.close(); }

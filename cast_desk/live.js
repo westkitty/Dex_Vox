@@ -28,7 +28,7 @@
     headers: {"Content-Type":"application/json","X-Dex-Vox":"desk"}, body:JSON.stringify(args)
   }).then(async res => {
     const body = await res.json();
-    if (!res.ok) throw Error(body.error || "Live connection unavailable.");
+    if (!res.ok) throw Object.assign(Error(body.error || "Live connection unavailable."),{code:body.code});
     return body;
   });
   const valid = (s, epoch, turn = s.generation) => s === run && epoch === s.gate && turn === s.generation;
@@ -335,13 +335,13 @@
     if (busy || run) return;
     busy = true; refresh(); show("Connecting", "Opening a local conversation…");
     const revision = viewRevision;
-    let audio, stream, token;
+    const chosen = character;
+    let audio, stream, token, voiceRejected=false;
     try {
       $("player").pause();
       const inputId = micDevice.value, outputId = outputDevice.value;
       audio = new AudioContext(); await audio.resume();
       if (outputId && outputSupported()) await audio.setSinkId(outputId);
-      const chosen = character;
       const settings = window.voxLive.selectedOptions?.() || {};
       const live = await action("start", {...settings,speaker:chosen,text_only:false});
       token = live.session;
@@ -375,11 +375,13 @@
       stream?.getTracks().forEach(track => track.stop());
       if (audio) audio.close().catch(() => {});
       if (token) action("close",{session:token},true).catch(() => {});
+      voiceRejected=e.code==="voice_not_ready" && revision===viewRevision && chosen===character;
       show("Mic off", e.name === "NotAllowedError" ? "Microphone access was denied. Allow it in the browser and try again." :
         e.name === "NotFoundError" || e.name === "OverconstrainedError" ? "Audio device unavailable. Choose a device and try again." : e.message);
     } finally {
       busy = false;
-      if (run) refresh();
+      if (voiceRejected) emit("voice-unready",chosen);
+      else if (run) refresh();
       else start.disabled = !available || !supported() || !voiceReady();
     }
   };

@@ -38,6 +38,10 @@ def sentences(parts, stop):
         yield pending.strip()
 
 
+class VoiceNotReady(Problem):
+    """A live start must not request the microphone for this voice."""
+
+
 class LiveBackend:
     def __init__(self, studio, model, whisper):
         self.studio, self.model, self.whisper = studio, model, whisper
@@ -53,11 +57,24 @@ class LiveBackend:
             raise Problem("Choose a character from the cast.")
         if not self.enabled:
             raise Problem("Start Dex Vox with your existing Ollama and MLX Whisper models to use Live Talk.")
-        # Fail before opening a mic if a previously assigned voice is now disconnected.
-        bound=self.studio.voice_binding(speaker)
-        if bound:
-            self.studio.shelf.validate_binding(bound)
-        return bound
+        return self._voice(speaker)[0]
+
+    def _voice(self, speaker):
+        try:
+            bound=self.studio.voice_binding(speaker)
+            return bound, self.studio.shelf.validate_binding(bound) if bound else None
+        except Problem as e:
+            raise VoiceNotReady(str(e)) from e
+
+    def voice_readiness(self, speaker):
+        if not isinstance(speaker,str) or speaker not in CAST:
+            raise Problem("Choose a character from the cast.")
+        try:
+            _, profile=self._voice(speaker)
+        except VoiceNotReady:
+            bound=self.studio.shelf and self.studio.shelf.binding(speaker)
+            return {"state":"unavailable" if bound else "unassigned"}
+        return {"state":"ready","name":profile["name"]} if profile else {"state":"unassigned"}
 
     def hear(self, pcm, stop):
         with self.asr_lock:
