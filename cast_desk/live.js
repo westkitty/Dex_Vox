@@ -626,9 +626,20 @@
   start.onclick = async () => {
     if (busy || run || calibration || window.voxLive.isTextStarting?.()) return;
     // Some browsers blur a focused button synchronously when refresh disables it.
-    const returnKeyboardFocus=document.activeElement===start;
-    busy = true; emit("opening",true); refresh(); show("Connecting", "Opening a local conversation…");
+    const ownedFocus=focusView.hasAttribute("data-focus-mode")&&document.activeElement===start;
+    const oldStatusTabIndex=state.getAttribute("tabindex");
     const revision = viewRevision;
+    const dialogOpen=()=>!!document.querySelector("dialog[open]");
+    const stillOwnsFocus=()=>{
+      const focused=document.activeElement;
+      return ownedFocus&&revision===viewRevision&&focusView.hasAttribute("data-focus-mode")&&!dialogOpen()&&
+        (!focused||focused===state||focused===start||focused===document.body||focused===document.documentElement);
+    };
+    busy = true; emit("opening",true); refresh(); show("Connecting", "Opening a local conversation…");
+    if(stillOwnsFocus()){
+      state.tabIndex=-1;
+      state.focus({preventScroll:true});
+    }
     const chosen = character;
     let audio, stream, token, voiceRejected=false;
     const cancel=()=>disposePendingCapture(audio,stream);
@@ -670,12 +681,15 @@
       busy = false;emit("opening",false);
       if (voiceRejected) emit("voice-unready",chosen);
       else if (run) {
-        const focusEnd=focusView.hasAttribute("data-focus-mode")&&
-          (document.activeElement===start||(returnKeyboardFocus&&document.activeElement===document.body));
         refresh();
-        if(focusEnd)end.focus();
+        if(run.token===token&&stillOwnsFocus())end.focus({preventScroll:true});
       }
       else { start.disabled = !available || !supported() || !!calibration || !voiceReady(); paintInputCheck(); }
+      if(ownedFocus){
+        const restore=()=>{if(oldStatusTabIndex===null)state.removeAttribute("tabindex");else state.setAttribute("tabindex",oldStatusTabIndex);};
+        if(document.activeElement===state)state.addEventListener("blur",restore,{once:true});
+        else restore();
+      }
     }
   };
   end.onclick = () => {

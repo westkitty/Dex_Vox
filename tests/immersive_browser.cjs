@@ -11,10 +11,15 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
     for(const [kind,width] of [["desktop",1280],["narrow",390]]){
       const page=await browser.newPage({viewport:{width,height:844},reducedMotion:"reduce"});
       page.setDefaultTimeout(8000);
-      const errors=[];page.on("pageerror",e=>errors.push(e.message));
+      const errors=[],startResponses=[];
+      page.on("pageerror",e=>errors.push(e.message));
+      page.on("response",r=>{if(r.url().endsWith("/api/live/start"))startResponses.push(r.status());});
       await page.addInitScript(()=>{
         const media=navigator.mediaDevices,original=media.getUserMedia.bind(media);
-        window.proof={attempts:0,streams:[],blockWorklet:false,release:null,startBlurred:0};
+        window.proof={attempts:0,streams:[],blockWorklet:false,release:null,startBlurred:0,focusTrail:[],activation:[]};
+        document.addEventListener("focusin",e=>proof.focusTrail.push(e.target.id||e.target.tagName));
+        document.addEventListener("click",e=>proof.activation.push("click:"+e.target.id));
+        window.addEventListener("vox:opening",e=>proof.activation.push("opening:"+e.detail));
         // Browser engines do not all blur a focused control at the same point
         // when it is disabled. Exercise the synchronous case on every runner.
         const disabled=Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype,"disabled");
@@ -43,7 +48,17 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       const start=page.getByRole("button",{name:"Start conversation",exact:true});
       const key=name=>page.keyboard.press(name);
       const noLiveTracks=()=>page.evaluate(()=>proof.streams.every(s=>s.getTracks().every(t=>t.readyState==="ended")));
-      const focused=id=>page.waitForFunction(id=>document.activeElement.id===id,id);
+      const observedState=()=>page.evaluate(()=>({
+        active:document.activeElement?.id||document.activeElement?.tagName,
+        status:document.querySelector("#liveStatus")?.textContent,streams:proof.streams.length,
+        attempts:proof.attempts,activation:proof.activation.slice(-8),trail:proof.focusTrail.slice(-12),
+      }));
+      const focused=async id=>{
+        try{await page.waitForFunction(id=>document.activeElement.id===id,id);}
+        catch(error){
+          throw Error(`Expected keyboard focus on ${id}: ${JSON.stringify({...await observedState(),startResponses})}`,{cause:error});
+        }
+      };
       await enter.waitFor();
       await key("Tab");await key("Enter");await focused("liveHeading");
       await key("Tab");await focused("enterFocus");await key("Enter");await focused("exitFocus");
@@ -67,14 +82,19 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
         if(visited.at(-1)==="liveStart")break;
       }
       assert.equal(visited.at(-1),"liveStart","Keyboard could not reach Start: "+visited.join(" → "));
-      await key("Enter");
-      await page.waitForFunction(()=>proof.streams.length===1&&proof.streams[0].getTracks().every(t=>t.readyState==="live"));
+      await start.press("Enter");
+      try{await page.waitForFunction(()=>proof.streams.length===1&&proof.streams[0].getTracks().every(t=>t.readyState==="live"));}
+      catch(error){throw Error(`Expected one live microphone track: ${JSON.stringify({...await observedState(),startResponses})}`,{cause:error});}
+      assert.deepEqual(startResponses,[200]);
       await page.getByRole("button",{name:"End conversation",exact:true}).waitFor();
       await page.getByRole("button",{name:"Interrupt",exact:true}).waitFor();
       assert(await page.locator("#activeReadout").isVisible());
       assert.equal(await page.locator("#focusMicState").textContent(),"Mic on");
       await focused("liveEnd");
       assert.equal(await page.evaluate(()=>proof.startBlurred),1);
+      const clientFocus=await page.evaluate(()=>proof.focusTrail);
+      assert(clientFocus.lastIndexOf("liveStatus")>clientFocus.lastIndexOf("liveStart"));
+      assert(clientFocus.lastIndexOf("liveEnd")>clientFocus.lastIndexOf("liveStatus"));
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       if(process.env.EVIDENCE_DIR)await page.screenshot({path:`${process.env.EVIDENCE_DIR}/focus-${kind}.png`});
       await page.waitForFunction(()=>!document.querySelector("#liveInterrupt").disabled);
@@ -117,6 +137,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
         const startRequest=page.waitForRequest(r=>r.url().endsWith("/api/live/start"));
         await start.press("Enter");
         await startRequest;
+        await focused("liveStatus");
         await exit.focus();
         releaseStart();
         await page.getByRole("button",{name:"End conversation",exact:true}).waitFor();
