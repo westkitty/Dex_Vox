@@ -334,30 +334,42 @@ class LiveSession:
                     "turn_count":len(self.metrics),
                     "timings":[{"turn":number,**row} for number,row in list(self.metrics.items())[-12:]]}
 
+    @staticmethod
+    def _validate_timing(ms, stages):
+        if ms is not None and (type(ms) is not int or not 0<ms<=120000):
+            raise Problem("No valid first-audible output timing was supplied.")
+        keys={"browser_first_decode_ms","browser_first_audio_poll_ms","browser_schedule_lead_ms"}
+        if stages is not None and (not isinstance(stages,dict) or not stages.keys()<=keys or
+            any(type(v) is not int or not 0<=v<=60000 for v in stages.values())):
+            raise Problem("Invalid browser timing categories.")
+
+    @staticmethod
+    def _note_timing(row,ms,stages):
+        if ms is not None:
+            row.setdefault("mic_to_ear_ms",ms)
+        for name,value in (stages or {}).items():
+            row.setdefault(name,value)
+
     def measure(self, gen, ms, stages=None):
+        # Compatibility for earlier clients. New clients send this in heard.
         with self.cv:
             row=self.metrics.get(gen)
             if not row or row.get("outcome")!="played" or row.get("utterance")!="mic":
                 raise Problem("There is no acknowledged microphone playback for that turn.")
-            if type(ms) is not int or not 0<ms<=120000:
+            if ms is None:
                 raise Problem("No valid first-audible output timing was supplied.")
-            keys={"browser_first_decode_ms","browser_first_audio_poll_ms","browser_schedule_lead_ms"}
-            if stages is not None and (not isinstance(stages,dict) or not stages.keys()<=keys or
-                any(type(v) is not int or not 0<=v<=60000 for v in stages.values())):
-                raise Problem("Invalid browser timing categories.")
-            row.setdefault("mic_to_ear_ms",ms)
-            for name,value in (stages or {}).items():
-                row.setdefault(name,value)
+            self._validate_timing(ms,stages)
+            self._note_timing(row,ms,stages)
             return {"accepted":True}
 
     def receipt(self):
         with self.cv:
-            form={"kind":"session","source":"synthetic" if self.synthetic else "hardware",
+            form={"kind":"session","receipt_version":2,"source":"synthetic" if self.synthetic else "hardware",
                   "session_id":self.receipt_id,"outcome":"closed","duration_ms":round(1000*(time.monotonic()-self.opened)),
                   "platform":platform.system(),"machine":platform.machine(),
                   "audio_path":"fixture" if self.synthetic else "physical",
                   "measurement":"fixture" if self.synthetic else "web-audio-output-clock"}
-            turns=[{"kind":"turn","session_id":self.receipt_id,"turn_id":gen,"outcome":row["outcome"] if row["outcome"]!="played" or "mic_to_ear_ms" in row else "failed",
+            turns=[{"kind":"turn","session_id":self.receipt_id,"turn_id":gen,"outcome":row["outcome"] if row["outcome"]!="played" or "mic_to_ear_ms" in row else "played_unmeasured",
                     "elapsed_ms":row["elapsed_ms"],
                     **({"mic_to_ear_ms":row["mic_to_ear_ms"]} if "mic_to_ear_ms" in row else {})}
                    for gen,row in self.metrics.items() if row.get("outcome") in ("played","interrupted","failed") and row["utterance"]=="mic"]
@@ -372,11 +384,12 @@ class LiveSession:
             self.cv.wait_for(lambda:self.done or bool(self.events) or cursor<self.seq,timeout=wait_seconds)
             return {"turn":self.turn,"cursor":self.seq,"closed":self.done,"events":list(self.events)}
 
-    def ack(self,gen,samples):
+    def ack(self,gen,samples,ms=None,stages=None):
         with self.cv:
             if self.latest_ack==(gen,samples) and gen==self.turn:
                 return {"heard":True}
             if self.pending and self.pending[:2]==(gen,samples) and gen==self.turn:
+                self._validate_timing(ms,stages)
                 _,_,u,a=self.pending
                 if not self.no_history:
                     self.heard.append((u,a))
@@ -384,6 +397,9 @@ class LiveSession:
                 self.latest_ack=(gen,samples)
                 self.active=False
                 self._terminal(gen,"played")
+                row=self.metrics.get(gen)
+                if row and row["utterance"]=="mic":
+                    self._note_timing(row,ms,stages)
                 return {"heard":True}
             return {"heard":False}
 

@@ -17,10 +17,10 @@ SOAK_MS = 30 * 60 * 1000
 MAX_INPUT = 2_000_000
 SESSION_FIELDS = frozenset({
     "kind", "session_id", "outcome", "source", "duration_ms",
-    "platform", "machine", "audio_path", "measurement",
+    "platform", "machine", "audio_path", "measurement", "receipt_version",
 })
 TURN_FIELDS = frozenset({"kind", "session_id", "turn_id", "outcome", "mic_to_ear_ms", "elapsed_ms"})
-OUTCOMES = frozenset({"played", "interrupted", "failed"})
+OUTCOMES = frozenset({"played", "played_unmeasured", "interrupted", "failed"})
 ARM_MAC = ("Darwin", "arm64")
 HARDWARE_METHODS = frozenset({"web-audio-output-clock", "acoustic-loopback"})
 
@@ -72,11 +72,13 @@ def validate_records(records):
         if not isinstance(sid, str) or not re.fullmatch("[a-f0-9]{32}", sid):
             raise BadReceipt("Missing opaque session ID.")
         if row.get("kind") == "session":
-            required = SESSION_FIELDS - {"measurement"}
+            required = SESSION_FIELDS - {"measurement", "receipt_version"}
             if not required <= row.keys() <= SESSION_FIELDS or session is not None:
                 raise BadReceipt("Expected a single allowlisted session record.")
             if row.get("outcome") != "closed" or not bounded_int(row.get("duration_ms"), 1, 86_400_000):
                 raise BadReceipt("Expected a closed session with a bounded duration.")
+            if not bounded_int(row.get("receipt_version",1),1,2):
+                raise BadReceipt("Unknown receipt version.")
             hardware = row.get("source") == "hardware"
             if hardware:
                 method = row.get("measurement", "web-audio-output-clock")
@@ -110,6 +112,8 @@ def validate_records(records):
     if not session or not turns or any(r["session_id"] != session["session_id"] for r in turns.values()):
         raise BadReceipt("Session and turns must belong to one run.")
     for r in turns.values():
+        if r["outcome"]=="played_unmeasured" and session.get("receipt_version",1)<2:
+            raise BadReceipt("An unmeasured playback requires receipt version 2.")
         if "elapsed_ms" in r or session["source"] == "hardware":
             if not bounded_int(r.get("elapsed_ms"), 1, session["duration_ms"]):
                 raise BadReceipt("A hardware turn needs a timestamp inside its own session.")
@@ -136,6 +140,7 @@ def evaluate(records, *, mode, attested=False, observed_ms=None, require_acousti
         "played_turns": counts["played"] >= (24 if mode == "hardware" else 2),
         "interrupted_turns": counts["interrupted"] >= (3 if mode == "hardware" else 1),
         "no_failed_turns": not counts["failed"],
+        "all_played_turns_measured": not counts["played_unmeasured"],
         "p50_at_most_1000_ms": p50 is not None and p50 <= 1_000,
         "p95_at_most_2000_ms": p95 is not None and p95 <= 2_000,
     }
@@ -160,7 +165,8 @@ def evaluate(records, *, mode, attested=False, observed_ms=None, require_acousti
                      "apple_silicon_output_clock_estimate"),
         "hardware_gate_passed": mode == "hardware" and passed,
         "duration_ms": s["duration_ms"], "observed_ms": observed_ms, "measurement": method,
-        "played": counts["played"], "interrupted": counts["interrupted"], "failed": counts["failed"],
+        "played": counts["played"]+counts["played_unmeasured"], "measured_played": counts["played"],
+        "played_unmeasured": counts["played_unmeasured"], "interrupted": counts["interrupted"], "failed": counts["failed"],
         "p50_ms": p50, "p95_ms": p95, "max_ms": latencies[-1] if latencies else None,
         "checks": checks,
     }

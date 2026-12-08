@@ -52,3 +52,11 @@ Use a JSON array or JSONL (one object per line). Only flat, explicitly named fie
 - Apple Silicon hardware values: `source: "hardware"`, `platform: "Darwin"`, `machine: "arm64"`, `audio_path: "physical"`; `measurement: "web-audio-output-clock"` (normal app) or `"acoustic-loopback"` (independent measurement). In fixture mode set `source: "synthetic"`, `audio_path: "fixture"`, and `measurement: "fixture"`.
 
 No audio, transcripts, prompts, account data, engine/voice IDs, device labels or timestamps from a wall clock belong in the report. The observer and operator attest the environment; the format does not cryptographically prove microphone provenance.
+
+**Receipt version 2.** A played reply without a usable output timestamp is
+`played_unmeasured`, not a render/playback failure. It contributes no latency
+sample and does not pass the measurement-coverage gate. The measured case
+submits the optional browser estimate in the same request as the playback
+acknowledgement; clicking End does not have to wait before releasing the mic.
+Version 1 receipts are still accepted. Only a separate attested acoustic test
+can verify the physical end-to-end timing.

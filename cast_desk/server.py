@@ -166,7 +166,7 @@ class App:
                 return result
             if action=="measurement":return session.measure(a["turn"],a["ms"],a.get("stages"))
             if action=="poll":return session.poll(int(a["cursor"]))
-            if action=="heard":return session.ack(int(a["turn"]),int(a["samples"]))
+            if action=="heard":return session.ack(int(a["turn"]),int(a["samples"]),a.get("ms"),a.get("stages"))
             raise Problem("Unknown Live Talk action.")
         if path.startswith("/api/profile/"):
             op=path.rsplit("/",1)[-1]

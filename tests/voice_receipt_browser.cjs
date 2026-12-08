@@ -16,10 +16,10 @@ const {spawnSync} = require("node:child_process");
     const issues = [];
     page.on("pageerror", error => issues.push(error.message));
     await page.goto(url);
-    const firstMeasurement = page.waitForResponse(r => r.url().endsWith("/api/live/measurement") && r.ok(),
+    const firstMeasurement = page.waitForResponse(r => r.url().endsWith("/api/live/heard") && r.ok(),
       {timeout:20000});
     await page.getByRole("button", {name:"Start conversation"}).click();
-    assert.equal((await (await firstMeasurement).json()).accepted,true);
+    assert.equal((await (await firstMeasurement).json()).heard,true);
     await page.locator("#liveStatus").filter({hasText:"is speaking"}).waitFor({timeout:16000});
     await page.getByRole("button", {name:"Interrupt", exact:true}).click();
     await page.getByText("Interrupted. Listening…", {exact:true}).waitFor();

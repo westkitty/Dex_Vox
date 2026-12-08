@@ -27,6 +27,18 @@ class ReleaseGateTest(unittest.TestCase):
     def assess(self, rows, **kwargs):
         return evaluate(rows, mode="hardware", **({"attested": True, "observed_ms": SOAK_MS} | kwargs))
 
+    def test_played_without_measurement_is_not_a_failed_turn(self):
+        from scripts.voice_release_gate import evaluate, synthetic_fixture
+        rows=synthetic_fixture()
+        rows[0]["receipt_version"]=2
+        rows.append({"kind":"turn","session_id":rows[0]["session_id"],"turn_id":4,"outcome":"played_unmeasured"})
+        result=evaluate(rows,mode="fixture")
+        self.assertEqual(result["played"],3)
+        self.assertEqual(result["measured_played"],2)
+        self.assertEqual(result["failed"],0)
+        self.assertFalse(result["checks"]["all_played_turns_measured"])
+        self.assertEqual(result["status"],"fail")
+
     def test_synthetic_may_pass_ci_but_never_hardware(self):
         result = evaluate(synthetic_fixture(), mode="fixture")
         self.assertEqual(result["status"], "pass")

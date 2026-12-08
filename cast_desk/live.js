@@ -89,8 +89,7 @@
     if (!s) return;
     detach(s);
     // Serialize close behind an already-sent control, without ever restarting it.
-    const settled = immediately ? Promise.resolve()
-      : s.control.catch(() => {}).then(() => s.measurement?.catch(() => {}));
+    const settled = immediately ? Promise.resolve() : s.control.catch(() => {});
     settled.then(() => action("close", {session:s.token}, true))
       .then(result => { if (result?.receipt) emit("receipt", result.receipt); })
       .catch(() => {});
@@ -296,13 +295,11 @@
     s.finish = null; s.received = 0; s.firstStart = null; s.firstStages=null;
     control(s, async () => {
       if (!valid(s, epoch, turn)) return;
-      const result = await action("heard", {session:s.token, turn, samples:actual});
+      // Commit playback and its optional estimate together; End still releases
+      // all local devices immediately and waits only before closing the session.
+      const estimate=Number.isInteger(ms)&&ms>0&&ms<=60000 ? ms : null;
+      await action("heard", {session:s.token,turn,samples:actual,ms:estimate,stages});
       if (!valid(s, epoch, turn)) return;
-      if (result.heard && Number.isFinite(ms) && ms > 0 && ms <= 60000) {
-        // This is a browser output-clock estimate, not an acoustic measurement.
-        s.measurement = action("measurement", {session:s.token,turn,ms,outcome:"played",stages});
-        s.measurement.catch(() => {});
-      }
       show("Listening", "Listening…");
     }).catch(() => { if (s === run) recover(s); });
   }
