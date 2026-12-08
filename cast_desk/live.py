@@ -145,6 +145,7 @@ class LiveSession:
         self.receipt_id=uuid.uuid4().hex
         self.metrics={}
         self.latest_ack=None
+        self.bookmark_passage=None
         self.cv=Condition()
         self.events = deque(maxlen=8)
         if capture_events and not synthetic:
@@ -446,6 +447,13 @@ class LiveSession:
             while self.events and self.events[0].seq<=cursor:self.events.popleft()
             self.cv.notify_all()
             self.cv.wait_for(lambda:self.done or bool(self.events) or cursor<self.seq,timeout=wait_seconds)
+            if not self.done and not self.no_history:
+                for event in self.events:
+                    if event.kind == "transcript" and (
+                        self.bookmark_passage is None or event.turn > self.bookmark_passage[0]
+                    ):
+                        # A generated transcript is not eligible until returned to this client.
+                        self.bookmark_passage=(event.turn,event.payload.input,event.payload.reply)
             return {"turn":self.turn,"cursor":self.seq,"closed":self.done,"events":[event.wire() for event in self.events]}
 
     def ack(self,gen,samples,ms=None,stages=None):
@@ -457,6 +465,7 @@ class LiveSession:
                 _,_,u,a=self.pending
                 if not self.no_history:
                     self.heard.append((u,a))
+                    self.bookmark_passage=(gen,u,a)
                 self.pending=None
                 self.latest_ack=(gen,samples)
                 self._record_frame(("ack",gen,samples))
@@ -468,12 +477,25 @@ class LiveSession:
                 return {"heard":True}
             return {"heard":False}
 
+    def save_bookmark(self, profiles, name, turn):
+        """Explicitly save the newest delivered passage; never take passage text from the client."""
+        with self.cv:
+            if self.done or self.expired(time.monotonic()):
+                raise Problem("Live session ended or expired. Start a new conversation.")
+            if self.no_history:
+                raise Problem("Bookmarks are off in a no-history conversation.")
+            if type(turn) is not int or self.bookmark_passage is None or turn != self.bookmark_passage[0]:
+                raise Problem("Only the latest acknowledged passage can be bookmarked.")
+            _, spoken, reply = self.bookmark_passage
+            return profiles.save_bookmark(self.character, name, spoken, reply)
+
     def close(self):
         with self.cv:
             self.done=True
             self._interrupt()
             self._record_frame(("close",self.turn,0))
             self.heard.clear()
+            self.bookmark_passage=None
         self.work.shutdown(wait=False,cancel_futures=True)
 
 
@@ -483,7 +505,7 @@ class LiveDesk:
         self.lock=Lock()
         self.sessions={}
         self.preparing=False
-        self.rehearsing=False
+        self.rehearsing=None
 
     def release_occupancy(self):
         """Read aggregate release blockers, including held and text-only sessions."""
@@ -491,25 +513,33 @@ class LiveDesk:
             return {
                 "open_sessions": len(self.sessions),
                 "model_preparations": int(self.preparing),
-                "pronunciation_rehearsals": int(self.rehearsing),
+                "pronunciation_rehearsals": int(bool(self.rehearsing)),
             }
 
+    def _check_rehearsing(self):
+        if self.rehearsing:
+            detail = ("A pronunciation rehearsal is running." if self.rehearsing == "pronunciation"
+                      else "A voice or wording check is running.")
+            raise Problem(detail + " Try again when it finishes.")
+
     @contextmanager
-    def pronunciation_slot(self):
-        """Admit one rehearsal without holding the desk lock during synthesis."""
+    def pronunciation_slot(self, kind="pronunciation"):
+        """Admit a single voice or script check without locking through inference."""
+        if kind not in ("pronunciation", "script check"):
+            raise ValueError("Unknown voice or wording check.")
         with self.lock:
-            if self.rehearsing:
-                raise Problem("A pronunciation rehearsal is already running.")
+            self._check_rehearsing()
             if self.preparing:
                 raise Problem("A model is loading. Try again when it finishes.")
             if self.sessions:
-                raise Problem("End the current conversation before rehearsing.")
-            self.rehearsing=True
+                detail = "rehearsing" if kind == "pronunciation" else "checking the wording"
+                raise Problem(f"End the current conversation before {detail}.")
+            self.rehearsing=kind
         try:
             yield
         finally:
             with self.lock:
-                self.rehearsing=False
+                self.rehearsing=None
 
     def get(self, token):
         with self.lock:
@@ -528,8 +558,7 @@ class LiveDesk:
         with self.lock:
             if self.preparing:
                 raise Problem("A model is already loading. Try again when it finishes.")
-            if self.rehearsing:
-                raise Problem("A pronunciation rehearsal is running. Try again when it finishes.")
+            self._check_rehearsing()
             if self.sessions:
                 raise Problem("End the current conversation before preparing another model.")
             self.preparing=True
@@ -554,8 +583,7 @@ class LiveDesk:
         with self.lock:
             if self.preparing:
                 raise Problem("The model is still loading. Try again when it finishes.")
-            if self.rehearsing:
-                raise Problem("A pronunciation rehearsal is running. Try again when it finishes.")
+            self._check_rehearsing()
             for k,v in list(self.sessions.items()):
                 if v.expired(time.monotonic()):
                     v.close()

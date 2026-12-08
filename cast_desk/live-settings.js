@@ -238,6 +238,64 @@
   const log=el("div");log.setAttribute("aria-live","polite");
   textSection.append(form,log);
   button(textSection,"End text conversation",wrap(endText));
+  const bookmarks=el("details");bookmarks.id="conversationBookmarks";bookmarks.className="secondary";
+  const bookmarkStatus=el("p");bookmarkStatus.setAttribute("role","status");
+  const bookmarkName=field(bookmarks,"Bookmark name","input","conversationBookmarkName");bookmarkName.maxLength=70;bookmarkName.parentElement.className="full";
+  const bookmarkList=el("div");bookmarkList.id="conversationBookmarkList";
+  let bookmarkTurn=null, bookmarkEpoch=0, bookmarkBusy=false;
+  const bookmarkSave=button(bookmarks,"Save last completed exchange",async()=>{
+    const active=session||textRun;
+    if(!active||active.no_history!==false||bookmarkTurn?.session!==active.session||!bookmarkName.value.trim()||bookmarkBusy)return;
+    const who=character, name=bookmarkName.value, savedTurn=bookmarkTurn.turn;
+    bookmarkBusy=true;syncBookmarks();
+    try{
+      await api("live/bookmark",{session:active.session,name,turn:savedTurn});
+      if(character!==who||(session||textRun)!==active)return;
+      bookmarkName.value="";await loadBookmarks();bookmarkStatus.textContent="Saved locally for this character.";
+    }catch(error){
+      if(character===who&&(session||textRun)===active)bookmarkStatus.textContent=error.message;
+    }finally{bookmarkBusy=false;syncBookmarks();}
+  });
+  bookmarks.prepend(el("summary","Conversation bookmarks"),el("p","Save a completed exchange only when you choose. Bookmarks never become conversation context."));
+  bookmarks.append(bookmarkStatus,bookmarkList);
+  byId("textConversation").append(bookmarks);
+  function bookmarksPrivate(){
+    const active=session||textRun;
+    return active?active.no_history!==false:noHistory.checked;
+  }
+  function syncBookmarks(){
+    const active=session||textRun, hidden=bookmarksPrivate()||textStarting||voiceStarting;
+    bookmarkName.disabled=hidden||!active;
+    bookmarkSave.disabled=bookmarkName.disabled||bookmarkBusy||bookmarkTurn?.session!==active?.session||!bookmarkName.value.trim();
+    if(hidden){bookmarkEpoch++;bookmarkList.replaceChildren();bookmarkName.value="";
+      bookmarkStatus.textContent="Bookmarks are unavailable in no-history mode or while connecting.";}
+    else if(bookmarkStatus.textContent.startsWith("Bookmarks are unavailable"))bookmarkStatus.textContent="";
+  }
+  async function loadBookmarks(){
+    if(!bookmarks.open||bookmarksPrivate()||!character||textStarting||voiceStarting)return;
+    const token=(session||textRun)?.session, speaker=character, epoch=++bookmarkEpoch;
+    try{
+      const r=await api("profile/bookmarks",{speaker,session:token});
+      if(epoch!==bookmarkEpoch||character!==speaker||bookmarksPrivate())return;
+      bookmarkList.replaceChildren();
+      if(!r.bookmarks.length)bookmarkList.append(el("p","No bookmarks for this character yet."));
+      for(const row of r.bookmarks){
+        const item=el("details");item.append(el("summary",row.name),el("p","You: "+row.input),el("p","Reply: "+row.reply));
+        button(item,"Remove bookmark",async()=>{
+          if(bookmarksPrivate()||character!==speaker||!confirm("Remove this local bookmark?"))return;
+          try{await api("profile/remove-bookmark",{speaker,bookmark_id:row.id,session:(session||textRun)?.session});await loadBookmarks();}
+          catch(error){if(character===speaker&&!bookmarksPrivate())bookmarkStatus.textContent=error.message;}
+        });
+        bookmarkList.append(item);
+      }
+    }catch(error){if(epoch===bookmarkEpoch)bookmarkStatus.textContent=error.message;}
+  }
+  bookmarkName.oninput=syncBookmarks;
+  bookmarks.addEventListener("toggle",()=>{if(bookmarks.open)loadBookmarks();else{bookmarkEpoch++;bookmarkList.replaceChildren();}});
+  window.addEventListener("vox:heard",event=>{
+    if(session?.session!==event.detail.session||bookmarksPrivate())return;
+    bookmarkTurn=event.detail;syncBookmarks();
+  });
   root.append(msg);
   window.voxLive.selectedOptions=()=>({model:models.value||null,recap_id:!noHistory.checked&&recap.value||null,no_history:noHistory.checked});
   function needCharacter(){if(!character)throw Error("Choose a character first.");return character;}
@@ -280,7 +338,7 @@
     paintRevision();
   }
   function paintActivation(){
-    syncRehearsal();
+    syncRehearsal();syncBookmarks();
     const selected=loadedRecaps.find(r=>r.id===recap.value);
     const active=session||textRun;
     const locked=!!active||textStarting||voiceStarting;
@@ -299,7 +357,7 @@
   recapEdit.onchange=paintRecap;
   recapSearch.oninput=()=>renderEditor();
   revisions.onchange=paintRevision;
-  noHistory.onchange=paintActivation;
+  noHistory.onchange=()=>{paintActivation();loadBookmarks();};
   async function loadProfile({active=recap.value,edit=recapEdit.value,refreshSettings=false}={}){
     const who=character;if(!who)return;
     const version=++profileSerial;
@@ -316,7 +374,7 @@
     addRecapChoice(recap,"No recap","");
     for(const row of loadedRecaps)addRecapChoice(recap,row.name,row.id);
     recap.value=loadedRecaps.some(row=>row.id===active)?active:"";
-    renderEditor(edit);paintRecap();paintActivation();
+    renderEditor(edit);paintRecap();paintActivation();loadBookmarks();
   }
   async function startText(){
     if(textRun){text.focus();return;}
@@ -371,6 +429,7 @@
             run.pending=null;send.disabled=false;syncFailed();
             textStatus.textContent="Text only. Microphone and voice playback are off.";
             log.append(el("p","You: "+event.input),el("p",event.reply));
+            if(run.no_history===false){bookmarkTurn={session:run.session,turn:event.turn};syncBookmarks();}
             while(log.childElementCount>12)log.firstElementChild.remove();
           }
           if(event.type==="error"){
@@ -393,13 +452,13 @@
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
   window.addEventListener("vox:character",e=>{
-    clearRehearsal(true);character=e.detail;endText();loadedRecaps=[];recap.replaceChildren();
+    clearRehearsal(true);bookmarkEpoch++;bookmarkTurn=null;bookmarkName.value="";bookmarkStatus.textContent="";bookmarkList.replaceChildren();character=e.detail;endText();loadBookmarks();loadedRecaps=[];recap.replaceChildren();
     recapSearch.value="";renderEditor("");paintRecap();paintActivation();
     loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{msg.textContent=error.message;});
   });
   window.voxLive.isTextStarting=()=>textStarting;
   window.addEventListener("vox:opening",e=>{voiceStarting=e.detail;syncModelControls();paintActivation();});
-  window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();syncModelControls();paintActivation();});
+  window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();syncModelControls();paintActivation();loadBookmarks();});
   window.addEventListener("vox:away",()=>{endText();});
   window.addEventListener("vox:receipt",e=>{if(Array.isArray(e.detail)){lastReceipt=e.detail;exportReceipt.disabled=false;}});
   window.addEventListener("pagehide",()=>{if(textRun)fetch("/api/live/close",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:textRun.session})}).catch(()=>{});});

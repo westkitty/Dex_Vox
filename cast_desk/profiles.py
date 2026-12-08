@@ -1,4 +1,4 @@
-"""Owner-authored character preferences; no raw conversation or audio storage."""
+"""Private character preferences and explicitly saved passages; no automatic transcript or audio storage."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from .studio import CAST, Problem, ident
 MAX_PROFILE_BYTES = 128 * 1024
 MAX_RECAPS = 12
 MAX_RECAP_REVISIONS = 3
+MAX_BOOKMARKS = 12
 APOSTROPHES = "'’‘"
 APOSTROPHE_RE = "[" + APOSTROPHES + "]"
 NORMAL_APOSTROPHES = str.maketrans({"’": "'", "‘": "'"})
@@ -155,6 +156,14 @@ class ProfileStore:
                     if len({r["id"] for r in recap["revisions"]}) != len(revisions):
                         raise ValueError
                 data["recaps"].append(recap)
+            bookmarks = saved.get("bookmarks", [])
+            if not isinstance(bookmarks, list) or len(bookmarks) > MAX_BOOKMARKS:
+                raise ValueError
+            if bookmarks:
+                rows = [self._bookmark(row["id"], row["name"], row["input"], row["reply"]) for row in bookmarks]
+                if len({r["id"] for r in rows}) != len(rows) or len({r["name"].casefold() for r in rows}) != len(rows):
+                    raise ValueError
+                data["bookmarks"] = rows
             return data
         except (OSError, TypeError, KeyError, ValueError) as exc:
             raise Problem("Could not read this character profile; the saved file was not changed.") from exc
@@ -306,6 +315,50 @@ class ProfileStore:
             record["recaps"] = [r for r in rows if recap_id != r["id"]]
             if len(record["recaps"]) == len(rows):
                 return False
+            self._write(record)
+            return True
+
+    @staticmethod
+    def _bookmark(bookmark_id, name, input_text, reply):
+        return {
+            "id": ident(bookmark_id),
+            "name": _text(name, 70, "bookmark name"),
+            "input": _text(input_text, 700, "bookmarked input"),
+            "reply": _text(reply, 3001, "bookmarked reply"),
+        }
+
+    def bookmarks(self, character):
+        with self._guard():
+            record = self._load(character)
+            return [] if record["settings"]["no_history"] else record.get("bookmarks", [])
+
+    def save_bookmark(self, character, name, input_text, reply):
+        row = self._bookmark(uuid.uuid4().hex, name, input_text, reply)
+        with self._guard():
+            record = self._load(character)
+            if record["settings"]["no_history"]:
+                raise Problem("Bookmarks are off while this character uses no-history.")
+            rows = record.setdefault("bookmarks", [])
+            if any(old["name"].casefold() == row["name"].casefold() for old in rows):
+                raise Problem("Choose a distinct bookmark name for this character.")
+            if len(rows) >= MAX_BOOKMARKS:
+                raise Problem("Remove an older bookmark before adding another.")
+            rows.append(row)
+            self._write(record)
+            return row
+
+    def remove_bookmark(self, character, bookmark_id):
+        ident(bookmark_id)
+        with self._guard():
+            record = self._load(character)
+            rows = record.get("bookmarks", [])
+            remaining = [row for row in rows if row["id"] != bookmark_id]
+            if len(remaining) == len(rows):
+                return False
+            if remaining:
+                record["bookmarks"] = remaining
+            else:
+                record.pop("bookmarks")
             self._write(record)
             return True
 

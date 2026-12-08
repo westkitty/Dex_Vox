@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **19 verified**, **26 implemented with acceptance still open**, **35 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **20 verified**, **28 implemented with acceptance still open**, **32 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -26,7 +26,7 @@ Current source tally: **19 verified**, **26 implemented with acceptance still op
 | U17 | Typography and spacing hierarchy | pending | Preserve Chamber identity; readable controls and diagnostics |
 | U18 | Useful empty states | implemented | No-voice cold path: Chat by text, exact slot setup, no stand-in; other workspaces pending. |
 | U19 | Structured actionable errors | implemented | Brave verifies a terminal model error preserves the failed message separately from newer typing without auto-resend. Full error catalog still open. |
-| U20 | Accessibility | pending | Keyboard-only journeys, focus, semantic controls, announcements, contrast |
+| U20 | Accessibility | implemented | Keyboard-only desktop and 390px semantics, skip/workspace focus, New Scene Escape and success focus, and Voice Shelf roving focus/explicit selection. VoiceOver and full-surface review remain. |
 | E01 | Voice integrity monitor/history | implemented | Shared exact fingerprint/engine/readiness predicate; longitudinal history pending. |
 | E02 | Scripted conversation rehearsal runner | verified | Versioned local fixture CLI runs the actual session state machine for discard/correct, hold and no-history. No production profile, engine, microphone, or network access. |
 | E03 | Voice quality laboratory | implemented | Check selected audio measures duration, sample peak/RMS, full-scale sample count and quiet sections from exact source WAV without changes. Browser and numerical fixtures pass; listening/likeness judgment remains human. |
@@ -34,7 +34,7 @@ Current source tally: **19 verified**, **26 implemented with acceptance still op
 | E05 | Adaptive silence detection | implemented | Experimental and opt-in, not default. Bounded synthetic traces and microphone fixture distinguish a 600 ms hesitation from turn end; physical latency and false-end rates remain unverified. |
 | E06 | Explicit acoustic calibration | pending | Noise floor, clipping, levels; no retained audio by default |
 | E07 | Echo diagnostics | pending | Report actual device settings; physical loopback test before relaxing safeguards |
-| E08 | Explicit conversation bookmarks | pending | Character isolation, deletion, no-history enforcement |
+| E08 | Explicit conversation bookmarks | verified | Save only an explicitly named, delivered text or acknowledged voice exchange. Private character isolation, removal, no-history denial, and absence of automatic saving covered by Python and Chromium (fixture audio only). |
 | E09 | Continuity editor | verified | Search, preview, bounded revisions and restore tested in private profile/Chromium fixtures. Explicit recap selection for new sessions, with active privacy shown from the server and locked until the session ends. No-history never recalls notes. |
 | E10 | Multi-character roundtable | pending | One input and active speaker; isolated personas, global interrupt |
 | E11 | Director Mode | pending | Manual order, turn limits, pause/resume; no runaway loops |

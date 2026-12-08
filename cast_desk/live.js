@@ -385,7 +385,10 @@
       const estimate=Number.isInteger(ms)&&ms>0&&ms<=60000 ? ms : null;
       const receipt=await action("heard", {session:s.token,turn,samples:actual,ms:estimate,stages});
       if (!valid(s, epoch, turn)) return;
-      if(receipt.heard)s.replayCache=replayParts;
+      if(receipt.heard){
+        s.replayCache=replayParts;
+        emit("heard",{session:s.token,turn});
+      }
       show("Listening", "Listening…");
     }).catch(() => { if (s === run) recover(s); });
   }

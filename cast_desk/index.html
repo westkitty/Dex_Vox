@@ -9,7 +9,7 @@
     <svg aria-hidden="true" class="mark" width="36" height="36" viewBox="0 0 36 36" fill="none"><path d="M18 3 33 18 18 33 3 18 18 3Z M18 3v30M3 18h30M11 11l14 14m0-14L11 25" stroke="currentColor" stroke-width="1"/><circle cx="18" cy="18" r="4" fill="currentColor"/></svg>
     <h1>Dex Vox</h1><span class="mast-detail">Local voice studio</span>
     <button id="commandMenu" type="button" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">Commands</button>
-    <nav aria-label="Workspaces"><button id="talkTab" aria-pressed="false">Live Talk</button><button id="shelfTab" aria-pressed="false" hidden>Voice Shelf</button><button id="sceneTab" aria-pressed="true">Recording Desk</button></nav>
+    <nav aria-label="Workspaces"><button type="button" id="talkTab" aria-controls="talkView" aria-pressed="false">Live Talk</button><button type="button" id="shelfTab" aria-controls="shelfView" aria-pressed="false" hidden>Voice Shelf</button><button type="button" id="sceneTab" aria-controls="sceneView" aria-pressed="true">Recording Desk</button></nav>
   </div>
 </header>
 <dialog id="commands" aria-labelledby="commandTitle"><h2 id="commandTitle">Commands</h2>
@@ -17,7 +17,7 @@
   <div id="commandOptions" class="command-list"></div>
   <button id="closeCommands" type="button">Close</button>
 </dialog>
-<main id="workspace">
+<main id="workspace" tabindex="-1">
 <p id="notice" role="status" aria-live="polite"></p>
 <section id="talkView" hidden aria-labelledby="liveHeading">
   <div class="intro"><h2 id="liveHeading">Voice Chamber</h2><p>Talk or type to a character. The microphone stays off until you start a call.</p></div>
@@ -89,10 +89,10 @@
     <form id="talk"><button id="newTalk" type="button">New text conversation</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send</button></form><p id="talkReply" aria-live="polite"></p></details>
 </section>
 <section id="sceneView" aria-labelledby="deskHeading">
-  <div class="intro"><h2 id="deskHeading">Recording Desk</h2><p>Build a scene one performance at a time. Retake a line without replacing the rest.</p></div>
-  <div class="bar deskbar"><label for="scenes">Scene <select id="scenes"></select></label><button id="create">New scene</button><button id="fill" class="primary">Render missing</button><button id="play" aria-describedby="time">Play scene</button><a id="export" hidden>Download WAV</a></div>
+  <div class="intro"><h2 id="deskHeading" tabindex="-1">Recording Desk</h2><p>Build a scene one performance at a time. Retake a line without replacing the rest.</p></div>
+  <div class="bar deskbar"><label for="scenes">Scene <select id="scenes"></select></label><button type="button" id="create" aria-controls="newScene" aria-expanded="false">New scene</button><button id="fill" class="primary">Render missing</button><button id="play" aria-describedby="time">Play scene</button><a id="export" hidden>Download WAV</a></div>
   <form id="newScene" hidden><label>Scene title <input id="title" maxlength="90" required></label><button>Create</button></form>
-  <article id="sheet"><div id="head"><h3 id="sceneName"></h3><output id="time"></output></div><details id="sceneTiming" class="secondary">
+  <article id="sheet"><div id="head"><h3 id="sceneName" tabindex="-1"></h3><output id="time"></output></div><details id="sceneTiming" class="secondary">
   <summary>Timeline and captions</summary>
   <p id="timingSummary" class="hint"></p>
   <svg id="timingRail" viewBox="0 0 1000 22" preserveAspectRatio="none" aria-hidden="true"></svg>
@@ -128,13 +128,14 @@
   <label class="full">Dialogue <textarea id="text" required maxlength="700"></textarea></label><button>Add to scene</button></form></details>
 </section>
 <section id="shelfView" hidden aria-labelledby="shelfHeading">
-  <div class="intro"><h2 id="shelfHeading">Voice Shelf</h2><p>Audition before you cast. Only a voice you’ve made or chosen and approved by ear can be assigned.</p></div>
+  <div class="intro"><h2 id="shelfHeading" tabindex="-1">Voice Shelf</h2><p>Audition before you cast. Only a voice you’ve made or chosen and approved by ear can be assigned.</p></div>
   <section class="shelf-step"><h3>Pick a saved voice</h3>
     <label class="full">Find a saved voice <input id="voiceSearch" type="search" maxlength="100" autocomplete="off"></label>
     <p id="voiceFilterCount" class="hint" role="status"></p>
-    <div id="savedVoices" class="saved-voices" role="group" aria-label="Saved voices"></div>
+    <p id="voiceKeys" class="hint" hidden>Use Up and Down to move through voices. Press Enter to select.</p>
+    <div id="savedVoices" class="saved-voices" role="group" aria-label="Saved voices" aria-describedby="voiceKeys"></div>
     <form id="bindVoice"><label>Cast slot <select id="bindSpeaker"></select></label><label class="approval-check"><input type="checkbox" id="manualReview" required>I listened and approve this voice for this character.</label><button class="primary">Assign to cast</button></form>
-    <p id="voiceReadiness" class="hint"></p><p id="selectedBinding" class="hint"></p><details id="voiceTechnical" class="privacy" hidden><summary>Technical voice details</summary><p id="voiceTechnicalCopy" class="hint"></p></details><div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener">Open DexDiffusion on this Mac</a></div>
+    <p id="voiceReadiness" class="hint" role="status"></p><p id="selectedBinding" class="hint"></p><details id="voiceTechnical" class="privacy" hidden><summary>Technical voice details</summary><p id="voiceTechnicalCopy" class="hint"></p></details><div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener">Open DexDiffusion on this Mac</a></div>
   </section>
   <details id="designDetails" class="shelf-step"><summary>Design a new voice</summary><form id="design">
     <label>Name <input id="designName" maxlength="80" required></label><label>Accent <input id="accent" maxlength="150"></label><label>Register <input id="register" maxlength="150"></label><label>Timbre <input id="timbre" maxlength="150"></label>

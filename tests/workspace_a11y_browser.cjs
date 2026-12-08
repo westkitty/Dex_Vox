@@ -1,0 +1,92 @@
+"use strict";
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
+
+(async()=>{
+  const browser=await chromium.launch({executablePath:h?await h.executablePath():process.env.CHROMIUM,
+    args:[...(h?.args??[]),"--no-sandbox"]});
+  try{
+    for(const [label,width] of [["desktop",1280],["narrow",390]]){
+      const page=await browser.newPage({viewport:{width,height:880},reducedMotion:"reduce"});
+      page.setDefaultTimeout(5000);
+      const errors=[],calls=[];
+      page.on("pageerror",e=>errors.push(e.message));
+      page.on("request",request=>{
+        const path=new URL(request.url()).pathname;
+        if(path==="/api/live/start"||path.startsWith("/api/shelf/")&&path.endsWith("bind"))calls.push(path);
+      });
+      await page.addInitScript(()=>{
+        window.captureAttempts=0;
+        navigator.mediaDevices.getUserMedia=()=>{window.captureAttempts++;throw Error("Unexpected microphone use");};
+      });
+      await page.route("**/api/shelf/library",async route=>{
+        const response=await route.fetch(),data=await response.json();
+        const profile=data.profiles[0];
+        data.profiles=[
+          {...profile,id:"fixture-c",name:"Cedar Studio"},
+          {...profile,id:"fixture-g",name:"Granite Studio"},
+          {...profile,id:"fixture-m",name:"Meadow Studio"},
+        ];
+        await route.fulfill({response,json:data});
+      });
+      const key=name=>page.keyboard.press(name);
+      const focus=id=>page.waitForFunction(id=>document.activeElement?.id===id,id);
+      const voice=id=>page.waitForFunction(id=>document.activeElement?.dataset.voice===id,id);
+      const pressed=()=>page.locator("#savedVoices [aria-pressed=true]").evaluateAll(e=>e.map(b=>b.dataset.voice));
+      await page.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4316/");
+      await page.locator("#talkView").waitFor();
+      await key("Tab");
+      await page.waitForFunction(()=>document.activeElement?.classList.contains("skip"));
+      await key("Enter");await focus("liveHeading");
+      await key("Shift+Tab");await focus("sceneTab");
+      await key("Enter");await focus("deskHeading");
+      await key("Tab");await focus("scenes");
+      await key("Tab");await focus("create");
+      await key("Enter");await focus("title");
+      assert.equal(await page.locator("#create").getAttribute("aria-expanded"),"true");
+      await key("Escape");await focus("create");
+      assert.equal(await page.locator("#create").getAttribute("aria-expanded"),"false");
+      await key("Enter");await focus("title");
+      await page.keyboard.type("Keyboard desk " + label);
+      await key("Enter");await focus("sceneName");
+      assert.equal(await page.locator("#sceneName").textContent(),"Keyboard desk "+label);
+      assert.equal(await page.locator("#create").getAttribute("aria-expanded"),"false");
+      if(process.env.EVIDENCE_DIR)await page.screenshot({path:`${process.env.EVIDENCE_DIR}/workspace-recording-${label}.png`});
+
+      await key("Control+k");await focus("commandSearch");
+      await key("Escape");await focus("sceneName");
+      await key("Control+k");await focus("commandSearch");
+      await page.keyboard.type("voice shelf");await key("ArrowDown");await key("Enter");await focus("shelfHeading");
+      await page.getByText("3 saved voices",{exact:true}).waitFor();
+      await key("Tab");await focus("voiceSearch");
+      await key("Tab");await voice("fixture-c");
+      assert.deepEqual(await pressed(),[]);
+      await key("ArrowDown");await voice("fixture-g");
+      await key("End");await voice("fixture-m");
+      await key("Home");await voice("fixture-c");
+      assert.deepEqual(await pressed(),[]);
+      await key("ArrowDown");await voice("fixture-g");
+      await key("Space");assert.deepEqual(await pressed(),["fixture-g"]);
+      await page.getByText("Granite Studio · Listen and confirm before assigning.",{exact:true}).waitFor();
+      assert.equal(await page.locator("#manualReview").isChecked(),false);
+      assert.equal(await page.locator("#savedVoices button[tabindex='0']").count(),1);
+      const ring=await page.evaluate(()=>getComputedStyle(document.activeElement).outlineStyle);
+      assert.notEqual(ring,"none");
+      if(process.env.EVIDENCE_DIR)await page.screenshot({path:`${process.env.EVIDENCE_DIR}/workspace-shelf-${label}.png`});
+      await key("Tab");await focus("bindSpeaker");
+      await key("Shift+Tab");await voice("fixture-g");
+      await key("Shift+Tab");await focus("voiceSearch");
+      await page.keyboard.type("no matches");
+      await page.getByText("No matching saved voices.",{exact:true}).waitFor();
+      await key("Tab");await focus("bindSpeaker");
+
+      assert.deepEqual(calls,[]);
+      assert.equal(await page.evaluate(()=>window.captureAttempts),0);
+      assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+      assert.deepEqual(errors,[]);
+      await page.close();
+      console.log("PASS "+label+": actual keyboard navigation, recording creation focus, shelf traversal/selection, no capture or binding.");
+    }
+  }finally{await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});

@@ -83,6 +83,10 @@ Use the same manual process as the Mid-Century Projector voice: make or refine t
 
 To check a saved pronunciation, use **Live Talk → Audio, conversation and privacy settings → Edit this character’s private profile → Check how this voice says a line**. Save pronunciation edits first, enter one short example, then choose **Render a rehearsal** and play the result. Written text stays unchanged. Rehearsal requires the character’s reviewed, approved saved voice; there is no substitute, automatic playback, or microphone capture. The preview is not saved in Dex Vox; DexDiffusion may retain its rendered clip. End a conversation before rehearsing.
 
+**Conversation bookmarks** lets you save the last delivered exchange under a name while the conversation is still open. Each bookmark belongs only to the current character, is never loaded into model context, and can be removed. No-history conversations cannot access or save bookmarks.
+
+**Check recorded wording** on a selected Recording Desk take compares the current written line with speech recognition on the local host. It takes the unchanged original audio (0.1–20 seconds). The results can miss or mishear words, so listen before approving; the check never edits audio or text. Design reference: [ebook2audiobook’s read-only review workflow](https://github.com/DrewThomasson/ebook2audiobook/blob/6be186622779015fce11c2fc2132571de331cefd/README.md#check-an-audiobook-for-hallucinations), Apache-2.0, no upstream code reused.
+
 The private profile tool exports or deletes one character's settings, notes and legacy text history. It does not touch the character's assigned voice, Recording Desk scenes, or DexDiffusion's independent artifacts. Preserve original recordings and approved model/profile assets outside the repository.
 
 ## Mac Dock wrapper

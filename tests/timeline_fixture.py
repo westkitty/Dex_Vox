@@ -1,7 +1,9 @@
 """Local isolated production fixture with exact, synthetic sample counts."""
+import os
 import sys
 import tempfile
 from http.server import ThreadingHTTPServer
+from cast_desk import server as app_server
 from cast_desk.server import App, Handler
 from cast_desk.studio import Studio, canonical_wav
 
@@ -13,6 +15,12 @@ with tempfile.TemporaryDirectory() as home:
     studio.import_take(first,"Original take.",canonical_wav(b"\x01\x01"*2401))
     studio.import_take(first,"Selected take.",canonical_wav(b"\x01\x01"*4801))
     studio.import_take(second,"Second take.",canonical_wav(b"\x02\x02"*4799))
+    if os.environ.get("DEX_WORDING_TEST"):
+        def recognize(raw, model):
+            assert model == "fixture-only-msa"
+            assert raw == canonical_wav(b"\x01\x01"*4801)
+            return "Selected selected."
+        app_server.transcribe = recognize
     with ThreadingHTTPServer(("127.0.0.1",int(sys.argv[1])),Handler) as s:
-        s.app=App(studio)
+        s.app=App(studio,whisper="fixture-only-msa" if os.environ.get("DEX_WORDING_TEST") else None)
         s.serve_forever()

@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from .mic import transcribe
 from .timeline import captions
 from .take_metrics import measure_take
+from .spoken_check import check_selected_take
 from .scene_package import export_package
 from .finishing import scene_finish, save_finish
 from .script_import import preview as preview_script, create as create_script
@@ -168,6 +169,7 @@ class App:
             if action=="prepare-model":return self.live.prepare_model(a.get("model"))
             if action=="close":return self.live.close(a["session"])
             session=self.live.get(a["session"])
+            if action=="bookmark":return session.save_bookmark(self.profiles,a["name"],a["turn"])
             if action=="interrupt":return session.interrupt()
             if action=="hold":return session.hold()
             if action=="resume":return session.resume()
@@ -199,6 +201,14 @@ class App:
                 with self.live.pronunciation_slot():
                     take=s.shelf.rehearse_pronunciation(speaker,a["text"],entries)
                 return {**take,"wav":base64.b64encode(take["wav"]).decode("ascii")}
+            if op in ("bookmarks","remove-bookmark") and a.get("session") is not None:
+                current_session=self.live.get(a["session"])
+                if current_session.character!=speaker or current_session.no_history:
+                    raise Problem("Bookmarks are unavailable in this conversation.")
+            if op=="bookmarks":
+                return {"bookmarks":self.profiles.bookmarks(speaker)}
+            if op=="remove-bookmark":
+                return {"removed":self.profiles.remove_bookmark(speaker,a["bookmark_id"])}
             if op=="update":
                 result=self.profiles.update_settings(speaker,a["settings"])
                 if result["no_history"]:
@@ -251,6 +261,17 @@ class App:
         if path == "/api/scene/edit":
             return s.edit_scene(a["scene_id"], a["revision"], a["action"], a.get("line_id"),
                                 text=a.get("text"), gap=a.get("gap"))
+        if path == "/api/take/check-wording":
+            if self.whisper is None:
+                raise Problem("Word checks need the existing local Whisper model on the host.")
+            with self.live.pronunciation_slot(kind="script check"):
+                if not self.talking.acquire(blocking=False):
+                    raise Problem("Wait for the current conversation reply to finish.")
+                try:
+                    return check_selected_take(s,a["scene_id"],a["line_id"],a["take_id"],a["sha256"],a["revision"],
+                                               lambda raw: transcribe(raw,self.whisper))
+                finally:
+                    self.talking.release()
         if path == "/api/take/measure":
             if not MEASURE_SLOT.acquire(blocking=False):
                 raise Problem("Another take is being inspected. Try again in a moment.")

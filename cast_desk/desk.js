@@ -284,7 +284,7 @@ function line(l){
   editButton("Duplicate script only","duplicate",current.lines.length>=24);
   editButton("Remove from scene","remove");
   wrap.append(edits);
-  if(selected)wrap.append(takeCheck(selected),finishingControls(l));
+  if(selected)wrap.append(takeCheck(selected),checkWording(l,selected,current.id,current.edit_revision),finishingControls(l));
   if(draft)edits.open=true;
   syncDraft();
   return wrap;
@@ -322,6 +322,35 @@ function takeCheck(take){
   };
   panel.append(check,status,result,notes);
   return panel;
+}
+function checkWording(line,take,scene,revision){
+  const panel=node("details");panel.className="secondary";
+  const status=node("p","Checks up to 20 seconds on the local host. Listen before deciding; recognition can be wrong.");
+  status.className="hint";status.setAttribute("role","status");
+  const findings=node("div");findings.hidden=true;
+  const run=node("button","Check this take’s wording");run.type="button";
+  run.onclick=async()=>{
+    run.disabled=true;findings.replaceChildren();findings.hidden=true;
+    status.textContent="Listening to the selected take with local speech recognition…";
+    try{
+      const r=await request("/api/take/check-wording",{scene_id:scene,line_id:line.id,take_id:take.id,sha256:take.sha,revision},AbortSignal.timeout(65000));
+      if(!panel.isConnected)return;
+      if(r.schema!==1||r.take_id!==take.id||r.sha256!==take.sha)throw Error("The selected take could not be confirmed.");
+      findings.append(node("p","Script: "+r.script_text),node("p","Recognized: "+(r.heard_text||"No reliable wording returned.")));
+      if(r.changes.length){
+        const list=node("ul");const labels={omission:"Possibly missing",addition:"Possible extra words",repeat:"Possible repeat",substitution:"Possible wording change"};
+        for(const c of r.changes)list.append(node("li",labels[c.kind]+": "+[c.script.join(" "),c.heard.join(" ")].filter(Boolean).join(" → ")));
+        findings.append(list);
+      }
+      findings.hidden=false;
+      status.textContent=r.status==="no_differences"
+        ?"No word differences flagged. Listen before approving the take."
+        :r.status==="inconclusive"?"Recognition could not confirm the wording. Listen to the take."
+        :"Review the flagged wording against the audio. Nothing was edited.";
+    }catch(error){if(panel.isConnected)status.textContent=error.message;}
+    finally{run.disabled=false;}
+  };
+  panel.append(node("summary","Check recorded wording"),run,status,findings);return panel;
 }
 function finishingControls(line){
   const box=node("details");box.className="secondary take-finish";
@@ -366,13 +395,43 @@ function finishingControls(line){
   actions.append(save,reset);box.append(actions);return box;
 }
 $("#scenes").onchange=()=>{if(busy){$("#scenes").value=current.id;return;}show($("#scenes").value).catch(err);};
-$("#create").onclick=()=>{$("#newScene").hidden=!$("#newScene").hidden;if(!$("#newScene").hidden)$("#title").focus();};
-$("#newScene").onsubmit=async e=>{e.preventDefault();if(busy)return;try{const s=await request("/api/scene",{title:$("#title").value});e.target.reset();e.target.hidden=true;await loadScenes(s.id);}catch(e){err(e);}};
+function showNewSceneForm(open){
+  $("#newScene").hidden=!open;
+  $("#create").setAttribute("aria-expanded",String(open));
+}
+$("#create").onclick=()=>{
+  const open=$("#newScene").hidden;
+  showNewSceneForm(open);
+  if(open)$("#title").focus();
+};
+$("#newScene").addEventListener("keydown",e=>{
+  if(e.key!=="Escape")return;
+  e.preventDefault();showNewSceneForm(false);$("#create").focus();
+});
+$("#newScene").onsubmit=async e=>{
+  e.preventDefault();if(busy)return;
+  const form=e.currentTarget;
+  try{
+    const s=await request("/api/scene",{title:$("#title").value});
+    form.reset();
+    await loadScenes(s.id);
+    const shouldFocus=form.contains(document.activeElement)&&!$("#sceneView").hidden;
+    showNewSceneForm(false);
+    if(shouldFocus)$("#sceneName").focus();
+  }catch(e){err(e);}
+};
 $("#add").onsubmit=async e=>{e.preventDefault();if(busy)return;try{await request("/api/line",{scene_id:current.id,speaker:$("#speaker").value,text:$("#text").value,gap:Number($("#gap").value)});$("#text").value="";await show();}catch(e){err(e);}};
 $("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.ready)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
 $("#play").onclick=()=>play("/mix/"+current.id+"?rev="+current.timing.revision,current.title).catch(err);
 function tab(talk){window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk)window.voxLive.away();$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
-$("#sceneTab").onclick=()=>{tab(false);if(current?.id)loadInterrupted(current.id).catch(err);};$("#talkTab").onclick=()=>tab(true);
+function focusWorkspace(){
+  const section=$("#workspace > section:not([hidden])");
+  const heading=section?.querySelector("h2")||$("#workspace");
+  heading.tabIndex=-1;
+  heading.focus();
+}
+$(".skip").addEventListener("click",e=>{e.preventDefault();focusWorkspace();});
+$("#sceneTab").onclick=()=>{tab(false);focusWorkspace();if(current?.id)loadInterrupted(current.id).catch(err);};$("#talkTab").onclick=()=>tab(true);
 function stopAudio(){$("#listenDock").hidden=true;player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";}
 $("#newTalk").onclick=()=>{if(recorder?.state==="recording")recorder.stop();conversation=crypto.randomUUID();$("#talkReply").textContent="";stopAudio();notice("New local conversation.");};
 const characterPicker=$("#characterPicker");
@@ -477,6 +536,24 @@ function recommendedTiger(p){
   const letters=normalizedName(p.name).replaceAll(" ","");
   return canAssign(p,"tiger")&&/^(shardgodtiger|tigertheshardgod|tigershardgod)$/.test(letters);
 }
+const savedVoiceList=$("#savedVoices");
+let voiceTabStop=null;
+function focusableVoice(button){
+  if(voiceTabStop===button)return;
+  if(voiceTabStop)voiceTabStop.tabIndex=-1;
+  voiceTabStop=button;
+  if(button)button.tabIndex=0;
+}
+const voiceNavKeys=["ArrowUp","ArrowDown","Home","End"];
+savedVoiceList.addEventListener("keydown",e=>{
+  if(!voiceNavKeys.includes(e.key)||e.altKey||e.ctrlKey||e.metaKey)return;
+  const buttons=[...savedVoiceList.children], index=buttons.indexOf(e.target);
+  if(index<0)return;
+  const next=e.key==="Home"?0:e.key==="End"?buttons.length-1
+    :Math.max(0,Math.min(buttons.length-1,index+(e.key==="ArrowUp"?-1:1)));
+  e.preventDefault();
+  buttons[next].focus();
+});
 function applyVoiceFilter(selection=savedVoice){
   const query=$("#voiceSearch").value.trim().toLowerCase();
   const slot=$("#bindSpeaker").value, list=$("#savedVoices");
@@ -484,13 +561,15 @@ function applyVoiceFilter(selection=savedVoice){
   const priority=p=>p.id===bindings[slot]?.profile?0:slot==="tiger"&&recommendedTiger(p)?1:canAssign(p,slot)?2:3;
   profiles.sort((a,b)=>priority(a)-priority(b)||a.name.localeCompare(b.name));
   savedVoice=profiles.some(v=>v.id===selection)?selection:"";
+  const focused=list.contains(document.activeElement)?document.activeElement.dataset.voice:null;
   list.replaceChildren();
   for(const p of profiles){
     const note=p.id===bindings[slot]?.profile?"Current voice":slot==="tiger"&&recommendedTiger(p)?"Suggested for Tiger"
       :p.approval==="draft"?"Draft":canAssign(p,slot)?"Ready":p.ready?"Not assignable":"Unavailable";
-    const b=node("button");b.type="button";b.dataset.voice=p.id;
+    const b=node("button");b.type="button";b.dataset.voice=p.id;b.tabIndex=-1;
     b.setAttribute("aria-pressed",String(p.id===savedVoice));
     b.append(node("span",p.name),node("small",note));
+    b.addEventListener("focus",()=>focusableVoice(b));
     b.onclick=()=>{
       if(savedVoice===p.id)return;
       savedVoice=p.id;
@@ -499,6 +578,10 @@ function applyVoiceFilter(selection=savedVoice){
     };
     list.append(b);
   }
+  const active=[...list.children].find(b=>b.dataset.voice===(focused||savedVoice))||list.firstElementChild;
+  focusableVoice(active);
+  if(focused)(active||$("#voiceSearch")).focus();
+  $("#voiceKeys").hidden=profiles.length<2;
   $("#voiceFilterCount").textContent=profiles.length?profiles.length+" saved "+(profiles.length===1?"voice":"voices"):"No matching saved voices.";
   voiceStatus();
 }
@@ -539,7 +622,7 @@ function openShelf(speaker){
   $("#voiceSearch").value="";
   $("#manualReview").checked=false;
   $("#sceneTab").setAttribute("aria-pressed","false");$("#shelfTab").setAttribute("aria-pressed","true");
-  $("#shelfHeading").tabIndex=-1;$("#shelfHeading").focus();
+  focusWorkspace();
   savedVoice="";shelfProfiles=[];bindings={};applyVoiceFilter();
   $("#voiceFilterCount").textContent="Loading saved voices…";
   refreshShelf("",{recommend:!!speaker}).catch(e=>{$("#voiceFilterCount").textContent="Saved voices could not load. Refresh to retry.";err(e);});

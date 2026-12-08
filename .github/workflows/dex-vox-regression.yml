@@ -64,6 +64,7 @@ jobs:
           bash scripts/voice_browser_ci.sh tests/live_settings_browser.cjs
           bash scripts/voice_browser_ci.sh tests/continuity_browser.cjs
           bash scripts/voice_browser_ci.sh tests/session_privacy_browser.cjs
+          bash scripts/voice_browser_ci.sh tests/bookmark_browser.cjs
           node tests/adaptive_turn_timing.cjs
           bash scripts/voice_browser_ci.sh tests/adaptive_turn_browser.cjs
           DEX_PRONUNCIATION_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/pronunciation_browser.cjs
@@ -85,11 +86,12 @@ jobs:
           node tests/dexgpt_path_browser.cjs
           node tests/viewport_browser.cjs
           node tests/script_and_shelf_browser.cjs
+          node tests/workspace_a11y_browser.cjs
       - name: Verify nondestructive scene edits, timeline, and caption exports
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
           export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
-          PYTHONPATH=. python3 tests/timeline_fixture.py 4343 &
+          DEX_WORDING_TEST=1 PYTHONPATH=. python3 tests/timeline_fixture.py 4343 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 25); do
@@ -98,4 +100,5 @@ jobs:
           done
           node tests/scene_edit_browser.cjs
           node tests/timeline_browser.cjs
+          node tests/wording_browser.cjs
           node tests/production_zip_browser.cjs

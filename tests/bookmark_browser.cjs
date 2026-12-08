@@ -1,0 +1,41 @@
+"use strict";
+const assert=require("node:assert/strict");
+const {chromium}=require("playwright");
+(async()=>{
+  const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
+  const b=await chromium.launch({executablePath:helper?await helper.executablePath():process.env.CHROMIUM,args:[...(helper?.args??[]),"--no-sandbox"]});
+  try{
+    const page=await b.newPage({viewport:{width:390,height:844}});
+    const errors=[];page.on("pageerror",e=>errors.push(e.message));page.on("dialog",d=>d.accept());
+    await page.goto(process.env.DEX_TEST_URL);
+    await page.locator("#talkView").waitFor({state:"visible"});
+    await page.locator("#conversationBookmarks > summary").click();
+    const save=page.getByRole("button",{name:"Save last completed exchange",exact:true});
+    assert.equal(await save.isDisabled(),true);
+    await page.getByRole("button",{name:"Chat by text",exact:true}).click();
+    await page.locator("#liveTranscriptInput").fill("A local switch stayed on.");
+    await page.getByRole("button",{name:"Send text",exact:true}).click();
+    await page.getByText("You: A local switch stayed on.",{exact:true}).waitFor();
+    const name=page.locator("#conversationBookmarkName"), bookmarks=page.locator("#conversationBookmarkList");
+    await name.fill("Switch note");
+    await save.click();
+    await bookmarks.getByText("Switch note",{exact:true}).click();
+    await bookmarks.getByText("You: A local switch stayed on.",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"End text conversation",exact:true}).click();
+    await page.locator("#liveSettings > summary").click();
+    await page.locator("#liveNoHistory").check();
+    await page.getByRole("button",{name:"Chat by text",exact:true}).click();
+    await page.locator("#liveTranscriptInput").fill("Never bookmark this.");
+    await page.getByRole("button",{name:"Send text",exact:true}).click();
+    await page.getByText("You: Never bookmark this.",{exact:true}).waitFor();
+    assert.equal(await bookmarks.getByText("Switch note",{exact:true}).count(),0);
+    assert.equal(await name.isDisabled(),true);
+    await page.getByRole("button",{name:"End text conversation",exact:true}).click();
+    await page.locator("#liveNoHistory").uncheck();
+    await bookmarks.getByText("Switch note",{exact:true}).click();
+    await bookmarks.getByRole("button",{name:"Remove bookmark",exact:true}).click();
+    await bookmarks.getByText("No bookmarks for this character yet.",{exact:true}).waitFor();
+    assert.deepEqual(errors,[]);
+    console.log("PASS: explicit local bookmark from delivered text, isolated no-history session, deletion, and no automatic saving.");
+  }finally{await b.close();}
+})().catch(e=>{console.error(e);process.exitCode=1;});
