@@ -70,13 +70,13 @@ class TestConversation(unittest.TestCase):
         self.assertEqual(len(self.backend.inputs[-1]),2)
     def test_interrupt_releases_a_backpressured_audio_producer(self):
         s=self.session
-        generation=s.turn
+        generation=s.interrupt()["turn"]
         for _ in range(6):
-            s._event("audio",generation,samples=1)
+            s._event("audio",generation,samples=1,wav="AA==",first_ms=None)
         ready=threading.Event()
         def produce():
             ready.set()
-            s._event("audio",generation,samples=1)
+            s._event("audio",generation,samples=1,wav="AA==",first_ms=None)
         worker=threading.Thread(target=produce,daemon=True)
         worker.start()
         self.assertTrue(ready.wait(1))

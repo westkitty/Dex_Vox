@@ -13,3 +13,21 @@ One source of truth for approved voices, one app for conversation. Do not combin
 
 ## Verification
 DexSpeak Python source parsed and pure text chunking ran; no macOS app or speech model was launched. Monologue's real parser, text coverage and WAV wrapper ran using local fixtures and no provider request. Dex Vox unit, browser and mock-backend tests do not establish Big Mac latency or speaker echo. On real hardware, use one manually approved saved profile, start the correct character, verify the same voice actually speaks, interrupt it once, and confirm the mic stops on End before broadening the release.
+
+### Versioned frames and test replay
+
+Live Talk frames now include version, a per-conversation correlation ID,
+generation (the existing turn), and sequence. This correlation ID is
+not the session token used to authorize requests. Audio, drain,
+transcript and error frames have separate validated payload shapes.
+
+The existing immediate interrupt still advances generation and clears
+the queue before accepting new work. The bounded replay fixture is only
+available to explicitly constructed synthetic sessions. It records
+frame types, generations and sample counts, never transcripts, WAV
+bytes, error details or credentials. It is not an end-user recording
+feature or a physical mic test.
+
+The distinction between ordinary data and urgent system actions was
+informed by [Pipecat's pinned frame processor](https://github.com/pipecat-ai/pipecat/blob/7bc89fb9875e1315ffaac3826168f52faedf749e/src/pipecat/processors/frame_processor.py)
+(BSD-2-Clause). No upstream code or dependency was imported.

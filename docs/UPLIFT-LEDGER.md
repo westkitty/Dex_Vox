@@ -65,10 +65,10 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | 58 | Local capability adapters | pending | Narrow ASR/LLM/TTS protocols; existing backend regression parity |
 | 59 | Automation API/MCP | pending | Bounded production operations, idempotency, permissions, no private conversation access |
 | 60 | Self-diagnosing launcher | implemented | Dock launcher checks protocol and exact serving SHA before launch. |
-| 61 | Typed voice event bus | pending | Pipecat; session/generation/sequence IDs and typed payloads |
+| 61 | Typed voice event bus | implemented | Versioned typed frames preserve the prior cursor and turn fields; correlation ID is not the session token. Browser evidence pending. |
 | 62 | Priority interruption channel | implemented | Server interrupt clears bounded queue and releases blocked producer without waiting for playback; network priority benchmark pending. |
 | 63 | Bounded pipeline queues | verified | Browser acknowledgement/backpressure and deterministic saturated queue interruption regression. |
-| 64 | Deterministic event replay | pending | Pipecat-inspired; redacted fixtures reproduce race conditions |
+| 64 | Deterministic event replay | verified | Fixture-only capture and deterministic metadata replay prove stale generation rejection, duplicate ACK, close, and redaction. |
 | 65 | Semantic end-of-turn detection | pending | LiveKit; compare silence-only vs transcript-aware endpointing |
 | 66 | False-interruption classification | pending | LiveKit; cough/noise vs genuine interruption tests; no stale replay |
 | 67 | Explicit character handoff protocol | pending | LiveKit; validated transitions and approved voices |

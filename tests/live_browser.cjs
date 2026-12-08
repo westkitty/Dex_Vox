@@ -113,6 +113,9 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    for(let i=0;i<8;i++){
      const p=await live("poll",{cursor});cursor=p.cursor;
      if(p.events.some(e=>e.type==="audio")) throw Error("Transcript continuation synthesized audio.");
+     if(p.events.some(e=>e.event_version!==1||!e.session_id||e.session_id===token||!Number.isInteger(e.seq))) {
+       throw Error("Invalid versioned live frame or exposed session token.");
+     }
      if(p.events.some(e=>e.type==="transcript"&&e.turn===s.turn)) { await live("close",{});return; }
    }
    throw Error("Transcript continuation did not reply.");

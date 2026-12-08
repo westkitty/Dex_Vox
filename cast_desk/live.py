@@ -9,6 +9,7 @@ import time
 from urllib.request import Request, build_opener, ProxyHandler
 import uuid
 
+from .live_events import VoiceEvent, MAX_TRACE
 from .profiles import pronunciations_for
 from .studio import CAST, Problem, audio_info, dialogue
 
@@ -142,7 +143,7 @@ class LiveBackend:
 
 class LiveSession:
     def __init__(self, character, backend, *, model=None, settings=None, recap="", no_history=False,
-                 text_only=False, warm=False, synthetic=False, pinned_voice=None):
+                 text_only=False, warm=False, synthetic=False, pinned_voice=None, capture_events=False):
         self.character,self.backend=character,backend
         self.model,self.settings,self.recap=model,settings or {},recap
         self.no_history,self.text_only,self.warm=no_history,text_only,warm
@@ -154,6 +155,10 @@ class LiveSession:
         self.latest_ack=None
         self.cv=Condition()
         self.events = deque(maxlen=8)
+        if capture_events and not synthetic:
+            raise ValueError("Redacted capture is only available to explicitly synthetic fixtures.")
+        self._trace = [] if capture_events else None
+        self._trace_full = False
         self.seq=0
         self.turn=0
         self.done=False
@@ -164,6 +169,19 @@ class LiveSession:
         self.last_use=time.monotonic()
         self.work=ThreadPoolExecutor(max_workers=1,thread_name_prefix="dex-live")
         self.last_turn_mono=None
+
+    def _record_frame(self, row):
+        if self._trace is not None:
+            if len(self._trace)<MAX_TRACE:
+                self._trace.append(row)
+            else:
+                self._trace_full=True
+
+    def redacted_fixture(self):
+        with self.cv:
+            if self._trace is None or self._trace_full:
+                raise ValueError("No complete synthetic trace is available.")
+            return tuple(self._trace)
 
     def _event(self, kind, gen, **data):
         with self.cv:
@@ -176,8 +194,10 @@ class LiveSession:
                     raise Problem("Playback stopped collecting audio. No reply was marked heard.")
                 if self.done or gen!=self.turn:
                     return
-            self.seq+=1
-            self.events.append({"seq":self.seq,"turn":gen,"type":kind,**data})
+            event=VoiceEvent.make(self.receipt_id,gen,self.seq+1,kind,data)
+            self.seq=event.seq
+            self.events.append(event)
+            self._record_frame(event.redacted())
             self.cv.notify_all()
 
     def _interrupt(self):
@@ -185,6 +205,7 @@ class LiveSession:
         if self.active and self.turn in self.metrics:
             self._terminal(self.turn,"interrupted")
         self.turn+=1
+        self._record_frame(("advance",self.turn,0))
         self.active=False
         self.events.clear()
         self.pending=None
@@ -379,10 +400,10 @@ class LiveSession:
         with self.cv:
             if not 0<=cursor<=self.seq:
                 raise Problem("Live cursor is out of range.")
-            while self.events and self.events[0]["seq"]<=cursor:self.events.popleft()
+            while self.events and self.events[0].seq<=cursor:self.events.popleft()
             self.cv.notify_all()
             self.cv.wait_for(lambda:self.done or bool(self.events) or cursor<self.seq,timeout=wait_seconds)
-            return {"turn":self.turn,"cursor":self.seq,"closed":self.done,"events":list(self.events)}
+            return {"turn":self.turn,"cursor":self.seq,"closed":self.done,"events":[event.wire() for event in self.events]}
 
     def ack(self,gen,samples,ms=None,stages=None):
         with self.cv:
@@ -395,6 +416,7 @@ class LiveSession:
                     self.heard.append((u,a))
                 self.pending=None
                 self.latest_ack=(gen,samples)
+                self._record_frame(("ack",gen,samples))
                 self.active=False
                 self._terminal(gen,"played")
                 row=self.metrics.get(gen)
@@ -407,6 +429,7 @@ class LiveSession:
         with self.cv:
             self.done=True
             self._interrupt()
+            self._record_frame(("close",self.turn,0))
             self.heard.clear()
         self.work.shutdown(wait=False,cancel_futures=True)
 
