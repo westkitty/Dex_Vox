@@ -17,13 +17,13 @@
   const modelPane=byId("modelSettings"), modelRoot=byId("modelControls");
   const models=field(modelRoot,"Model for the next conversation","select","liveModel");
   const defaultOpt=el("option","Configured default");defaultOpt.value="";models.append(defaultOpt);
-  let character=null, session=null, textRun=null, textStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
+  let character=null, session=null, textRun=null, textStarting=false, voiceStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
   const modelInfo=el("p","Choose an installed model to load it before you speak.");
   modelInfo.className="hint";modelInfo.setAttribute("role","status");modelRoot.append(modelInfo);
   let defaultModel=null, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=0, expiryTimer;
   const currentModel=()=>models.value||defaultModel;
   function syncModelControls(){
-    models.disabled=!!session||!!textRun;
+    models.disabled=!!session||!!textRun||textStarting||voiceStarting;
     loadAgain.hidden=models.disabled||!menuLoaded;
   }
   const loadAgain=button(modelRoot,"Load selected model",()=>prepare(true));
@@ -90,8 +90,10 @@
     if(preparing){onWait?.();await preparing;}
     else if(prepared&&prepared===currentModel()&&Date.now()>=expires){onWait?.();await prepare();}
   };
-  const noHistory=field(root,"No history for this session","input","liveNoHistory");noHistory.type="checkbox";
-  const recap=field(root,"Continuity notes for the next conversation","select","liveRecap");
+  const noHistory=field(root,"Use no history when starting a conversation","input","liveNoHistory");noHistory.type="checkbox";
+  const recap=field(root,"Continuity notes for new conversations with this character","select","liveRecap");
+  const privacyState=el("p");privacyState.className="hint";privacyState.id="livePrivacyState";
+  privacyState.setAttribute("role","status");root.append(privacyState);
   const recapPreview=el("p");recapPreview.hidden=true;recapPreview.style.overflowWrap="anywhere";root.append(recapPreview);
   const details=el("details");details.append(el("summary","Edit this character’s private profile"));root.append(details);
   const prompt=field(details,"Character instructions","textarea","profilePrompt");
@@ -227,9 +229,18 @@
   }
   function paintActivation(){
     const selected=loadedRecaps.find(r=>r.id===recap.value);
-    recap.disabled=noHistory.checked||!loadedRecaps.length;
-    recapPreview.hidden=!selected||noHistory.checked;
-    recapPreview.textContent=selected?.text||"";
+    const active=session||textRun;
+    const locked=!!active||textStarting||voiceStarting;
+    noHistory.disabled=locked;
+    recap.disabled=locked||noHistory.checked||!loadedRecaps.length;
+    recapPreview.hidden=locked||!selected||noHistory.checked;
+    recapPreview.textContent=recapPreview.hidden?"":selected.text;
+    privacyState.textContent=active
+      ? (active.no_history===true ? "Active conversation: no history." : active.no_history===false
+        ? "Active conversation: local context is available." : "Active conversation: privacy mode could not be confirmed.")
+        +" End the conversation to change these settings."
+      : locked?"Opening a conversation. Settings are locked."
+        :"These choices apply to new conversations with this character. Clear the selected recap to stop using it.";
   }
   recap.onchange=paintActivation;
   recapEdit.onchange=paintRecap;
@@ -256,10 +267,10 @@
   }
   async function startText(){
     if(textRun){text.focus();return;}
-    if(textStarting)return;
+    if(textStarting||voiceStarting)return;
     const speaker=needCharacter();
     const pane=byId("talkView");
-    textStarting=true;textStatus.textContent="Opening local text chat…";
+    textStarting=true;paintActivation();syncModelControls();textStatus.textContent="Opening local text chat…";
     try{
       const result=session?.session && window.voxLive.toTranscript
         ? await window.voxLive.toTranscript()
@@ -269,11 +280,11 @@
           return api("live/start",{speaker,...window.voxLive.selectedOptions(),text_only:true});
         })();
       if(speaker!==character||pane.hidden){await api("live/close",{session:result.session});return;}
-      const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null};
+      const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null,no_history:result.no_history};
       textRun=run;syncModelControls();form.hidden=false;log.replaceChildren();
       textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
       pollText(run);
-    }finally{textStarting=false;}
+    }finally{textStarting=false;paintActivation();syncModelControls();}
   }
   form.onsubmit=async e=>{
     e.preventDefault();const run=textRun;if(!run||run.sending||run.pending)return;
@@ -324,7 +335,7 @@
     if(textRun===run){textStatus.textContent="Text chat ended. Start a new conversation when you’re ready.";await endText(true);}
   }
   async function endText(keepStatus=false){
-    const run=textRun;textRun=null;syncModelControls();form.hidden=true;log.replaceChildren();text.value="";send.disabled=false;clearFailed();
+    const run=textRun;textRun=null;syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";send.disabled=false;clearFailed();
     if(keepStatus!==true)textStatus.textContent="";
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
@@ -333,7 +344,9 @@
     recapSearch.value="";renderEditor("");paintRecap();paintActivation();
     loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{msg.textContent=error.message;});
   });
-  window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();syncModelControls();});
+  window.voxLive.isTextStarting=()=>textStarting;
+  window.addEventListener("vox:opening",e=>{voiceStarting=e.detail;syncModelControls();paintActivation();});
+  window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();syncModelControls();paintActivation();});
   window.addEventListener("vox:away",()=>{endText();});
   window.addEventListener("vox:receipt",e=>{if(Array.isArray(e.detail)){lastReceipt=e.detail;exportReceipt.disabled=false;}});
   window.addEventListener("pagehide",()=>{if(textRun)fetch("/api/live/close",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:textRun.session})}).catch(()=>{});});

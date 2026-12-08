@@ -35,7 +35,7 @@ Current source tally: **18 verified**, **26 implemented with acceptance still op
 | E06 | Explicit acoustic calibration | pending | Noise floor, clipping, levels; no retained audio by default |
 | E07 | Echo diagnostics | pending | Report actual device settings; physical loopback test before relaxing safeguards |
 | E08 | Explicit conversation bookmarks | pending | Character isolation, deletion, no-history enforcement |
-| E09 | Continuity editor | verified | Search, preview, bounded revisions and restore tested in private profile/Chromium fixtures. Explicit next-call activation; no-history never recalls notes. |
+| E09 | Continuity editor | verified | Search, preview, bounded revisions and restore tested in private profile/Chromium fixtures. Explicit recap selection for new sessions, with active privacy shown from the server and locked until the session ends. No-history never recalls notes. |
 | E10 | Multi-character roundtable | pending | One input and active speaker; isolated personas, global interrupt |
 | E11 | Director Mode | pending | Manual order, turn limits, pause/resume; no runaway loops |
 | E12 | Script import | verified | JSON v1 preview is read-only; bounded validation, atomic commit and idempotent retry with rollback tests. |
@@ -61,7 +61,7 @@ Current source tally: **18 verified**, **26 implemented with acceptance still op
 | 52 | Nondestructive scene editing | verified | Chromium 390px and SQLite fixtures exercise reorder, script-only duplicate, revise, removal, one-step undo, stale revisions, render guards, and preserved takes. |
 | 53 | Audio finishing | verified | Immutable originals, browser trim revision invalidation, exact WAV frame counts and independent finished timing verified by timeline browser suite. |
 | 54 | Caption/timing export | verified | Revision-pinned JSON, SRT and WebVTT use the selected take boundaries; exact JSON samples, rounded captions, no word alignment. |
-| 55 | Portable production packages | implemented | Versioned ZIP with selected audio, aligned stems, mix and provenance; isolated roundtrip verified. Browser ZIP download and large-scene resource checks remain. |
+| 55 | Portable production packages | implemented | Versioned ZIP with selected audio, aligned stems, mix and provenance; isolated roundtrip verified. Small browser ZIP handoff and signature verified; large-scene resources and browser-produced ZIP restore remain. |
 | 56 | Conversation-priority scheduler | pending | Interactive work prioritized; safe cancellation only; contention benchmark |
 | 57 | Recoverable local vault | verified | Owner-private SQLite backup and verified isolated restore rehearsal on the inference host; no restoration over live data. |
 | 58 | Local capability adapters | pending | Narrow ASR/LLM/TTS protocols; existing backend regression parity |

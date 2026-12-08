@@ -389,7 +389,7 @@ class LiveSession:
                 raise Problem("Conversation is closed.")
             self.text_only=True
             self.held=False
-            return {"turn":self._interrupt(),"text_only":True}
+            return {"turn":self._interrupt(),"text_only":True,"no_history":self.no_history}
 
     def diagnostics(self):
         with self.cv:
@@ -532,7 +532,7 @@ class LiveDesk:
                 raise Problem("Close another live conversation first.")
             self.sessions[sid]=LiveSession(speaker,self.backend,model=selected,settings=settings,recap=recap,
                                            no_history=no_history,text_only=text_only,warm=warm,synthetic=self.synthetic,pinned_voice=pinned)
-        return {"session":sid,"model":selected,"text_only":text_only,"idle_seconds":IDLE_SECONDS}
+        return {"session":sid,"model":selected,"text_only":text_only,"no_history":no_history,"idle_seconds":IDLE_SECONDS}
 
     def close_character(self,speaker):
         with self.lock:

@@ -63,6 +63,7 @@ jobs:
           bash scripts/voice_browser_ci.sh tests/ack_race_browser.cjs
           bash scripts/voice_browser_ci.sh tests/live_settings_browser.cjs
           bash scripts/voice_browser_ci.sh tests/continuity_browser.cjs
+          bash scripts/voice_browser_ci.sh tests/session_privacy_browser.cjs
           node tests/adaptive_turn_timing.cjs
           bash scripts/voice_browser_ci.sh tests/adaptive_turn_browser.cjs
           DEX_RESTART_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/restart_browser.cjs

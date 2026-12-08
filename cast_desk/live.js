@@ -177,7 +177,7 @@
       const result = await action("transcript-mode", {session:s.token});
       if (revision !== viewRevision) throw Error("View changed before the transfer.");
       show("Mic off","Microphone off. Continue in text below.");
-      return {session:s.token,turn:result.turn,cursor:s.cursor,model:s.model,text_only:true};
+      return {session:s.token,turn:result.turn,cursor:s.cursor,model:s.model,text_only:true,no_history:result.no_history};
     } catch (e) {
       action("close",{session:s.token},true).catch(() => {});
       if (revision === viewRevision) show("Mic off","The previous session disconnected. You can start a new text conversation.");
@@ -420,8 +420,8 @@
   }
   function characterLabel() { return cast.find(c => c.id === character)?.name || "Character"; }
   start.onclick = async () => {
-    if (busy || run) return;
-    busy = true; refresh(); show("Connecting", "Opening a local conversation…");
+    if (busy || run || window.voxLive.isTextStarting?.()) return;
+    busy = true; emit("opening",true); refresh(); show("Connecting", "Opening a local conversation…");
     const revision = viewRevision;
     const chosen = character;
     let audio, stream, token, voiceRejected=false;
@@ -449,7 +449,7 @@
       meter.value=0;$("micLevelState").textContent="Quiet";
       s.clockTimer=setInterval(()=>stamp(s),1000);
       run=s;
-      emit("live", {session:token,model:live.model,text_only:false});
+      emit("live", {session:token,model:live.model,text_only:false,no_history:live.no_history});
       show("Listening","Listening…"); pump(s); enumerateDevices();
     } catch (e) {
       stream?.getTracks().forEach(track => track.stop());
@@ -459,7 +459,7 @@
       show("Mic off", e.name === "NotAllowedError" ? "Microphone access was denied. Allow it in the browser and try again." :
         e.name === "NotFoundError" || e.name === "OverconstrainedError" ? "Audio device unavailable. Choose a device and try again." : e.message);
     } finally {
-      busy = false;
+      busy = false;emit("opening",false);
       if (voiceRejected) emit("voice-unready",chosen);
       else if (run) refresh();
       else start.disabled = !available || !supported() || !voiceReady();
