@@ -59,7 +59,7 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | 52 | Nondestructive scene editing | verified | Chromium 390px and SQLite fixtures exercise reorder, script-only duplicate, revise, removal, one-step undo, stale revisions, render guards, and preserved takes. |
 | 53 | Audio finishing | pending | Trim, fades, pauses, normalization as metadata; originals unchanged |
 | 54 | Caption/timing export | verified | Revision-pinned JSON, SRT and WebVTT use the selected take boundaries; exact JSON samples, rounded captions, no word alignment. |
-| 55 | Portable production packages | pending | Versioned ZIP, selected audio, speaker tracks, provenance; isolated roundtrip |
+| 55 | Portable production packages | implemented | Versioned ZIP with selected audio, aligned stems, mix and manifest; loopback and isolated roundtrip verified, browser download CI pending. |
 | 56 | Conversation-priority scheduler | pending | Interactive work prioritized; safe cancellation only; contention benchmark |
 | 57 | Recoverable local vault | implemented | Private SQLite backup, hash manifest and isolated validation; actual host verification pending. |
 | 58 | Local capability adapters | pending | Narrow ASR/LLM/TTS protocols; existing backend regression parity |

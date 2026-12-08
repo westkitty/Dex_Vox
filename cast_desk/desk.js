@@ -84,6 +84,8 @@ function drawTiming(t){
   view.replaceChildren(...graphic);view.toggleAttribute("hidden",!graphic.length);
   $("#timingCues").replaceChildren(...cues);
   $("#captionsActions").hidden=!t.complete;
+  $("#productionActions").hidden=!t.complete||t.total_samples>240*t.sample_rate||new Set(t.cues.map(c=>c.speaker)).size>6;
+  $("#productionZip").href="/production/"+t.scene_id+"?rev="+t.revision;
   for(const [key,ext] of [["captionJson","json"],["captionSrt","srt"],["captionVtt","vtt"]]){
     $("#"+key).href="/captions/"+t.scene_id+"/"+ext+"?rev="+t.revision;
   }

@@ -198,3 +198,27 @@ them. If the saved line changed while you were editing, **Keep my
 draft** lets you review it before saving; **Discard draft** restores
 the current saved line. Refreshing or closing the window does not
 preserve unsaved drafts.
+
+### Carry a scene to another editor
+
+Once all takes are selected, **Timeline and captions → Download
+production ZIP** exports just this scene. It contains the exact master
+mix, one same-length WAV per speaker, each selected source WAV, and a
+versioned checksum manifest with sample offsets. Import the tracks at
+the same start in your editor. Gaps are preserved. The ZIP does not
+contain other takes, conversations, voice profiles, or model weights.
+
+The limit is four minutes and six speakers per package; the ordinary
+WAV export still supports its existing limit. To verify a package or
+restore a working scene into a **new** data directory, run from this
+checkout:
+
+```sh
+python3 -m cast_desk.scene_package "/path/to/dex-vox-production.zip"
+python3 -m cast_desk.scene_package "/path/to/dex-vox-production.zip" --restore-to "$HOME/DexVox-Scene-Review"
+python3 -m cast_desk.server --data "$HOME/DexVox-Scene-Review" --host-port 4306
+```
+
+The restore command checks the selected audio and recomputes all mixes
+and stems before writing. It creates fresh IDs and imports the WAVs as
+takes, not as voices. The original app database is never opened.

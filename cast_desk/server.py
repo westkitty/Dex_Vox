@@ -7,12 +7,15 @@ import hmac
 import json
 import os
 import sys
+import tempfile
+import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from .mic import transcribe
 from .timeline import captions
+from .scene_package import export_package
 from .script_import import preview as preview_script, create as create_script
 from .runtime import RuntimeStatus
 from .profiles import ProfileStore
@@ -23,6 +26,7 @@ from .studio import Studio, Problem, cast_list, load_cast, MAX_WAV
 HERE = Path(__file__).resolve().parent
 WIDGET = "ui://widget/dex-vox-cast-v1.html"
 BLOCK = 96 * 1024
+PACKAGE_SLOT = threading.BoundedSemaphore(1)
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 
 
@@ -326,10 +330,10 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def payload(self, code, body=b"", mime="application/json", headers=()):
+    def start_payload(self, code, length, mime, headers=()):
         self.send_response(code)
         self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(length))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -337,6 +341,9 @@ class Handler(BaseHTTPRequestHandler):
         for h, v in headers:
             self.send_header(h, v)
         self.end_headers()
+
+    def payload(self, code, body=b"", mime="application/json", headers=()):
+        self.start_payload(code, len(body), mime, headers)
         if body:
             self.wfile.write(body)
 
@@ -382,6 +389,25 @@ class Handler(BaseHTTPRequestHandler):
                 sid = path.split("/")[-1]
                 return self.payload(200, app.studio.export(sid,revision), "audio/wav",
                                     [("Content-Disposition", 'attachment; filename="dex-vox-scene.wav"')])
+            if path.startswith("/production/"):
+                if self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
+                    return self.json(403, {"error":"Open the Recording Desk to download a production ZIP."})
+                if not PACKAGE_SLOT.acquire(blocking=False):
+                    return self.json(409, {"error":"Another production ZIP is being prepared."})
+                try:
+                    with tempfile.TemporaryFile() as package:
+                        export_package(app.studio, path.split("/")[-1], revision, package)
+                        size = package.tell()
+                        package.seek(0)
+                        self.start_payload(200,size,"application/zip",
+                                           [("Content-Disposition",'attachment; filename="dex-vox-production.zip"')])
+                        try:
+                            shutil.copyfileobj(package,self.wfile,BLOCK)
+                        except (BrokenPipeError, ConnectionResetError):
+                            pass
+                        return
+                finally:
+                    PACKAGE_SLOT.release()
             if path.startswith("/captions/"):
                 parts=path.strip("/").split("/")
                 kinds={"json":"application/json","srt":"application/x-subrip","vtt":"text/vtt"}
