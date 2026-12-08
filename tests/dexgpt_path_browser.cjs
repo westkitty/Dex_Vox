@@ -14,7 +14,7 @@ const assert=require("node:assert/strict");
     });
     await p.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4316");
     await p.locator("#talkView").waitFor({state:"visible"});
-    assert.equal(await p.locator("#talkSpeaker").inputValue(),"dexgpt");
+    assert.equal(await p.locator("#talkView").getAttribute("data-character"),"dexgpt");
     assert.equal(await p.locator("#liveStart").isDisabled(),true);
     await p.getByRole("button",{name:"Chat by text",exact:true}).click();
     for(const [input,reply] of [["Check the receipt.", "Receipt checked. The useful part is intact."],
@@ -25,20 +25,22 @@ const assert=require("node:assert/strict");
     }
     assert.equal(await p.evaluate(()=>window.micRequests),0);
     await p.getByRole("button",{name:"End text conversation"}).click();
-    await p.locator("#talkSpeaker").selectOption("tiger");
+    await p.locator("#characterPicker summary").click();
+    await p.locator('#characterOptions button[data-speaker="tiger"]').click();
     await p.getByRole("button",{name:"Set up voice",exact:true}).click();
     await p.locator("#shelfView").waitFor({state:"visible"});
     assert.equal(await p.locator("#bindSpeaker").inputValue(),"tiger");
     assert.equal(await p.locator("#manualReview").isChecked(),false);
     await p.getByRole("button",{name:"Live Talk",exact:true}).click();
-    assert.equal(await p.locator("#talkSpeaker").inputValue(),"tiger");
+    assert.equal(await p.locator("#talkView").getAttribute("data-character"),"tiger");
     assert.equal(await p.locator("#liveStart").isDisabled(),true);
     // Simulate a voice changing after a successful readiness lookup.
     await p.route("**/api/live/voice-readiness",route=>route.fulfill({json:{state:"ready",name:"Exact saved voice"}}));
     await p.route("**/api/live/start",route=>route.fulfill({
       status:409,json:{code:"voice_not_ready",error:"Pinned voice no longer ready."},
     }));
-    await p.locator("#talkSpeaker").selectOption("dexgpt");
+    await p.locator("#characterPicker summary").click();
+    await p.locator('#characterOptions button[data-speaker="dexgpt"]').click();
     await p.getByText("Approved voice: Exact saved voice",{exact:true}).waitFor();
     await p.locator("#liveStart").click();
     await p.getByText(/The assigned voice is unavailable/).waitFor();

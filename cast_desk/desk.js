@@ -5,7 +5,7 @@ const wait = n=>new Promise(resolve=>setTimeout(resolve,n));
 const player = $("#player");
 const sec = n=>(n/24000).toFixed(2)+"s";
 let cast=[], current, busy=false, talkBlob, recorder, liveEnabled=false, testVoices=false, shelfEnabled=false;
-let voiceCheck=0, voiceReadiness={};
+let voiceCheck=0, voiceReadiness={}, selectedSpeaker="";
 function showVoiceReadiness() {
   window.voxLive.configure(liveEnabled,cast.map(c=>{
     const status=voiceReadiness[c.id];
@@ -341,12 +341,31 @@ function tab(talk){window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk)w
 $("#sceneTab").onclick=()=>{tab(false);if(current?.id)loadInterrupted(current.id).catch(err);};$("#talkTab").onclick=()=>tab(true);
 function stopAudio(){$("#listenDock").hidden=true;player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";}
 $("#newTalk").onclick=()=>{if(recorder?.state==="recording")recorder.stop();conversation=crypto.randomUUID();$("#talkReply").textContent="";stopAudio();notice("New local conversation.");};
-$("#talkSpeaker").onchange=()=>{window.voxLive.character($("#talkSpeaker").value);if(recorder?.state==="recording")recorder.stop();$("#talkReply").textContent="";stopAudio();};
+const characterPicker=$("#characterPicker");
+const characterSummary=$("#characterPicker summary");
+function chooseCharacter(id,interactive=false){
+  if(interactive){characterPicker.open=false;characterSummary.focus();}
+  if(selectedSpeaker===id)return;
+  const next=cast.find(c=>c.id===id);
+  if(!next)return;
+  selectedSpeaker=id;
+  $("#selectedCharacter").textContent=next.name;
+  for(const button of $("#characterOptions").children){
+    button.setAttribute("aria-pressed",String(button.dataset.speaker===id));
+  }
+  window.voxLive.character(id);
+  if(recorder?.state==="recording")recorder.stop();
+  $("#talkReply").textContent="";stopAudio();
+}
+characterPicker.addEventListener("keydown",event=>{
+  if(event.key!=="Escape"||!characterPicker.open)return;
+  event.preventDefault();characterPicker.open=false;characterSummary.focus();
+});
 $("#talk").onsubmit=async e=>{e.preventDefault();
-  const speaker=$("#talkSpeaker").value,sid=conversation,b=e.submitter;b.disabled=true;
+  const speaker=selectedSpeaker,sid=conversation,b=e.submitter;b.disabled=true;
   notice("Waiting for the local model…");try{
     const r=await request("/api/talk",{speaker,session:sid,text:$("#talkText").value});
-    if(conversation!==sid||$("#talkSpeaker").value!==speaker){notice("Reply saved to its original conversation.");return;}
+    if(conversation!==sid||selectedSpeaker!==speaker){notice("Reply saved to its original conversation.");return;}
     $("#talkReply").textContent=r.text;$("#talkText").value="";notice("Reply ready.");
     if(talkBlob)URL.revokeObjectURL(talkBlob);
     talkBlob=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.wav),c=>c.charCodeAt(0))],{type:"audio/wav"}));
@@ -358,17 +377,17 @@ $("#mic").onclick=async()=>{
  let stream;try{
    b.disabled=true;stopAudio();stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
    if($("#talkView").hidden){stream.getTracks().forEach(t=>t.stop());return;}
-   const parts=[],input=$("#talkText"),sid=conversation,speaker=$("#talkSpeaker").value;
+   const parts=[],input=$("#talkText"),sid=conversation,speaker=selectedSpeaker;
    const r=new MediaRecorder(stream);recorder=r;
    let timer;
    r.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
    r.onstop=async()=>{clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());b.textContent="Record";b.disabled=true;
      try{
-       if($("#talkView").hidden||conversation!==sid||$("#talkSpeaker").value!==speaker)return;
+       if($("#talkView").hidden||conversation!==sid||selectedSpeaker!==speaker)return;
        notice("Transcribing locally…");
        const audio=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result.split(",")[1]);fr.onerror=reject;fr.readAsDataURL(new Blob(parts,{type:r.mimeType}));});
        const out=await request("/api/transcribe",{audio});
-       if(!$("#talkView").hidden&&conversation===sid&&$("#talkSpeaker").value===speaker){input.value=out.text;notice("Transcript ready. Check it and press Send.");}
+       if(!$("#talkView").hidden&&conversation===sid&&selectedSpeaker===speaker){input.value=out.text;notice("Transcript ready. Check it and press Send.");}
      }catch(e){err(e);}finally{b.disabled=false;}
    };
    r.start();timer=setTimeout(()=>{if(r.state==="recording")r.stop();},19000);
@@ -376,20 +395,21 @@ $("#mic").onclick=async()=>{
  }catch(e){stream?.getTracks().forEach(t=>t.stop());err(e);}finally{b.disabled=false;}
 };
 (async()=>{const r=await request("/api/cast");
-  $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;testVoices=r.test_voices;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);option($("#talkSpeaker"),c.id,c.name);}
+  $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;testVoices=r.test_voices;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);const button=node("button",c.name);button.type="button";button.dataset.speaker=c.id;
+    button.onclick=()=>chooseCharacter(c.id,true);$("#characterOptions").append(button);}
   if(!r.talk_enabled){$("#talk").querySelector("button:not([type])").disabled=true;$("#talkReply").textContent="Not configured: start with --ollama-model to add local replies.";}
   const {model_configured,whisper_configured}=r.live_requirements||{};
   $("#runtimeRequirements").textContent=r.live_enabled?"":!model_configured&&!whisper_configured?"Live Talk is not connected to Ollama or Whisper. Voice Shelf and Recording Desk remain available.":!model_configured?"Live Talk is missing its Ollama connection.":"Live Talk is missing its Whisper connection.";
   $("#scriptCast").textContent="Cast IDs: "+cast.map(c=>c.id).join(", ")+". Pauses are whole milliseconds, up to 5000.";
   $("#bindSpeaker").value="dexgpt";
   $("#speaker").value="dexgpt";
-  $("#talkSpeaker").value="dexgpt";
   shelfEnabled=r.shelf_enabled;
   $("#openLiveText").disabled=!(r.talk_enabled||r.live_enabled);
-  showVoiceReadiness();window.voxLive.character($("#talkSpeaker").value);
+  showVoiceReadiness();chooseCharacter(cast.find(c=>c.id==="dexgpt")?.id||cast[0]?.id);
+  if(!cast.length)$("#selectedCharacter").textContent="No characters available";
   if(r.talk_enabled||r.live_enabled)tab(true);
   loadScenes().catch(err);
-})().catch(err);
+})().catch(e=>{$("#selectedCharacter").textContent="Cast could not load";err(e);});
 
 let bindings={}, shelfProfiles=[], activeRound=null, shelfCheck=0;
 const shelf=(action,args={})=>request("/api/shelf/"+action,args,AbortSignal.timeout(12000));
@@ -430,7 +450,7 @@ async function refreshShelf(id){
   const labels=Object.entries(s.readiness).map(([c,v])=>cast.find(x=>x.id===c)?.name+": "+(v.state==="ready"?v.name:"unavailable"));
   notice(labels.length?"Bound: "+labels.join(" · "):"Choose a voice from the shelf.");
 }
-async function checkAssignedVoice(speaker=$("#talkSpeaker").value){
+async function checkAssignedVoice(speaker=selectedSpeaker){
   if(!shelfEnabled||!speaker||(testVoices&&speaker!=="tiger"))return;
   const check=++voiceCheck;
   voiceReadiness={[speaker]:{state:"checking"}};showVoiceReadiness();
@@ -438,13 +458,13 @@ async function checkAssignedVoice(speaker=$("#talkSpeaker").value){
   try {
     status=await request("/api/live/voice-readiness",{speaker},AbortSignal.timeout(14000));
   } catch { status={state:"unavailable"}; }
-  if(check===voiceCheck&&speaker===$("#talkSpeaker").value){
+  if(check===voiceCheck&&speaker===selectedSpeaker){
     voiceReadiness={[speaker]:status};showVoiceReadiness();
   }
 }
 window.addEventListener("vox:character",e=>checkAssignedVoice(e.detail));
 window.addEventListener("vox:voice-unready",e=>{
-  if(e.detail!==$("#talkSpeaker").value)return;
+  if(e.detail!==selectedSpeaker)return;
   ++voiceCheck;
   voiceReadiness={[e.detail]:{state:"unavailable"}};showVoiceReadiness();
 });
@@ -458,7 +478,7 @@ function openShelf(speaker){
   refreshShelf($("#savedVoice").value).catch(err);
 }
 $("#shelfTab").onclick=()=>openShelf();
-$("#openVoiceShelf").onclick=()=>openShelf($("#talkSpeaker").value);
+$("#openVoiceShelf").onclick=()=>openShelf(selectedSpeaker);
 $("#talkTab").addEventListener("click",()=>{checkAssignedVoice();});
 $("#shelfRefresh").onclick=()=>refreshShelf($("#savedVoice").value).catch(err);
 $("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!p?.ready){notice("Select a ready voice. Listen and approve a take in Voice Shelf first.");return;}
@@ -539,7 +559,7 @@ const commands=$("#commands"), commandSearch=$("#commandSearch");
 let commandReturn=null, commandAction=null;
 const entries=[
   {label:"Open Live Talk",action:()=>$("#talkTab").click()},
-  {label:"Open Voice Shelf",enabled:()=>shelfEnabled,action:()=>openShelf($("#talkSpeaker").value)},
+  {label:"Open Voice Shelf",enabled:()=>shelfEnabled,action:()=>openShelf(selectedSpeaker)},
   {label:"Open Recording Desk",action:()=>$("#sceneTab").click()},
   {label:"Open script import",action:()=>{
     $("#sceneTab").click();$("#scriptImport").open=true;$("#scriptSource").focus();
