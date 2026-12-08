@@ -111,7 +111,16 @@ class App:
         if not shelf:
             raise Problem("Connect the Desk on Big Mac with --dexdiffusion-port first.")
         if name=="library":
-            return {"profiles":shelf.library(),"bindings":shelf.bindings()}
+            profiles=shelf.library()
+            bindings=shelf.bindings()
+            by_id={p["id"]:p for p in profiles}
+            readiness={}
+            for speaker,bound in bindings.items():
+                profile=by_id.get(bound["profile"])
+                readiness[speaker]=({"state":"ready","name":profile["name"]}
+                                    if shelf.matches_binding(bound,profile)
+                                    else {"state":"unavailable"})
+            return {"profiles":profiles,"bindings":bindings,"readiness":readiness}
         if name=="design":
             return shelf.draft(a["request_id"],a["name"],a["identity"])
         if name=="audition":

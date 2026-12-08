@@ -95,3 +95,16 @@ not install engines, save credentials, approve voices, or start recording. The
 remote Dex Vox service must already be running. The optional `--port` flag defaults to 4298 and must match the server port. The generated app stays in
 `~/Applications/Dex Vox.app`, outside of Git. Start Conversation still
 requires assigning a voice you have personally approved to the selected cast slot.
+
+### Talk to DexGPT without a voice profile
+
+Open the Dex Vox Dock app. In **Live Talk**, choose **DexGPT** and click **Chat by text**.
+This uses Big Mac's configured local model and does not request microphone access
+or invoke the voice engine. The text chat can also take over an active call and
+turn the microphone off. Character choices and session settings stay separate.
+
+To speak aloud, use **Set up voice** beside **Start conversation**. It opens
+Voice Shelf with the same character selected. Listen to the exact voice before
+using the single approval checkbox; then assign it and return to Live Talk.
+An absent, changed, or unavailable voice is never silently substituted.
+The text conversation is local and does not import your ChatGPT history.

@@ -4,12 +4,21 @@ const node = (tag, content) => {const e=document.createElement(tag); if(content!
 const wait = n=>new Promise(resolve=>setTimeout(resolve,n));
 const player = $("#player");
 const sec = n=>(n/24000).toFixed(2)+"s";
-let cast=[], current, busy=false, talkBlob, recorder, liveEnabled=false, testVoices=false;
+let cast=[], current, busy=false, talkBlob, recorder, liveEnabled=false, testVoices=false, shelfEnabled=false;
+let bindings={}, voiceCheck=0;
+function showVoiceReadiness(readiness={}) {
+  window.voxLive.configure(liveEnabled,cast.map(c=>{
+    const status=readiness[c.id];
+    if(status?.state==="ready")return {...c,voice:"Approved voice: "+status.name,approved:true};
+    if(bindings[c.id])return {...c,voice:"",voiceState:status?.state||"checking"};
+    return c;
+  }),testVoices,shelfEnabled);
+}
 let conversation=crypto.randomUUID();
 const notice = s=>{$("#notice").textContent=s;};
 const err = e=>notice(e.message||String(e));
-async function request(path,data) {
-  const r=await fetch(path,data===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify(data)});
+async function request(path,data,signal) {
+  const r=await fetch(path,data===undefined?{signal}:{method:"POST",signal,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify(data)});
   if(!r.ok){let b={};try{b=await r.json()}catch{}throw new Error(b.error||"Request failed.");}
   return r.json();
 }
@@ -135,12 +144,16 @@ $("#mic").onclick=async()=>{
   $("#bindSpeaker").value="dexgpt";
   $("#speaker").value="dexgpt";
   $("#talkSpeaker").value="dexgpt";
-  window.voxLive.configure(r.live_enabled,cast.map(c=>r.bound?.[c.id]?{...c,voice:"Manually approved DexDiffusion voice",approved:true}:c),testVoices);window.voxLive.character($("#talkSpeaker").value);
-  await loadScenes();if(r.live_enabled)tab(true);
+  shelfEnabled=r.shelf_enabled;bindings=r.bound||{};
+  $("#openLiveText").disabled=!(r.talk_enabled||r.live_enabled);
+  showVoiceReadiness();window.voxLive.character($("#talkSpeaker").value);
+  if(r.talk_enabled||r.live_enabled)tab(true);
+  loadScenes().catch(err);
+  if(shelfEnabled&&Object.keys(bindings).length)checkAssignedVoices();
 })().catch(err);
 
 let shelfProfiles=[], activeRound=null;
-const shelf=(action,args={})=>request("/api/shelf/"+action,args);
+const shelf=(action,args={})=>request("/api/shelf/"+action,args,AbortSignal.timeout(12000));
 const getVoice=()=>shelfProfiles.find(p=>p.id===$("#savedVoice").value);
 function voiceStatus(){
   $("#manualReview").checked=false;
@@ -155,16 +168,38 @@ $("#bindSpeaker").onchange=()=>{
   $("#manualReview").checked=false;
 };
 async function refreshShelf(id){
-  const s=await shelf("library");shelfProfiles=s.profiles;const list=$("#savedVoice");
+  const check=++voiceCheck;
+  const s=await shelf("library");if(check!==voiceCheck)return;
+  bindings=s.bindings;showVoiceReadiness(s.readiness);
+  shelfProfiles=s.profiles;const list=$("#savedVoice");
   list.replaceChildren();
   for(const p of s.profiles)option(list,p.id,p.name+" · "+(p.ready?"ready":p.approval));
   if(id)list.value=id;
   voiceStatus();
-  const labels=Object.entries(s.bindings).map(([c,v])=>cast.find(x=>x.id===c)?.name+": "+s.profiles.find(p=>p.id===v.profile)?.name);
-  window.voxLive.configure(liveEnabled,cast.map(c=>{const bound=s.bindings[c.id];const p=bound&&s.profiles.find(v=>v.id===bound.profile);return p?{...c,voice:"Approved voice: "+p.name,approved:true}:c;}),testVoices);
+  const labels=Object.entries(s.readiness).map(([c,v])=>cast.find(x=>x.id===c)?.name+": "+(v.state==="ready"?v.name:"unavailable"));
   notice(labels.length?"Bound: "+labels.join(" · "):"Choose a voice from the shelf.");
 }
-$("#shelfTab").onclick=()=>{tab(false);$("#sceneView").hidden=true;$("#shelfView").hidden=false;$("#sceneTab").setAttribute("aria-pressed","false");$("#shelfTab").setAttribute("aria-pressed","true");refreshShelf($("#savedVoice").value).catch(err);};
+async function checkAssignedVoices(){
+  const check=++voiceCheck;
+  try{
+    const s=await shelf("library");
+    if(check!==voiceCheck)return;
+    bindings=s.bindings;showVoiceReadiness(s.readiness);
+  }catch{
+    if(check===voiceCheck)showVoiceReadiness(Object.fromEntries(Object.keys(bindings).map(c=>[c,{state:"unavailable"}])));
+  }
+}
+function openShelf(speaker){
+  tab(false);$("#sceneView").hidden=true;$("#shelfView").hidden=false;
+  if(speaker)$("#bindSpeaker").value=speaker;
+  $("#manualReview").checked=false;
+  $("#sceneTab").setAttribute("aria-pressed","false");$("#shelfTab").setAttribute("aria-pressed","true");
+  $("#shelfHeading").tabIndex=-1;$("#shelfHeading").focus();
+  refreshShelf($("#savedVoice").value).catch(err);
+}
+$("#shelfTab").onclick=()=>openShelf();
+$("#openVoiceShelf").onclick=()=>openShelf($("#talkSpeaker").value);
+$("#talkTab").addEventListener("click",()=>{if(shelfEnabled&&Object.keys(bindings).length)checkAssignedVoices();});
 $("#shelfRefresh").onclick=()=>refreshShelf($("#savedVoice").value).catch(err);
 $("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!p?.ready){notice("Select a ready voice. Listen and approve a take in Voice Shelf first.");return;}
   try{

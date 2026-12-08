@@ -1,0 +1,39 @@
+"use strict";
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+(async()=>{
+  const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
+  const b=await chromium.launch({executablePath:h?await h.executablePath():process.env.CHROMIUM,
+    args:[...(h?.args??[]),"--no-sandbox"]});
+  try {
+    const p=await b.newPage({viewport:{width:390,height:844}});
+    const errors=[];p.on("pageerror",e=>errors.push(e.message));
+    await p.addInitScript(()=>{
+      window.micRequests=0;
+      navigator.mediaDevices.getUserMedia=()=>{window.micRequests++;throw Error("Unexpected mic");};
+    });
+    await p.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4316");
+    await p.locator("#talkView").waitFor({state:"visible"});
+    assert.equal(await p.locator("#talkSpeaker").inputValue(),"dexgpt");
+    assert.equal(await p.locator("#liveStart").isDisabled(),true);
+    await p.getByRole("button",{name:"Chat by text",exact:true}).click();
+    for(const [input,reply] of [["Check the receipt.", "Receipt checked. The useful part is intact."],
+      ["And where is it?", "The first receipt is still on the desk."]]){
+      await p.locator("#liveTranscriptInput").fill(input);
+      await p.getByRole("button",{name:"Send text",exact:true}).click();
+      await p.getByText(reply,{exact:true}).waitFor();
+    }
+    assert.equal(await p.evaluate(()=>window.micRequests),0);
+    await p.getByRole("button",{name:"End text conversation"}).click();
+    await p.locator("#talkSpeaker").selectOption("tiger");
+    await p.getByRole("button",{name:"Set up voice",exact:true}).click();
+    await p.locator("#shelfView").waitFor({state:"visible"});
+    assert.equal(await p.locator("#bindSpeaker").inputValue(),"tiger");
+    assert.equal(await p.locator("#manualReview").isChecked(),false);
+    await p.getByRole("button",{name:"Live Talk",exact:true}).click();
+    assert.equal(await p.locator("#talkSpeaker").inputValue(),"tiger");
+    assert.equal(await p.locator("#liveStart").isDisabled(),true);
+    assert.deepEqual(errors,[]);
+    console.log("PASS: DexGPT cold entry, two text turns, no microphone, exact Tiger setup handoff.");
+  } finally { await b.close(); }
+})().catch(e=>{console.error(e);process.exitCode=1;});

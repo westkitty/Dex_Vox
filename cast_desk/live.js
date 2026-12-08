@@ -7,7 +7,7 @@
     turnEnd = $("liveTurnEnd"), deviceHint = $("liveDeviceHint");
   const media = navigator.mediaDevices;
   let run = null, available = false, character = null, cast = [], busy = false,
-    testVoices = false, deviceRevision = 0, viewRevision = 0;
+    testVoices = false, shelfAvailable = false, deviceRevision = 0, viewRevision = 0;
   const supported = () => !!(window.AudioContext && window.AudioWorkletNode && media?.getUserMedia);
   const outputSupported = () => !!window.AudioContext?.prototype.setSinkId;
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -36,10 +36,15 @@
     $("liveVoice").textContent = c?.role || "";
     $("liveVoiceSource").textContent = c?.voice || "";
     start.hidden = !!run; end.hidden = !run;
+    $("openVoiceShelf").hidden = !!run || busy || !shelfAvailable || !c || voiceReady() || c.voiceState === "checking";
+    $("openLiveText").textContent = run ? "Switch to text (mic off)" : "Chat by text";
     start.disabled = !available || !supported() || busy || !voiceReady();
     if (!run && !busy) show("Mic off", available
       ? supported()
-        ? voiceReady() ? "Mic off. Start when you’re ready." : "Mic off. Assign a voice you have approved by ear in Voice Shelf."
+        ? voiceReady() ? "Mic off. Start when you’re ready."
+          : c?.voiceState === "checking" ? "Mic off. Checking the saved voice…"
+          : c?.voiceState === "unavailable" ? "Mic off. The assigned voice is unavailable. Recheck Voice Shelf or chat by text."
+          : "Mic off. No approved voice assigned. Chat by text now, or set up a voice."
         : "This browser can’t open live microphone audio."
       : "Live Talk is not configured on this computer.");
   }
@@ -366,7 +371,9 @@
   window.addEventListener("focus", enumerateDevices);
   window.addEventListener("pagehide", () => { viewRevision++; stopRun(null, true); });
   window.voxLive = {
-    configure(enabled,cards,fixture=false) { available=enabled; cast=cards; testVoices=fixture; refresh(); },
+    configure(enabled,cards,fixture=false,shelfEnabled=false) {
+      available=enabled; cast=cards; testVoices=fixture; shelfAvailable=shelfEnabled; refresh();
+    },
     character(id) {
       if (character === id) return;
       viewRevision++; stopRun(); character=id; refresh(); emit("character",id);

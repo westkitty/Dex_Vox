@@ -42,7 +42,7 @@ class LiveUpgrades(unittest.TestCase):
         s.transcript_mode()
         with self.assertRaises(Problem):
             s.submit(PCM)
-        s.last_turn_mono=0
+        s.last_turn_mono=None
         s.submit_text("New line after microphone off.")
         reply=self.wait(s,"transcript")
         self.assertEqual(reply["input"],"New line after microphone off.")

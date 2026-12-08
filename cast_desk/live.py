@@ -163,7 +163,7 @@ class LiveSession:
         self.pending=None
         self.last_use=time.monotonic()
         self.work=ThreadPoolExecutor(max_workers=1,thread_name_prefix="dex-live")
-        self.last_turn_mono=0
+        self.last_turn_mono=None
 
     def _event(self, kind, gen, **data):
         with self.cv:
@@ -209,7 +209,7 @@ class LiveSession:
     def _submit(self, value):
         with self.cv:
             if self.done:raise Problem("Conversation is closed.")
-            if time.monotonic()-self.last_turn_mono<.34:
+            if self.last_turn_mono is not None and time.monotonic()-self.last_turn_mono<.34:
                 raise Problem("Wait a moment before sending another utterance.")
             self.last_turn_mono=time.monotonic()
             gen=self._interrupt()
@@ -242,7 +242,10 @@ class LiveSession:
                 return
             text=dialogue(text[:700])
             self._event("thinking",gen)
-            prompt=(self.settings.get("prompt") or CAST[self.character]["persona"])+" Speak briefly, in natural sentences. You are having a voice conversation; no gestures, markdown, or stage directions."
+            prompt=(self.settings.get("prompt") or CAST[self.character]["persona"])
+            prompt+=(" This is a text chat. Reply directly and concisely."
+                     if self.text_only else
+                     " Speak briefly, in natural sentences. You are having a voice conversation; no gestures, markdown, or stage directions.")
             if self.recap and not self.no_history:
                 prompt+="\nOwner-authored continuity notes: "+self.recap
             messages=[{"role":"system","content":prompt}]

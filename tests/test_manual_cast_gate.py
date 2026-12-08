@@ -49,6 +49,31 @@ class ManualGate(unittest.TestCase):
             self.assertNotIn("dex_shelf_bind",names)
         finally:app.close()
 
+    def test_shelf_status_agrees_with_live_preflight(self):
+        studio=Studio(self.tmp.name)
+        fx=DexFixture()
+        studio.shelf=Shelf(studio,31337,request=fx)
+        app=App(studio,model="test",whisper="/fixture")
+        try:
+            status=lambda:app.routes("/api/shelf/library",{})["readiness"]
+            self.assertEqual(status(),{})
+            studio.shelf.bind("dexgpt","ready-voice","a"*16,True)
+            self.assertEqual(status()["dexgpt"],{"state":"ready","name":"Ready Voice"})
+            self.assertTrue(app.live.backend.preflight("dexgpt"))
+            valid=fx.profiles["ready-voice"]
+            for replacement in ({**valid,"fingerprint":"b"*16},
+                                {**valid,"preferred_engine":"alternate"},
+                                {**valid,"readiness":{"ready":False}},None):
+                with self.subTest(replacement=replacement):
+                    if replacement is None:
+                        fx.profiles.pop("ready-voice")
+                    else:
+                        fx.profiles["ready-voice"]=replacement
+                    self.assertEqual(status()["dexgpt"],{"state":"unavailable"})
+                    with self.assertRaises(Problem):
+                        app.live.backend.preflight("dexgpt")
+        finally:app.close()
+
     def test_tiger_never_falls_back_and_owner_route_is_exclusive(self):
         studio=Studio(self.tmp.name,test_voices=True)
         fx=DexFixture();studio.shelf=Shelf(studio,31337,request=fx)

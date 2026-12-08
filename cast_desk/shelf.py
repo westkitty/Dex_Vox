@@ -227,13 +227,19 @@ class Shelf:
         audio_info(b)
         return b
 
+    def matches_binding(self, bound, profile):
+        return bool(profile and (self.s.test_voices or bound.get("reviewed") == 1)
+                    and profile["ready"] and profile["id"] == bound["profile"]
+                    and profile["engine"] == bound["engine"]
+                    and profile["fingerprint"] == bound["fingerprint"])
+
     def validate_binding(self,bound):
         if not self.s.test_voices and not bound.get("reviewed"):
             raise Problem("No human-approved voice is assigned.")
         self.verify()
         pid=bound["profile"]
         p=self.brief(self.api("/api/voice/profiles/"+key(pid)).get("profile"))
-        if not p["ready"] or p["id"]!=pid or p["engine"]!=bound["engine"] or p["fingerprint"]!=bound["fingerprint"]:
+        if not self.matches_binding(bound, p):
             raise Problem("Pinned DexDiffusion voice changed or is not ready. No substitute was used.")
         return p
 

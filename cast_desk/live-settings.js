@@ -16,7 +16,7 @@
   const msg=el("p");msg.setAttribute("role","status");
   const models=field(root,"Ollama model for this session","select","liveModel");
   const defaultOpt=el("option","Configured default");defaultOpt.value="";models.append(defaultOpt);
-  let character=null, session=null, textRun=null, lastReceipt=null, loadedRecaps=[], profileSerial=0;
+  let character=null, session=null, textRun=null, textStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
   const modelInfo=el("p","No model loaded by this screen.");root.append(modelInfo);
   button(root,"List installed models",wrap(async()=>{
     const names=await api("live/models");
@@ -72,8 +72,17 @@
     if(!lastReceipt)throw Error("End a microphone call before exporting.");
     download("dex-vox-timing.json",lastReceipt);
   }));exportReceipt.disabled=true;
-  const textSection=el("details");textSection.append(el("summary","Continue without audio"));root.append(textSection);
-  button(textSection,"Start or switch to text",wrap(startText));
+  const textSection=el("details");textSection.className="secondary";textSection.append(el("summary","Continue without audio"));byId("textConversation").append(textSection);
+  const textStatus=el("p");textStatus.setAttribute("role","status");textSection.append(textStatus);
+  byId("openLiveText").onclick=async()=>{
+    textSection.open=true;
+    byId("openLiveText").disabled=true;
+    try{await startText();}catch(error){textStatus.textContent=error.message;}
+    finally{byId("openLiveText").disabled=false;}
+  };
+  button(textSection,"Start or switch to text",async()=>{
+    try{await startText();}catch(error){textStatus.textContent=error.message;}
+  });
   const form=el("form");form.hidden=true;
   const text=field(form,"Message","textarea","liveTranscriptInput");text.maxLength=700;text.required=true;
   const send=el("button","Send text");form.append(send);
@@ -104,25 +113,31 @@
     recap.value=loadedRecaps.some(d=>d.id===choice)?choice:"";paintRecap();
   }
   async function startText(){
-    if(textRun)return;
+    if(textRun){text.focus();return;}
+    if(textStarting)return;
     const speaker=needCharacter();
-    const result=session?.session && window.voxLive.toTranscript
-      ? await window.voxLive.toTranscript()
-      : await api("live/start",{speaker,...window.voxLive.selectedOptions(),text_only:true});
-    if(speaker!==character){await api("live/close",{session:result.session});return;}
-    const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false};
-    textRun=run;form.hidden=false;log.replaceChildren();
-    msg.textContent="Transcript only. Microphone and voice playback are off.";text.focus();
-    pollText(run);
+    const pane=byId("talkView");
+    textStarting=true;textStatus.textContent="Opening local text chat…";
+    try{
+      const result=session?.session && window.voxLive.toTranscript
+        ? await window.voxLive.toTranscript()
+        : await api("live/start",{speaker,...window.voxLive.selectedOptions(),text_only:true});
+      if(speaker!==character||pane.hidden){await api("live/close",{session:result.session});return;}
+      const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false};
+      textRun=run;form.hidden=false;log.replaceChildren();
+      textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
+      pollText(run);
+    }finally{textStarting=false;}
   }
-  form.onsubmit=wrap(async e=>{
+  form.onsubmit=async e=>{
     e.preventDefault();const run=textRun;if(!run||run.sending)return;
     run.sending=true;send.disabled=true;
     try{
       const accepted=await api("live/text",{session:run.session,text:text.value});
-      run.generation=accepted.turn;text.value="";
-    }finally{run.sending=false;send.disabled=false;}
-  });
+      if(run===textRun){run.generation=accepted.turn;text.value="";}
+    }catch(error){if(run===textRun)textStatus.textContent=error.message;}
+    finally{run.sending=false;send.disabled=false;}
+  };
   async function pollText(run){
     try{
       while(textRun===run){
@@ -137,17 +152,21 @@
             log.append(el("p","You: "+event.input),el("p",event.reply));
             while(log.childElementCount>12)log.firstElementChild.remove();
           }
-          if(event.type==="error")msg.textContent=event.detail;
+          if(event.type==="error")textStatus.textContent=event.detail;
         }
       }
-    }catch(e){if(textRun===run)msg.textContent=e.message;}
-    if(textRun===run)await endText();
+    }catch(e){if(textRun===run){textStatus.textContent=e.message;await endText(true);}}
+    if(textRun===run){textStatus.textContent="Text chat ended. Start a new conversation when you’re ready.";await endText(true);}
   }
-  async function endText(){
+  async function endText(keepStatus=false){
     const run=textRun;textRun=null;form.hidden=true;log.replaceChildren();text.value="";
+    if(keepStatus!==true)textStatus.textContent="";
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
-  window.addEventListener("vox:character",e=>{character=e.detail;endText();loadProfile("").catch(error=>{msg.textContent=error.message;});});
+  window.addEventListener("vox:character",e=>{
+    character=e.detail;endText();loadedRecaps=[];recap.replaceChildren();paintRecap();
+    loadProfile("").catch(error=>{msg.textContent=error.message;});
+  });
   window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();});
   window.addEventListener("vox:away",()=>{endText();});
   window.addEventListener("vox:receipt",e=>{if(Array.isArray(e.detail)){lastReceipt=e.detail;exportReceipt.disabled=false;}});

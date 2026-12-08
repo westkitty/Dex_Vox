@@ -68,6 +68,13 @@ class TestConversation(unittest.TestCase):
         time.sleep(.35)
         self.session.submit(PCM);self.wait_for(self.session,"drained")
         self.assertEqual(len(self.backend.inputs[-1]),2)
+    def test_first_turn_does_not_depend_on_system_clock_epoch(self):
+        from unittest.mock import patch
+        with patch("cast_desk.live.time.monotonic",return_value=.01):
+            self.assertGreater(self.session.submit(PCM)["turn"],0)
+            with self.assertRaisesRegex(Problem,"Wait a moment"):
+                self.session.submit(PCM)
+
     def test_gated_pcm_and_explicit_close(self):
         with self.assertRaises(Problem):self.session.submit(b"no")
         with self.assertRaises(Problem):self.session.poll(100,0)

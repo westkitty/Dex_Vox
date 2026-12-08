@@ -46,11 +46,12 @@
       </div>
       <div class="channel-copy"><h3 id="liveIdentity">Choose a character</h3>
        <p id="liveStatus" role="status" aria-live="polite" data-phase="Mic off">Mic off. Start when you’re ready.</p>
-       <div class="channel-actions"><button id="liveStart" class="primary">Start conversation</button><button id="liveFinishTurn" hidden>Finish turn</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button></div>
+       <div class="channel-actions"><button id="liveStart" class="primary" disabled>Start conversation</button><button id="openLiveText" type="button" disabled>Chat by text</button><button id="openVoiceShelf" type="button" hidden>Set up voice</button><button id="liveFinishTurn" hidden>Finish turn</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button></div>
       </div>
     </section>
   </div>
-  <details class="secondary"><summary>Type a message instead</summary><p>Separate from Live Talk. Use this when a microphone isn’t available.</p>
+  <div id="textConversation"></div>
+  <details class="secondary" id="spokenText"><summary>Type a message and hear a spoken reply</summary><p>Optional. This route uses the assigned voice. For silent text, choose Chat by text above.</p>
     <form id="talk"><button id="newTalk" type="button">New text conversation</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send</button></form><p id="talkReply" aria-live="polite"></p></details>
 </section>
 <section id="sceneView" aria-labelledby="deskHeading">
