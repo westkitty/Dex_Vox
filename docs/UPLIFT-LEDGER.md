@@ -3,12 +3,12 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **16 verified**, **26 implemented with acceptance still open**, **38 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **18 verified**, **26 implemented with acceptance still open**, **36 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
 | U01 | Living Chamber: state-driven SVG geometry | implemented | State-driven geometry in live.js and desk.css; full visual re-review pending. |
-| U02 | Character-specific typography, geometry and accents | pending | Switch presentation without changing voice |
+| U02 | Character-specific typography, geometry and accents | verified | All five built-in cast members have distinct chamber geometry and name accents. Chromium verifies narrow/desktop contrast, Migraine Mode, reduced motion, and no mic side effects. |
 | U03 | Real microphone RMS meter, reuse existing calculation | implemented | live.js reuses existing RMS and updates the meter at most 10 Hz; physical clipping test pending. |
 | U04 | Immersive conversation mode | pending | Controls remain reachable; leaving releases capture |
 | U05 | Sticky Interrupt/End transport | implemented | Sticky active transport in index.html and desk.css. |
@@ -31,11 +31,11 @@ Current source tally: **16 verified**, **26 implemented with acceptance still op
 | E02 | Scripted conversation rehearsal runner | verified | Versioned local fixture CLI runs the actual session state machine for discard/correct, hold and no-history. No production profile, engine, microphone, or network access. |
 | E03 | Voice quality laboratory | implemented | Check selected audio measures duration, sample peak/RMS, full-scale sample count and quiet sections from exact source WAV without changes. Browser and numerical fixtures pass; listening/likeness judgment remains human. |
 | E04 | Stage latency profiler | implemented | Live diagnostics captures worker wait, ASR, first model delta, first synthesis, first chunk, browser poll/decode/schedule and output estimate. Hardware benchmark pending. |
-| E05 | Adaptive silence detection | pending | Compare fixed vs bounded adaptive timing; reject premature endings |
+| E05 | Adaptive silence detection | implemented | Experimental and opt-in, not default. Bounded synthetic traces and microphone fixture distinguish a 600 ms hesitation from turn end; physical latency and false-end rates remain unverified. |
 | E06 | Explicit acoustic calibration | pending | Noise floor, clipping, levels; no retained audio by default |
 | E07 | Echo diagnostics | pending | Report actual device settings; physical loopback test before relaxing safeguards |
 | E08 | Explicit conversation bookmarks | pending | Character isolation, deletion, no-history enforcement |
-| E09 | Continuity editor | implemented | Named recaps and explicit per-session selection; search and revision history remain. |
+| E09 | Continuity editor | verified | Search, preview, bounded revisions and restore tested in private profile/Chromium fixtures. Explicit next-call activation; no-history never recalls notes. |
 | E10 | Multi-character roundtable | pending | One input and active speaker; isolated personas, global interrupt |
 | E11 | Director Mode | pending | Manual order, turn limits, pause/resume; no runaway loops |
 | E12 | Script import | verified | JSON v1 preview is read-only; bounded validation, atomic commit and idempotent retry with rollback tests. |
