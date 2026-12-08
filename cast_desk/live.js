@@ -6,6 +6,16 @@
     micDevice = $("liveMicDevice"), outputDevice = $("liveOutputDevice"),
     turnEnd = $("liveTurnEnd"), deviceHint = $("liveDeviceHint");
   const media = navigator.mediaDevices;
+  const transport=$("voiceTransport"), readout=$("activeReadout"), meter=$("micLevel"), clock=$("liveSessionClock");
+  const quiet=$("quietDisplay");
+  try { quiet.checked=localStorage.getItem("dex-vox-migraine")==="1"; } catch {}
+  function applyQuiet() { document.documentElement.toggleAttribute("data-quiet-display",quiet.checked); }
+  applyQuiet();
+  quiet.onchange=()=>{applyQuiet();try {localStorage.setItem("dex-vox-migraine",quiet.checked?"1":"0");} catch {}};
+  function stamp(s) {
+    const sec=Math.max(0,Math.floor((performance.now()-s.opened)/1000));
+    clock.textContent=Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
+  }
   let run = null, available = false, character = null, cast = [], busy = false,
     testVoices = false, shelfAvailable = false, deviceRevision = 0, viewRevision = 0;
   const supported = () => !!(window.AudioContext && window.AudioWorkletNode && media?.getUserMedia);
@@ -24,6 +34,7 @@
   const valid = (s, epoch, turn = s.generation) => s === run && epoch === s.gate && turn === s.generation;
   function show(phase, detail = "") {
     state.dataset.phase = phase;
+    document.querySelector(".channel").dataset.phase=phase;
     state.textContent = detail || phase;
     interrupt.hidden = !run;
     interrupt.disabled = !["Thinking","Speaking","Transcribing"].includes(phase);
@@ -32,11 +43,15 @@
   function voiceReady() { return (testVoices && character!=="tiger") || cast.find(x => x.id === character)?.approved === true; }
   function refresh() {
     const c = cast.find(x => x.id === character);
+    $("talkView").dataset.character=character||"";
+    transport.toggleAttribute("data-active",!!run);
+    readout.hidden=!run;
     $("liveIdentity").textContent = c ? c.name : "Choose a character";
     $("liveVoice").textContent = c?.role || "";
     $("liveVoiceSource").textContent = c?.voice || "";
     start.hidden = !!run; end.hidden = !run;
     $("openVoiceShelf").hidden = !!run || busy || !shelfAvailable || !c || voiceReady() || c.voiceState === "checking";
+    $("openLiveText").classList.toggle("primary",!run&&(!voiceReady()||!supported()));
     $("openLiveText").textContent = run ? "Switch to text (mic off)" : "Chat by text";
     start.disabled = !available || !supported() || busy || !voiceReady();
     if (!run && !busy) show("Mic off", available
@@ -61,7 +76,7 @@
     s.chunk = null; s.pre = []; s.loud = 0; s.quiet = 0; s.lastVoice = null;
   }
   function detach(s) {
-    run = null; s.gate++; clearAudio(s); clearCapture(s);
+    run = null; clearInterval(s.clockTimer);meter.value=0; s.gate++; clearAudio(s); clearCapture(s);
     s.tap.port.onmessage = null;
     s.mic.disconnect(); s.tap.disconnect();
     s.stream.getTracks().forEach(track => track.stop());
@@ -174,6 +189,15 @@
     const phase = state.dataset.phase;
     let energy = 0; for (const sample of frame) energy += sample * sample;
     const rms = Math.sqrt(energy / frame.length) / 32768;
+    const now=performance.now();
+    if(now-s.lastMeter>=100&&!document.hidden){
+      s.lastMeter=now;
+      meter.value=Math.min(1,rms*3);
+      const clipping=frame.some(v=>Math.abs(v)>=32600);
+      const label=clipping?"Clipping":rms>.018?"Signal":"Quiet";
+      const level=$("micLevelState");
+      if(level.textContent!==label)level.textContent=label;
+    }
     const playing = phase === "Speaking" || s.nodes.size > 0;
     if (playing && !phones.checked) { s.loud = 0; s.pre = []; return; }
     s.pre.push(frame); if (s.pre.length > 9) s.pre.shift();
@@ -327,6 +351,9 @@
       const s = {audio,stream,token,model:live.model,mic,tap,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
         control:Promise.resolve(),floor:.004,loud:0,quiet:0,pre:[],chunk:null,lastVoice:null,turnVoice:null,
         playhead:audio.currentTime,firstStart:null,received:0,finish:null};
+      s.opened=performance.now(); s.lastMeter=-Infinity; stamp(s);
+      meter.value=0; $("micLevelState").textContent="Quiet";
+      s.clockTimer=setInterval(()=>stamp(s),1000);
       run = s; tap.port.onmessage = e => onSpeech(s,e.data);
       for (const track of stream.getTracks()) track.addEventListener("ended", () =>
         trackEnd(s, "Microphone disconnected. Choose a device and start again."));

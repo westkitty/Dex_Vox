@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from .mic import transcribe
+from .runtime import RuntimeStatus
 from .profiles import ProfileStore
 from .shelf import Shelf
 from .live import LiveBackend, LiveDesk, MAX_MIC
@@ -77,6 +78,7 @@ class App:
         self.talking = threading.Lock()
         studio.recover()
         self.worker_thread=threading.Thread(target=self.worker,daemon=True)
+        self.runtime = RuntimeStatus(self, HERE.parent)
         self.worker_thread.start()
         self.wake.set()
 
@@ -84,6 +86,7 @@ class App:
         self.stop.set()
         self.wake.set()
         self.live.shutdown()
+        self.runtime.close()
         self.worker_thread.join(timeout=2)
 
     def worker(self):
@@ -154,7 +157,7 @@ class App:
             if action=="text":return session.submit_text(a["text"])
             if action=="transcript-mode":return session.transcript_mode()
             if action=="diagnostics":
-                result=session.diagnostics()
+                result={**session.diagnostics(),"runtime":self.runtime.identity()}
                 try:
                     result["loaded"]=session.backend.loaded(session.model) if session.model else None
                 except Problem:
@@ -340,6 +343,10 @@ class Handler(BaseHTTPRequestHandler):
             if path in static:
                 f, mime = static[path]
                 return self.payload(200, (HERE / f).read_bytes(), mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
+            if path == "/api/health":
+                return self.json(200, app.runtime.identity())
+            if path == "/api/readiness":
+                return self.json(200, app.runtime.readiness())
             if path == "/api/cast":
                 return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "live_requirements":{"model_configured":bool(app.model),"whisper_configured":bool(app.whisper)}, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
             if path == "/api/scenes":

@@ -239,3 +239,37 @@ $("#audition").onsubmit=async e=>{e.preventDefault();const p=getVoice();const b=
   $("#checkRound").hidden=false;await roundStatus();
 }catch(e){err(e);}finally{b.disabled=false;}};
 $("#checkRound").onclick=()=>roundStatus().catch(err);
+
+const services=$("#serviceReadiness"), serviceResults=$("#serviceResults");
+const componentNames={ollama:"Local model",asr:"Speech recognition",voice_shelf:"Voice Shelf"};
+const serviceLabels={available:"Available",configured:"Configured; not tested with audio",checking:"Checking…",
+  not_configured:"Not configured",model_missing:"Configured model not found",runtime_missing:"Speech runtime not installed",
+  unavailable:"Not responding"};
+let statusRevision=0;
+async function refreshServices(){
+  const version=++statusRevision;
+  const button=$("#serviceRefresh");button.disabled=true;
+  try {
+    for(let i=0;i<4;i++){
+      const r=await request("/api/readiness",undefined,AbortSignal.timeout(3500));
+      if(version!==statusRevision||!services.open)return;
+      const rows=[];
+      for(const [name,label] of Object.entries(componentNames)){
+        const service=r.services[name];
+        rows.push(node("dt",label),node("dd",serviceLabels[service?.state]||"Unknown"));
+      }
+      serviceResults.replaceChildren(...rows);
+      if(!Object.values(r.services).some(x=>x.state==="checking"))return;
+      if(i<3)await wait(600);
+    }
+  } catch {
+    if(version===statusRevision)serviceResults.replaceChildren(node("dt","App connection"),node("dd","No response. Reopen Dex Vox or use Refresh checks."));
+  } finally {
+    if(version===statusRevision)button.disabled=false;
+  }
+}
+services.ontoggle=()=>{
+  if(services.open)refreshServices();
+  else {statusRevision++;$("#serviceRefresh").disabled=false;}
+};
+$("#serviceRefresh").onclick=refreshServices;

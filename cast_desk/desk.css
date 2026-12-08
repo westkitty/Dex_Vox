@@ -22,3 +22,19 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 .approval-check{width:100%;min-height:44px;color:var(--ink);font-size:.93rem}.approval-check input{accent-color:var(--gold);width:1.15rem;height:1.15rem;flex:none}
 
 .live-settings{display:grid;gap:.35rem;min-width:0}.live-settings>label{font-size:.86rem;color:var(--muted);margin-top:.35rem}.live-settings select{width:100%;min-width:0}.live-settings #liveDeviceHint{margin:.25rem 0 .5rem}.live-settings #liveAdvancedSettings{min-width:0}
+
+/* The transport is outside the chamber so it stays reachable on long calls. */
+#voiceTransport{margin:0 0 .75rem;justify-content:flex-start}
+#voiceTransport[data-active]{position:sticky;z-index:2;top:.45rem;padding:.45rem .6rem;background:var(--stone);border:1px solid var(--line);border-radius:7px}
+.active-readout{display:flex;align-items:center;justify-content:center;gap:.6rem;flex-wrap:wrap;color:var(--muted);font-size:.85rem}
+.active-readout meter{width:clamp(4rem,16vw,8rem);vertical-align:middle;accent-color:var(--cool)}
+#liveSessionClock{font-variant-numeric:tabular-nums}
+.service-readout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:.45rem .6rem;font-size:.82rem}
+.service-readout dd{margin:0;color:var(--muted);overflow-wrap:anywhere}
+:root[data-quiet-display] .channel-art{display:none}
+:root[data-quiet-display] .channel{grid-template-rows:auto;min-height:10rem}
+:root[data-quiet-display] *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+#talkView[data-character="tiger"] .channel-art{color:#8d9dba}
+#talkView[data-character="dexgpt"] .channel-art{color:#878b86}
+.channel[data-phase="Transcribing"] .channel-core,.channel[data-phase="Connecting"] .channel-core{fill:var(--cool)}
+.channel[data-phase="Thinking"] .channel-core{fill:var(--gold)}

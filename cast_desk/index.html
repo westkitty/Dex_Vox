@@ -14,11 +14,16 @@
 <main id="workspace">
 <p id="notice" role="status" aria-live="polite"></p>
 <section id="talkView" hidden aria-labelledby="liveHeading">
-  <div class="intro"><h2 id="liveHeading">Voice Chamber</h2><p>Pick a character and speak naturally. Nothing listens until you start.</p></div>
+  <div class="intro"><h2 id="liveHeading">Voice Chamber</h2><p>Talk or type to a character. The microphone stays off until you start a call.</p></div>
+  <div class="channel-actions" id="voiceTransport"><button id="liveStart" class="primary" disabled>Start conversation</button><button id="openLiveText" type="button" disabled>Chat by text</button><button id="openVoiceShelf" type="button" hidden>Set up voice</button><button id="liveFinishTurn" hidden>Finish turn</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button></div>
   <div class="chamber">
     <section class="castChoice"><label for="talkSpeaker">Character</label><select id="talkSpeaker"></select>
-      <p id="liveVoice"></p><p id="liveVoiceSource"></p><p id="runtimeRequirements" class="hint" role="status"></p>
+      <p id="liveVoice"></p>
+      <details class="privacy" id="serviceReadiness"><summary>Check local services</summary>
+        <dl id="serviceResults" class="service-readout"></dl><button type="button" id="serviceRefresh">Refresh checks</button>
+      </details><p id="liveVoiceSource"></p><p id="runtimeRequirements" class="hint" role="status"></p>
 
+      <label class="headphone"><input id="quietDisplay" type="checkbox">Migraine mode</label>
       <label class="headphone"><input id="liveHeadphones" type="checkbox">I’m using headphones</label>
       <p class="hint">Headphones let you interrupt by speaking. On speakers, use the Interrupt button to avoid echo.</p>
       <details class="privacy" id="liveSettings">
@@ -46,7 +51,10 @@
       </div>
       <div class="channel-copy"><h3 id="liveIdentity">Choose a character</h3>
        <p id="liveStatus" role="status" aria-live="polite" data-phase="Mic off">Mic off. Start when you’re ready.</p>
-       <div class="channel-actions"><button id="liveStart" class="primary" disabled>Start conversation</button><button id="openLiveText" type="button" disabled>Chat by text</button><button id="openVoiceShelf" type="button" hidden>Set up voice</button><button id="liveFinishTurn" hidden>Finish turn</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button></div>
+       <div class="active-readout" id="activeReadout" hidden>
+         <label for="micLevel">Mic <meter id="micLevel" min="0" max="1" low=".02" high=".7" optimum=".06" value="0"></meter></label>
+         <span id="micLevelState">Quiet</span><time id="liveSessionClock" aria-label="Elapsed call time">0:00</time>
+       </div>
       </div>
     </section>
   </div>

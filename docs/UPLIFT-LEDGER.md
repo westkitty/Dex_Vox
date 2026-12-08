@@ -1,0 +1,87 @@
+# Dex Vox uplift ledger
+
+Reference baseline: `e4e08b9`, first live text-capable deployment.
+Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
+
+| ID | Scope | Status | Code or current evidence |
+|---|---|---|---|
+| U01 | Living Chamber: state-driven SVG geometry | implemented | State-driven geometry in live.js and desk.css; full visual re-review pending. |
+| U02 | Character-specific typography, geometry and accents | pending | Switch presentation without changing voice |
+| U03 | Real microphone RMS meter, reuse existing calculation | implemented | live.js reuses existing RMS and updates the meter at most 10 Hz; physical clipping test pending. |
+| U04 | Immersive conversation mode | pending | Controls remain reachable; leaving releases capture |
+| U05 | Sticky Interrupt/End transport | implemented | Sticky active transport in index.html and desk.css. |
+| U06 | Compact workspace navigation | pending | Preserve Live Talk, Voice Shelf, Recording Desk routing |
+| U07 | Explicit conversation phases | implemented | Live status and SVG share one existing transport state. |
+| U08 | Service connection/readiness indicator | implemented | Passive service readout in desk.js and /api/readiness. |
+| U09 | Monotonic session clock | implemented | Live clock uses performance.now and is cleared on detach. |
+| U10 | Searchable Voice Shelf | pending | Show fingerprints, bindings, approval and missing profiles |
+| U11 | Improved reference/candidate A/B audition | pending | Synchronized positions, clear attribution, manual approval |
+| U12 | Sample-accurate recording timeline | pending | Match exported WAV offsets and pauses |
+| U13 | Contextual settings | pending | Audio, conversation, character, privacy; no lost settings |
+| U14 | Keyboard command palette | pending | Central command registry, disabled unavailable actions, no implicit mic capture |
+| U15 | Persistent low-stimulation Migraine Mode | verified | tests/viewport_browser.cjs: persists on reload; separate reduced-motion CSS. |
+| U16 | Responsive layout | implemented | tests/viewport_browser.cjs: four widths checked, zoom still pending. |
+| U17 | Typography and spacing hierarchy | pending | Preserve Chamber identity; readable controls and diagnostics |
+| U18 | Useful empty states | implemented | No-voice cold path: Chat by text, exact slot setup, no stand-in; other workspaces pending. |
+| U19 | Structured actionable errors | pending | Specific permission, network, engine and rendering recovery |
+| U20 | Accessibility | pending | Keyboard-only journeys, focus, semantic controls, announcements, contrast |
+| E01 | Voice integrity monitor/history | implemented | Shared exact fingerprint/engine/readiness predicate; longitudinal history pending. |
+| E02 | Scripted conversation rehearsal runner | pending | Isolated scenarios; production profiles unchanged |
+| E03 | Voice quality laboratory | pending | Duration, clipping, loudness, silence; human likeness review |
+| E04 | Stage latency profiler | pending | ASR, first token, synthesis, transfer, decode, audible onset |
+| E05 | Adaptive silence detection | pending | Compare fixed vs bounded adaptive timing; reject premature endings |
+| E06 | Explicit acoustic calibration | pending | Noise floor, clipping, levels; no retained audio by default |
+| E07 | Echo diagnostics | pending | Report actual device settings; physical loopback test before relaxing safeguards |
+| E08 | Explicit conversation bookmarks | pending | Character isolation, deletion, no-history enforcement |
+| E09 | Continuity editor | pending | Search, revisions, preview, explicit activation |
+| E10 | Multi-character roundtable | pending | One input and active speaker; isolated personas, global interrupt |
+| E11 | Director Mode | pending | Manual order, turn limits, pause/resume; no runaway loops |
+| E12 | Script import | pending | Preview, validate speakers/pauses, transactional creation; no truncation |
+| E13 | Scene recovery | pending | Preserve completed takes, interrupted job summary and explicit retry |
+| E14 | Performance presets | pending | Installed compatible models/options only; benchmark, no voice substitution |
+| E15 | Service readiness | implemented | Bounded isolated read-only service probes; ASR readiness is not a physical-audio assertion. |
+| E16 | Resource-aware inference | pending | Admission control, warm model lifecycle, benchmark contention |
+| E17 | Pronunciation rehearsal | pending | Exact approved voice, preserve authored text |
+| E18 | Portable profiles | pending | Versioned validated import/export; private content opt-in; revalidate bindings |
+| E19 | Bidirectional translation conversation | pending | Explicit languages; verify ASR/translation/TTS support; disabled until proven |
+| E20 | Versioned diagnostics | implemented | Build SHA and diagnostic schema in /api/health and live diagnostics. |
+| 41 | Character response length, initiative, cadence policies | pending | Scenario differences without identity drift |
+| 42 | Alternate replies | pending | Bounded branch of last turn; commit only chosen path |
+| 43 | Hold/resume conversation | pending | Release microphone on hold; explicit reacquisition; permitted context preserved |
+| 44 | Replay last reply | pending | Identical cached audio, no inference or duplicate history; privacy cleanup |
+| 45 | Editable recognition confirmation | pending | Correct transcript before generation; optional mode |
+| 46 | Character revision history | pending | Diff/rollback without changing voice approval |
+| 47 | Character comparison arena | pending | Same inputs/settings, attributable revisions, blind review option |
+| 48 | Canon boundary checks | pending | Private contracts, deterministic checks, semantic flags for human review |
+| 49 | Situational character modes | pending | Explicit precedence; preserve protected identity and voice |
+| 50 | Signature performance library | pending | Private approved reference clips linked to exact revisions; no fake emotion controls |
+| 51 | Multi-scene productions | pending | Migrate existing scenes; chapters/sequences; streaming export |
+| 52 | Nondestructive scene editing | pending | Reorder/duplicate/revise/remove with undo and preserved takes |
+| 53 | Audio finishing | pending | Trim, fades, pauses, normalization as metadata; originals unchanged |
+| 54 | Caption/timing export | pending | SRT, WebVTT, sample-accurate JSON; no fabricated word alignment |
+| 55 | Portable production packages | pending | Versioned ZIP, selected audio, speaker tracks, provenance; isolated roundtrip |
+| 56 | Conversation-priority scheduler | pending | Interactive work prioritized; safe cancellation only; contention benchmark |
+| 57 | Recoverable local vault | implemented | Private SQLite backup, hash manifest and isolated validation; actual host verification pending. |
+| 58 | Local capability adapters | pending | Narrow ASR/LLM/TTS protocols; existing backend regression parity |
+| 59 | Automation API/MCP | pending | Bounded production operations, idempotency, permissions, no private conversation access |
+| 60 | Self-diagnosing launcher | implemented | Dock launcher checks protocol and exact serving SHA before launch. |
+| 61 | Typed voice event bus | pending | Pipecat; session/generation/sequence IDs and typed payloads |
+| 62 | Priority interruption channel | pending | Pipecat; cancellation bypasses ordinary work |
+| 63 | Bounded pipeline queues | implemented | Existing generation-guarded audio queue is bounded; overload proof remains pending. |
+| 64 | Deterministic event replay | pending | Pipecat-inspired; redacted fixtures reproduce race conditions |
+| 65 | Semantic end-of-turn detection | pending | LiveKit; compare silence-only vs transcript-aware endpointing |
+| 66 | False-interruption classification | pending | LiveKit; cough/noise vs genuine interruption tests; no stale replay |
+| 67 | Explicit character handoff protocol | pending | LiveKit; validated transitions and approved voices |
+| 68 | Incremental speech recognition | pending | WhisperLiveKit; optional Big Mac MLX adapter, compare existing ASR benchmark |
+| 69 | Tentative/final live captions | pending | WhisperLiveKit; stable text distinguished from mutable partials |
+| 70 | Character ASR vocabulary | pending | WhisperLiveKit-inspired; benchmark difficult names and ordinary speech |
+| 71 | Optional speaker diarization | pending | WhisperLiveKit; test accuracy/resource cost; explicit consent and opt-in |
+| 72 | Concurrent ordered sentence synthesis | pending | RealtimeTTS; bounded lookahead, engine concurrency proof, no out-of-order audio |
+| 73 | Punctuation-aware segmentation | pending | stream2sentence; abbreviations, decimals, names, punctuation fixtures |
+| 74 | Adaptive playback buffering | pending | RealtimeTTS; measure gaps, latency and cancellation |
+| 75 | Data-driven character registry | pending | Open-LLM-VTuber; stable IDs, validated configuration, separate voice authority |
+| 76 | Shared engine lifecycle | pending | Open-LLM-VTuber; avoid duplicate model loading, isolated session state |
+| 77 | Service capability manifests | implemented | Versioned passive manifest and explicit ASR capability. |
+| 78 | Client/server compatibility negotiation | implemented | Local client checks protocol + exact release; existing loopback/origin policy unchanged. |
+| 79 | Spoken-script discrepancy detection | pending | ebook2audiobook; ASR comparison flags omissions/repetition; human review |
+| 80 | Chaptered production export | pending | ebook2audiobook; resumable, ordered, verified chapter outputs |

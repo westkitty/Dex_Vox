@@ -17,34 +17,51 @@ on run argv
 end run
 APPLESCRIPT
 }
+expected="$(cat "$resources/server-build")"
+[[ "$expected" =~ ^[a-f0-9]{40}$ ]] || { alert "The Dex Vox wrapper has no valid release identity. Reinstall it from the intended release."; exit 1; }
 ready() {
     local result
-    result="$(curl --noproxy '*' -fsS --max-time 3 "${url}api/cast")" || return 1
-    [[ "$result" == *'"cast":'* && "$result" == *'"live_enabled":'* && "$result" == *'"live_requirements":'* ]]
+    result="$(curl --noproxy '*' -fsS --max-time 3 --max-filesize 8192 "${url}api/health")" || return 1
+    printf '%s' "$result" | /usr/bin/python3 -c '
+import json,sys
+try:
+    d=json.load(sys.stdin)
+    ok=d.get("app")=="Dex Vox" and type(d.get("protocol")) is int and d["protocol"]==1 and d.get("build")==sys.argv[1] and d.get("synthetic") is False
+except (ValueError, AttributeError):
+    ok=False
+raise SystemExit(0 if ok else 2)
+' "$expected"
 }
+check() {
+    local code=0
+    ready 2>/dev/null || code=$?
+    if [[ "$code" == 2 ]]; then alert "The Dex Vox server and Dock app builds don’t match. Update them to the same release."; exit 2; fi
+    return "$code"
+}
+check_only=0
+if [[ "${1:-}" == --check ]]; then export DEX_VOX_CHECK_ONLY=1; check_only=1; fi
 if [[ ! -x "$brave" ]]; then alert "Brave Browser is not installed."; exit 1; fi
-if ! ready 2>/dev/null; then
+if ! check; then
     if [[ -z "$bridge" ]]; then
         alert "The local Dex Vox service is not running. Start it, then click Dex Vox again."
         exit 1
     fi
-    # Refuse new host keys and interactive logins; use the user's existing trusted SSH connection.
+    # Use only the user's existing trusted, noninteractive SSH configuration.
     if ! /usr/bin/ssh -fNT -o BatchMode=yes -o ConnectTimeout=4 \
         -o StrictHostKeyChecking=yes -o ExitOnForwardFailure=yes \
         -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
         -L "127.0.0.1:$port:127.0.0.1:$port" "$bridge" 2>/dev/null; then
-        # A second Dock click may race the first one's tunnel bind; allow that existing service.
-        if ! ready 2>/dev/null; then
+        if ! check; then
             alert "Couldn’t reach Dex Vox through the saved SSH connection. Check that the host is online and port $port is available."
             exit 1
         fi
     fi
-    if ! ready 2>/dev/null; then
+    if ! check; then
         alert "The host answered, but the Dex Vox service is not responding there."
         exit 1
     fi
 fi
-if [[ "${1:-}" == --check ]]; then printf '%s\n' "Verified Dex Vox at $url"; exit; fi
+if (( check_only )); then printf '%s\n' "Verified Dex Vox $expected at $url"; exit; fi
 # Use the existing Brave profile and its mic permissions, but open a dedicated app-style window.
 # A caller's browser stays open, and the wrapper never activates the microphone.
 nohup "$brave" "--app=$url" </dev/null >/dev/null 2>&1 &

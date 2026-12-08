@@ -108,3 +108,28 @@ Voice Shelf with the same character selected. Listen to the exact voice before
 using the single approval checkbox; then assign it and return to Live Talk.
 An absent, changed, or unavailable voice is never silently substituted.
 The text conversation is local and does not import your ChatGPT history.
+
+### Check and recover a release
+
+On the current serving host, `GET /api/health` returns the build SHA and
+protocol. The Dock launcher checks both before opening Brave. Update the
+server first, then install from the matching Git checkout. An older or
+incompatible server is never silently treated as the new release.
+
+**Check local services** does not warm or run a model, start the microphone,
+generate speech or reveal private paths. “Configured” for ASR means only
+that the model directory and installed runtime are present. The readiness
+checks are bounded and refreshed on demand. Migraine mode is a local display
+preference and does not change the selected voice or capture behavior.
+
+For a local recovery copy, create an owner-only directory outside the active
+data directory, then run `python3 scripts/dex_vox_vault.py backup LIVE_DATA
+NEW_SNAPSHOT`. Use `verify NEW_SNAPSHOT` to recheck the hash manifest and
+database or `restore-preview NEW_SNAPSHOT NEW_ISOLATED_DIR` to verify a full
+readback. The preview never writes into a live data directory. The vault
+includes SQLite (scenes, takes, voice bindings) and local character profile
+JSON, not model weights, DexDiffusion's source media, external launch
+credentials, or logs. Backups contain private user work and stay out of Git.
+
+The [uplift ledger](docs/UPLIFT-LEDGER.md) separates what is implemented from
+hardware verification and work still pending.

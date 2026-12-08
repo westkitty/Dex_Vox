@@ -47,3 +47,16 @@ jobs:
           DEX_RECOVERY_TEST=1 bash scripts/voice_browser_ci.sh
           bash scripts/voice_browser_ci.sh tests/voice_receipt_browser.cjs
           bash scripts/voice_browser_ci.sh tests/live_settings_browser.cjs
+      - name: Verify cold DexGPT text chat without a voice
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
+          export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
+          PYTHONPATH=. python3 tests/dexgpt_path_fixture.py 4316 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            curl -fsS http://127.0.0.1:4316/api/health >/dev/null && break
+            sleep .2
+          done
+          node tests/dexgpt_path_browser.cjs
+          node tests/viewport_browser.cjs

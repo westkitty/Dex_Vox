@@ -3,6 +3,10 @@ set -euo pipefail
 [[ "$(uname -s)" == Darwin ]] || { echo "This installs a macOS app." >&2; exit 1; }
 root="$(cd "$(dirname "$0")/.." && pwd -P)"
 app="$HOME/Applications/Dex Vox.app"
+release="$(git -C "$root" rev-parse --verify HEAD)"
+[[ "$release" =~ ^[a-f0-9]{40}$ ]] || { echo "Cannot identify the intended Dex Vox release." >&2; exit 1; }
+git -C "$root" diff --quiet HEAD -- scripts/install-dex-vox-dock.sh macbook_client/dock ||
+    { echo "Launcher source differs from the intended release." >&2; exit 1; }
 dock=0
 host=""
 port=4298
@@ -41,6 +45,7 @@ res="$build/Contents/Resources"
 install -m 755 "$root/macbook_client/dock/launch.sh" "$build/Contents/MacOS/DexVox"
 printf '%s\n' "$host" > "$res/ssh-host"
 printf '%s\n' "$port" > "$res/port"
+printf '%s\n' "$release" > "$res/server-build"
 cat > "$build/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -63,6 +68,7 @@ for n in 16 32 128 256 512; do
 done
 iconutil -c icns "$stage/Icon.iconset" -o "$res/DexVox.icns"
 plutil -lint "$build/Contents/Info.plist" >/dev/null
+"$build/Contents/MacOS/DexVox" --check
 if [[ -d "$app" ]]; then mv "$app" "$original"; fi
 mv "$build" "$app"
 if (( dock )); then
