@@ -42,7 +42,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  assert.equal(await p.locator("#liveTurnEnd").inputValue(),"560");
  await p.getByLabel("Wait after speaking").selectOption("300");
  assert.equal(await p.getByLabel("Wait after speaking").inputValue(),"300");
- assert.equal(await p.getByLabel("Microphone").inputValue(),"");
+ assert.equal(await p.getByRole("combobox",{name:"Microphone",exact:true}).inputValue(),"");
  await p.locator("#liveSettings > summary").click();
  if(process.env.DEX_LONG_REPLY){
    let micTurns=0;

@@ -12,6 +12,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+from shutil import disk_usage
 import sqlite3
 import stat
 import tempfile
@@ -21,6 +22,7 @@ from .studio import Problem, RATE, Studio, ident
 
 MAX_CHAPTERS = 24
 MAX_JSON = 256 * 1024
+ZIP_FREE_RESERVE = 1024 ** 3
 PLAN = "plan.json"
 MANIFEST = "manifest.json"
 
@@ -98,13 +100,51 @@ def _exists(path):
 
 
 def _exclusive_file(temp, destination):
+    _outside_git(destination.parent)
     # A complete temporary inode is made visible atomically; link does not
     # replace an unrelated entry, even if it appeared after our prior check.
     os.link(temp, destination, follow_symlinks=False)
 
 
+def _git_marker(directory):
+    marker = directory / ".git"
+    try:
+        mode = marker.lstat().st_mode
+        if not stat.S_ISDIR(mode):
+            return True  # Includes linked-worktree files and symlink markers.
+        # An empty directory is not a Git repository; isolated executors may
+        # mount empty .git placeholders in writable scratch ancestors.
+        with os.scandir(marker) as entries:
+            return next(entries, None) is not None
+    except FileNotFoundError:
+        return False
+    except PermissionError:
+        return True  # Unable to disprove a worktree; refuse the destination.
+
+
+def _outside_git(output):
+    # Resolve aliases before inspecting markers so a symlinked parent cannot
+    # disguise an ordinary checkout or a linked worktree's .git pointer file.
+    if output.is_symlink():
+        raise Problem("The final chapter export folder cannot be a symlink.")
+    try:
+        physical = output.resolve()
+    except RuntimeError as exc:
+        raise Problem("Choose a chapter export folder without a symlink loop.") from exc
+    if ".git" in physical.parts or any(_git_marker(parent) for parent in (physical, *physical.parents)):
+        raise Problem("Keep private chapter exports outside any Git worktree.")
+    return physical
+
+
+def _admit_zip(output):
+    if disk_usage(output).free < LIMIT_BYTES + ZIP_FREE_RESERVE:
+        raise Problem("Not enough free disk space for another ZIP (100 MiB plus 1 GiB reserve). "
+                      "Existing verified chapters were kept.")
+
+
 @contextmanager
 def _temp(output):
+    _outside_git(output)
     with tempfile.NamedTemporaryFile(mode="w+b", prefix=".chapter-", dir=output) as f:
         yield f
 
@@ -183,8 +223,8 @@ def export_chapters(studio, scene_ids, output, *, resume=False, max_new=None, pr
         ordered, group = _production_selection(studio, production)
         return {**_plan(studio, ordered), "production": group}
 
+    output = _outside_git(Path(output).expanduser().absolute())
     expected = current_plan()
-    output = Path(output).expanduser().absolute()
     if not resume:
         output.mkdir(mode=0o700)
     fd = os.open(output, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -221,6 +261,7 @@ def export_chapters(studio, scene_ids, output, *, resume=False, max_new=None, pr
             else:
                 # Crash recovery between ZIP and receipt: independently
                 # recreate the candidate and compare the complete file bytes.
+                _admit_zip(output)
                 with _temp(output) as tmp:
                     export_package(studio, chapter["scene_id"], chapter["revision"], tmp)
                     if _fingerprint(tmp) != {key: receipt[key] for key in ("size_bytes", "sha256")}:
@@ -245,6 +286,7 @@ def export_chapters(studio, scene_ids, output, *, resume=False, max_new=None, pr
                 continue
             if max_new is not None and written >= max_new:
                 break
+            _admit_zip(output)
             with _temp(output) as f:
                 export_package(studio, chapter["scene_id"], chapter["revision"], f)
                 f.flush()

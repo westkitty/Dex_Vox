@@ -274,8 +274,8 @@ existing database. First list titles without changing anything:
 python3 -m cast_desk.chapter_export --data /path/to/private/dex-vox-data --list-scenes
 ```
 
-Create the export in a **new private folder**, listing the complete scenes in the
-desired order. Use unique exact titles or their listed IDs:
+Create the export in a **new private folder outside any Git worktree** on the
+same host. List the complete scenes in the desired order. Use unique exact titles or their listed IDs:
 
 ```sh
 python3 -m cast_desk.chapter_export --data /path/to/private/dex-vox-data --output /path/to/new-private-export "Opening scene" "Final scene"
@@ -285,5 +285,6 @@ To divide work across runs, add `--max-new 1` on the first run, then repeat with
 the same order, sources and output path and add `--resume`. The exporter checks
 each existing ZIP and its receipt before writing a missing chapter. It refuses
 a changed source or plan, never replaces an existing ZIP, and writes the final
-manifest after all chapters verify. Outputs use original selected takes, not
-finishing effects. Each ZIP also works with the isolated scene restore workflow.
+manifest after all chapters verify. A new chapter needs space for the package
+and a 1 GiB safety reserve; an out-of-space pause leaves verified chapters intact.
+Outputs use original selected takes, not finishing effects. Each ZIP also works with the isolated scene restore workflow.

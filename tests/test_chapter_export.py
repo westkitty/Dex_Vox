@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -167,6 +168,66 @@ class ChapterExportTest(unittest.TestCase):
         (other / self.studio.db.name).symlink_to(self.studio.db)
         with self.assertRaisesRegex(Problem, "not a symlink"):
             ReadOnlyStudio(other)
+
+    def test_destination_under_git_root_or_linked_worktree_is_refused_before_mkdir(self):
+        for marker in ("directory", "file"):
+            with self.subTest(marker=marker):
+                repo = self.root / marker
+                repo.mkdir()
+                if marker == "directory":
+                    (repo / ".git").mkdir()
+                    (repo / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+                else:
+                    (repo / ".git").write_text("gitdir: /fixture/worktrees/temp\n")
+                parent = repo / "subfolder"
+                parent.mkdir()
+                alias = self.root / (marker + "-alias")
+                alias.symlink_to(parent, target_is_directory=True)
+                for folder in (parent, alias):
+                    target = folder / "private-chapters"
+                    with self.assertRaisesRegex(Problem, "Git worktree"):
+                        export_chapters(self.studio, self.order, target)
+                    self.assertFalse(target.exists())
+
+    def test_git_parent_resume_refuses_before_reading_existing_plan(self):
+        self._run(max_new=1)
+        before = {p.name: p.read_bytes() for p in self.output.iterdir()}
+        (self.root / ".git").mkdir()
+        (self.root / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+        with patch("cast_desk.chapter_export._read_json", side_effect=AssertionError("Private plan was read")):
+            with self.assertRaisesRegex(Problem, "Git worktree"):
+                self._run(resume=True)
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.output.iterdir()})
+
+    def test_final_symlink_output_is_still_refused_even_outside_git(self):
+        self._run(max_new=1)
+        alias = self.root / "output-alias"
+        alias.symlink_to(self.output, target_is_directory=True)
+        with self.assertRaisesRegex(Problem, "symlink"):
+            export_chapters(self.studio, self.order, alias, resume=True)
+        self.assertFalse((self.output / "chapter-002.zip").exists())
+
+    def test_low_free_space_blocks_remaining_zip_and_preserves_completed_chapter(self):
+        self._run(max_new=1)
+        before = {p.name: p.read_bytes() for p in self.output.iterdir()}
+        with patch("cast_desk.chapter_export.disk_usage", return_value=SimpleNamespace(free=101 * 1024 * 1024)):
+            with patch("cast_desk.chapter_export.export_package", side_effect=AssertionError("ZIP started")):
+                with self.assertRaisesRegex(Problem, "free disk space"):
+                    self._run(resume=True)
+        self.assertEqual(before, {p.name: p.read_bytes() for p in self.output.iterdir()})
+
+    def test_low_space_cannot_regenerate_orphan_but_can_verify_completed_delivery(self):
+        self._run()
+        first = self.output / "chapter-001.sha256.json"
+        receipt = first.read_bytes()
+        with patch("cast_desk.chapter_export.disk_usage", return_value=SimpleNamespace(free=0)):
+            with patch("cast_desk.chapter_export.export_package", side_effect=AssertionError("ZIP started")):
+                self.assertTrue(self._run(resume=True)["complete"])
+                first.unlink()
+                with self.assertRaisesRegex(Problem, "free disk space"):
+                    self._run(resume=True)
+                self.assertFalse(first.exists())
+                first.write_bytes(receipt)
 
     def test_symlink_and_external_zip_are_never_overwritten(self):
         self._run(max_new=1)
