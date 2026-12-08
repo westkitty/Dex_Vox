@@ -60,3 +60,4 @@ jobs:
           done
           node tests/dexgpt_path_browser.cjs
           node tests/viewport_browser.cjs
+          node tests/script_and_shelf_browser.cjs

@@ -141,6 +141,7 @@ $("#mic").onclick=async()=>{
   if(!r.talk_enabled){$("#talk").querySelector("button:not([type])").disabled=true;$("#talkReply").textContent="Not configured: start with --ollama-model to add local replies.";}
   const {model_configured,whisper_configured}=r.live_requirements||{};
   $("#runtimeRequirements").textContent=r.live_enabled?"":!model_configured&&!whisper_configured?"Live Talk is not connected to Ollama or Whisper. Voice Shelf and Recording Desk remain available.":!model_configured?"Live Talk is missing its Ollama connection.":"Live Talk is missing its Whisper connection.";
+  $("#scriptCast").textContent="Cast IDs: "+cast.map(c=>c.id).join(", ")+". Pauses are whole milliseconds, up to 5000.";
   $("#bindSpeaker").value="dexgpt";
   $("#speaker").value="dexgpt";
   $("#talkSpeaker").value="dexgpt";
@@ -160,22 +161,34 @@ function voiceStatus(){
   const p=getVoice();const canAudition=p?.type==="designed"&&p.approval==="draft"&&!p.locked;
   $("#bindVoice").querySelector("button").disabled=!p?.ready;
   $("#auditionStep").hidden=!canAudition;
-  $("#voiceReadiness").textContent=!p?"No saved voice selected.":p.ready?"Ready to assign to a cast slot.":canAudition?"This draft needs an audition and your approval before it can be assigned.":"This voice is not ready to use.";
+  const slot=$("#bindSpeaker").value,bound=bindings[slot];
+  $("#selectedBinding").textContent=bound?"Current assignment: "+bound.profile+" · "+bound.fingerprint+
+      (shelfProfiles.some(v=>v.id===bound.profile&&v.ready&&v.engine===bound.engine&&v.fingerprint===bound.fingerprint)?"":" · unavailable")
+      :"No assigned voice for this character.";
+  $("#voiceReadiness").textContent=!p?"No saved voice selected.":p.ready?"Ready to assign · "+p.fingerprint:canAudition?"This draft needs an audition and your approval before it can be assigned.":"This voice is not ready to use.";
   $("#candidates").replaceChildren();$("#checkRound").hidden=true;activeRound=null;
 }
 $("#savedVoice").onchange=voiceStatus;
-$("#bindSpeaker").onchange=()=>{
-  $("#manualReview").checked=false;
-};
+$("#bindSpeaker").onchange=voiceStatus;
+function applyVoiceFilter(selection){
+  const selectionBefore=$("#savedVoice").value;
+  const query=$("#voiceSearch").value.trim().toLowerCase();
+  const list=$("#savedVoice");list.replaceChildren();
+  const profiles=shelfProfiles.filter(p=>[p.name,p.id,p.engine,p.approval,p.fingerprint,p.ready?"ready":"unavailable"].join(" ").toLowerCase().includes(query));
+  option(list,"","Choose a saved voice");
+  for(const p of profiles)option(list,p.id,p.name+" · "+(p.ready?"ready":p.approval));
+  const picked=selection??selectionBefore;
+  list.value=profiles.some(v=>v.id===picked)?picked:"";
+  $("#voiceFilterCount").textContent=profiles.length+" of "+shelfProfiles.length+" voices";
+  voiceStatus();
+}
+$("#voiceSearch").oninput=()=>applyVoiceFilter();
 async function refreshShelf(id){
   const check=++voiceCheck;
   const s=await shelf("library");if(check!==voiceCheck)return;
   bindings=s.bindings;showVoiceReadiness(s.readiness);
-  shelfProfiles=s.profiles;const list=$("#savedVoice");
-  list.replaceChildren();
-  for(const p of s.profiles)option(list,p.id,p.name+" · "+(p.ready?"ready":p.approval));
-  if(id)list.value=id;
-  voiceStatus();
+  shelfProfiles=s.profiles;
+  applyVoiceFilter(id||s.profiles[0]?.id);
   const labels=Object.entries(s.readiness).map(([c,v])=>cast.find(x=>x.id===c)?.name+": "+(v.state==="ready"?v.name:"unavailable"));
   notice(labels.length?"Bound: "+labels.join(" · "):"Choose a voice from the shelf.");
 }
@@ -192,6 +205,7 @@ async function checkAssignedVoices(){
 function openShelf(speaker){
   tab(false);$("#sceneView").hidden=true;$("#shelfView").hidden=false;
   if(speaker)$("#bindSpeaker").value=speaker;
+  $("#voiceSearch").value="";
   $("#manualReview").checked=false;
   $("#sceneTab").setAttribute("aria-pressed","false");$("#shelfTab").setAttribute("aria-pressed","true");
   $("#shelfHeading").tabIndex=-1;$("#shelfHeading").focus();
@@ -273,3 +287,79 @@ services.ontoggle=()=>{
   else {statusRevision++;$("#serviceRefresh").disabled=false;}
 };
 $("#serviceRefresh").onclick=refreshServices;
+
+// A command can navigate or open a visible control, not activate the microphone.
+const commands=$("#commands"), commandSearch=$("#commandSearch");
+let commandReturn=null, commandAction=null;
+const entries=[
+  {label:"Open Live Talk",action:()=>$("#talkTab").click()},
+  {label:"Open Voice Shelf",enabled:()=>shelfEnabled,action:()=>openShelf($("#talkSpeaker").value)},
+  {label:"Open Recording Desk",action:()=>$("#sceneTab").click()},
+  {label:"Open script import",action:()=>{
+    $("#sceneTab").click();$("#scriptImport").open=true;$("#scriptSource").focus();
+  }},
+  {label:"Toggle Migraine Mode",action:()=>{const q=$("#quietDisplay");q.checked=!q.checked;q.dispatchEvent(new Event("change"));}}
+];
+function paintCommands(){
+  const commandsFound=entries.filter(c=>c.label.toLowerCase().includes(commandSearch.value.trim().toLowerCase()));
+  $("#commandOptions").replaceChildren(...commandsFound.map(c=>{
+    const b=node("button",c.label);b.type="button";b.disabled=c.enabled?!c.enabled():false;
+    b.onclick=()=>{commandAction=c.action;commands.close();};return b;
+  }));
+  if(!commandsFound.length)$("#commandOptions").append(node("p","No matching commands."));
+}
+function showCommands(){
+  if(commands.open)return;
+  commandReturn=document.activeElement;commandSearch.value="";paintCommands();
+  commands.showModal();commandSearch.focus();
+}
+$("#commandMenu").onclick=showCommands;
+$("#closeCommands").onclick=()=>commands.close();
+commandSearch.oninput=paintCommands;
+commandSearch.onkeydown=e=>{
+  if(e.key==="ArrowDown"){e.preventDefault();$("#commandOptions button:not(:disabled)")?.focus();}
+};
+commands.addEventListener("close",()=>{commandReturn?.focus();const next=commandAction;commandAction=null;next?.();});
+window.addEventListener("keydown",e=>{
+  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"&&!e.altKey&&!e.repeat){
+    e.preventDefault();showCommands();
+  }
+});
+
+let scriptPreview=null, scriptVersion=0, scriptCreating=false;
+const scriptSource=$("#scriptSource"), scriptCommit=$("#createScript"), scriptMessage=$("#scriptMessage");
+scriptSource.oninput=()=>{
+  scriptVersion++;scriptPreview=null;scriptCommit.disabled=true;
+  $("#scriptPreview").replaceChildren();scriptMessage.textContent="";
+};
+$("#previewScript").onclick=async()=>{
+  const rev=++scriptVersion;scriptPreview=null;scriptCommit.disabled=true;
+  $("#scriptPreview").replaceChildren();scriptMessage.textContent="Checking script…";
+  try{
+    let script;
+    try{script=JSON.parse(scriptSource.value);}catch{throw Error("Invalid JSON. Check the brackets and quotation marks.");}
+    const result=await request("/api/script/preview",{script},AbortSignal.timeout(8000));
+    if(rev!==scriptVersion)return;
+    scriptPreview={...result,operation:crypto.randomUUID()};
+    for(const line of result.script.lines){
+      const label=cast.find(c=>c.id===line.speaker)?.name||line.speaker;
+      $("#scriptPreview").append(node("li",label+" · "+line.text+" ("+line.gap_ms+" ms pause)"));
+    }
+    scriptMessage.textContent=result.script.title+": "+result.script.lines.length+(result.script.lines.length===1?" line.":" lines.")+" No scene created yet.";
+    scriptCommit.disabled=false;
+  }catch(error){if(rev===scriptVersion)scriptMessage.textContent=error.message;}
+};
+scriptCommit.onclick=async()=>{
+  const draft=scriptPreview;if(!draft||scriptCreating)return;
+  scriptCreating=true;scriptCommit.disabled=true;scriptSource.readOnly=true;
+  $("#previewScript").disabled=true;
+  try{
+    const r=await request("/api/script/create",{script:draft.script,digest:draft.digest,operation:draft.operation},AbortSignal.timeout(10000));
+    await loadScenes(r.id);scriptSource.value="";scriptSource.oninput();
+    scriptMessage.textContent="Scene imported. No audio was rendered.";
+  }catch(error){
+    scriptMessage.textContent=error.message+" Retry Create scene to check the same import.";
+  }finally{
+    scriptCreating=false;scriptSource.readOnly=false;$("#previewScript").disabled=false;scriptCommit.disabled=!scriptPreview;
+  }
+};

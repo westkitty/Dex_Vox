@@ -14,11 +14,11 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | U07 | Explicit conversation phases | implemented | Live status and SVG share one existing transport state. |
 | U08 | Service connection/readiness indicator | implemented | Passive service readout in desk.js and /api/readiness. |
 | U09 | Monotonic session clock | implemented | Live clock uses performance.now and is cleared on detach. |
-| U10 | Searchable Voice Shelf | pending | Show fingerprints, bindings, approval and missing profiles |
+| U10 | Searchable Voice Shelf | verified | Voice names, exact IDs, readiness and fingerprints searchable; stale binding status visible; fixture approval unchanged. |
 | U11 | Improved reference/candidate A/B audition | pending | Synchronized positions, clear attribution, manual approval |
 | U12 | Sample-accurate recording timeline | pending | Match exported WAV offsets and pauses |
 | U13 | Contextual settings | pending | Audio, conversation, character, privacy; no lost settings |
-| U14 | Keyboard command palette | pending | Central command registry, disabled unavailable actions, no implicit mic capture |
+| U14 | Keyboard command palette | verified | Keyboard navigation with central registry, native dialog, unavailable command gating, no mic action. |
 | U15 | Persistent low-stimulation Migraine Mode | verified | tests/viewport_browser.cjs: persists on reload; separate reduced-motion CSS. |
 | U16 | Responsive layout | implemented | tests/viewport_browser.cjs: four widths checked, zoom still pending. |
 | U17 | Typography and spacing hierarchy | pending | Preserve Chamber identity; readable controls and diagnostics |
@@ -36,7 +36,7 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | E09 | Continuity editor | pending | Search, revisions, preview, explicit activation |
 | E10 | Multi-character roundtable | pending | One input and active speaker; isolated personas, global interrupt |
 | E11 | Director Mode | pending | Manual order, turn limits, pause/resume; no runaway loops |
-| E12 | Script import | pending | Preview, validate speakers/pauses, transactional creation; no truncation |
+| E12 | Script import | verified | JSON v1 preview is read-only; bounded validation, atomic commit and idempotent retry with rollback tests. |
 | E13 | Scene recovery | pending | Preserve completed takes, interrupted job summary and explicit retry |
 | E14 | Performance presets | pending | Installed compatible models/options only; benchmark, no voice substitution |
 | E15 | Service readiness | implemented | Bounded isolated read-only service probes; ASR readiness is not a physical-audio assertion. |

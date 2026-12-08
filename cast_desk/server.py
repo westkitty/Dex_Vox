@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 from .mic import transcribe
+from .script_import import preview as preview_script, create as create_script
 from .runtime import RuntimeStatus
 from .profiles import ProfileStore
 from .shelf import Shelf
@@ -206,6 +207,10 @@ class App:
             return self.start(a["line_id"], a["text"], a["render_id"], a.get("expected"))
         if path == "/api/cancel":
             return s.cancel(a["render_id"])
+        if path == "/api/script/preview":
+            return preview_script(a["script"])
+        if path == "/api/script/create":
+            return create_script(s,a["script"],a["digest"],a["operation"])
         if path == "/api/scene":
             return s.add_scene(a["title"])
         if path == "/api/line":
@@ -385,7 +390,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(415, {"error": "JSON required."})
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            limit = MAX_WAV * 4 // 3 + 2048 if path == "/api/import" else 2_668_000 if path == "/api/transcribe" else MAX_MIC*4//3+2048 if path == "/api/live/utterance" else 16000
+            limit = MAX_WAV * 4 // 3 + 2048 if path == "/api/import" else 2_668_000 if path == "/api/transcribe" else MAX_MIC*4//3+2048 if path == "/api/live/utterance" else 110_000 if path in ("/api/script/preview","/api/script/create") else 16000
             if not 0 < n <= limit:
                 return self.json(413, {"error": "Request too large or empty."})
             request = json.loads(self.rfile.read(n))

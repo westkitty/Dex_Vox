@@ -133,3 +133,21 @@ credentials, or logs. Backups contain private user work and stay out of Git.
 
 The [uplift ledger](docs/UPLIFT-LEDGER.md) separates what is implemented from
 hardware verification and work still pending.
+
+### Prepare an existing script
+
+Open **Recording Desk → Import a script**. Paste version 1 JSON, preview, then
+create the scene. Preview does not write anything. Creation validates the
+exact preview again and inserts all lines together; retrying the same import
+does not duplicate it. Import never renders or selects a voice. A scene
+accepts 1–24 lines, each up to 700 characters, and a whole-millisecond pause
+from 0–5000. For example:
+
+```json
+{"version":1,"title":"Receipt","lines":[{"speaker":"dexgpt","text":"The receipt is intact.","gap_ms":600}]}
+```
+
+**Commands** (also Ctrl/Command+K when available) opens a keyboard-accessible
+navigator; it does not start recording. **Voice Shelf** search accepts name,
+profile ID, readiness, engine, or fingerprint. It never changes a binding
+or checks the listening approval box.

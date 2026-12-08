@@ -38,3 +38,15 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 #talkView[data-character="dexgpt"] .channel-art{color:#878b86}
 .channel[data-phase="Transcribing"] .channel-core,.channel[data-phase="Connecting"] .channel-core{fill:var(--cool)}
 .channel[data-phase="Thinking"] .channel-core{fill:var(--gold)}
+
+#commandMenu{flex:none;background:transparent}
+#commands{width:min(33rem,calc(100% - 2rem));background:var(--stone);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);padding:1.15rem}
+#commands::backdrop{background:#0f1014b3}
+#commands h2{font-size:2rem;margin-bottom:.8rem}
+#commands input,#voiceSearch{width:100%;margin-top:.35rem}
+.command-list{display:grid;gap:.4rem;margin:.65rem 0}
+.command-list button{text-align:start}
+#scriptPreview{padding-inline-start:1.55rem;overflow-wrap:anywhere}
+#scriptPreview li+li{margin-top:.4rem}
+#scriptMessage{min-height:1.4em}
+@media(max-width:590px){#commandMenu{margin-left:auto;font-size:.88rem}}
