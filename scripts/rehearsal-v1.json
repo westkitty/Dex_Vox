@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "discard-and-correct",
+      "mode": "voice",
+      "no_history": false,
+      "steps": [
+        {"op": "review", "value": "Discard this fixture."},
+        {"op": "await", "event": "review"},
+        {"op": "discard"},
+        {"op": "expect_calls", "value": 0},
+        {"op": "review", "value": "Incorrect test phrase."},
+        {"op": "await", "event": "review"},
+        {"op": "confirm", "value": "Correct fixture phrase."},
+        {"op": "await", "event": "drained"},
+        {"op": "expect_model_input", "value": "Correct fixture phrase."},
+        {"op": "ack"},
+        {"op": "expect_history", "value": 1}
+      ]
+    },
+    {
+      "id": "hold-keeps-acknowledged-turn",
+      "mode": "voice",
+      "no_history": false,
+      "steps": [
+        {"op": "text", "value": "Fixture turn before hold."},
+        {"op": "await", "event": "drained"},
+        {"op": "ack"},
+        {"op": "hold"},
+        {"op": "resume"},
+        {"op": "expect_history", "value": 1},
+        {"op": "expect_calls", "value": 1}
+      ]
+    },
+    {
+      "id": "private-text-no-history",
+      "mode": "text",
+      "no_history": true,
+      "steps": [
+        {"op": "text", "value": "Only a fixture."},
+        {"op": "await", "event": "transcript"},
+        {"op": "expect_model_input", "value": "Only a fixture."},
+        {"op": "expect_calls", "value": 1},
+        {"op": "expect_history", "value": 0}
+      ]
+    }
+  ]
+}

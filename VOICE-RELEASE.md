@@ -66,3 +66,21 @@ nonblank model output, the original 45-second stream idle limit resumes. End
 or Interrupt closes the local model socket; no automatic retries, warmup or
 keep-alive are added by this path. Measure cold and hot starts separately.
 Passing the scaled loopback fixture does not establish a physical latency target.
+
+
+### Run a scripted conversation rehearsal
+
+From the repository root, run `python3 scripts/voice_rehearsal.py`. The
+included version 1 suite checks recognition review and discard, preservation of
+acknowledged context across hold, and no-history text. It exercises the real
+conversation state machine with deterministic substitute engines, never the
+live model, microphone, voice shelf, or production profiles. A pass here is
+not a voice audition or a latency measurement.
+
+For a new regression case, copy `scripts/rehearsal-v1.json` and pass it as
+`--suite path/to/fixture.json`. Use short synthetic messages. A suite accepts
+up to 12 named cases, 18 steps per case, and 12 KiB. Operations send fixture
+text or recognition, wait for the expected event, confirm or discard a draft,
+hold or resume, acknowledge a reply, and assert model input, call count, or
+acknowledged history count. The CLI returns a nonzero exit status for failure;
+its report does not print message text or audio.

@@ -33,6 +33,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_*.py'
           python scripts/voice_release_gate.py fixture
+          python scripts/voice_rehearsal.py
       - name: Install synthetic browser test dependencies
         run: |
           npm install --prefix "$RUNNER_TEMP/dex-vox-browser" --ignore-scripts --no-audit playwright@1.62.1
