@@ -11,6 +11,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 import uuid
 
 from .live_events import VoiceEvent, MAX_TRACE
+from .model_stream import stream_chat
 from .profiles import pronunciations_for
 from .speech_segments import sentences, text_reply
 from .studio import CAST, Problem, audio_info, dialogue
@@ -108,27 +109,11 @@ class LiveBackend:
         return {"loaded":selected,"idle_seconds":IDLE_SECONDS}
 
     def generate(self, messages, stop, model=None, warm=False):
-        req=Request("http://127.0.0.1:11434/api/chat",headers={"Content-Type":"application/json"},
-                    data=json.dumps({"model":model or self.model,"messages":messages,"stream":True,**({"keep_alive":"90s"} if warm else {}),
-                                     "options":{"num_predict":100,"num_ctx":2048}}).encode())
-        try:
-            with build_opener(ProxyHandler({})).open(req,timeout=45) as r:
-                for i,line in enumerate(r):
-                    if stop.is_set():
-                        return
-                    if i>=350 or len(line)>32000:
-                        raise Problem("The local model response exceeded the live limit.")
-                    d=json.loads(line)
-                    if d.get("error"):
-                        raise Problem("The local model rejected the turn.")
-                    piece=d.get("message",{}).get("content","")
-                    if isinstance(piece,str):
-                        yield piece
-                    if d.get("done"):
-                        return
-        except (OSError,TypeError,ValueError) as e:
-            if not stop.is_set():
-                raise Problem("Local Ollama did not complete this turn.") from e
+        yield from stream_chat({
+            "model":model or self.model,"messages":messages,"stream":True,
+            **({"keep_alive":"90s"} if warm else {}),
+            "options":{"num_predict":100,"num_ctx":2048},
+        },stop)
 
     def say(self, speaker, sentence, stop, pinned=None):
         with self.tts_lock:

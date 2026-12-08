@@ -60,3 +60,9 @@ submits the optional browser estimate in the same request as the playback
 acknowledgement; clicking End does not have to wait before releasing the mic.
 Version 1 receipts are still accepted. Only a separate attested acoustic test
 can verify the physical end-to-end timing.
+
+A cold model gets a bounded first-output window (110 seconds). After the first
+nonblank model output, the original 45-second stream idle limit resumes. End
+or Interrupt closes the local model socket; no automatic retries, warmup or
+keep-alive are added by this path. Measure cold and hot starts separately.
+Passing the scaled loopback fixture does not establish a physical latency target.
