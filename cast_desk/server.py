@@ -10,8 +10,9 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from .mic import transcribe
+from .timeline import captions
 from .script_import import preview as preview_script, create as create_script
 from .runtime import RuntimeStatus
 from .profiles import ProfileStore
@@ -371,12 +372,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self.payload(200,b,"audio/wav") if b else self.json(404,{"error":"Clip not found."})
             if path.startswith("/audio/"):
                 return self.payload(200, app.studio.wav(path.split("/")[-1]), "audio/wav")
+            revision=parse_qs(urlsplit(self.path).query).get("rev",[None])[0]
             if path.startswith("/mix/"):
-                return self.payload(200, app.studio.export(path.split("/")[-1]), "audio/wav")
+                return self.payload(200, app.studio.export(path.split("/")[-1],revision), "audio/wav")
             if path.startswith("/export/"):
                 sid = path.split("/")[-1]
-                return self.payload(200, app.studio.export(sid), "audio/wav",
+                return self.payload(200, app.studio.export(sid,revision), "audio/wav",
                                     [("Content-Disposition", 'attachment; filename="dex-vox-scene.wav"')])
+            if path.startswith("/captions/"):
+                parts=path.strip("/").split("/")
+                kinds={"json":"application/json","srt":"application/x-subrip","vtt":"text/vtt"}
+                if len(parts)!=3 or parts[2] not in kinds:
+                    raise Problem("Choose JSON timing, SRT or WebVTT.")
+                _,sid,kind=parts
+                scene=app.studio.versioned_scene(sid,revision)
+                payload=captions(scene["timing"],kind)
+                return self.payload(200,payload,kinds[kind]+"; charset=utf-8",
+                                    [("Content-Disposition", f'attachment; filename="dex-vox-scene.{kind}"')])
             return self.json(404, {"error": "Not found."})
         except Problem as e:
             return self.json(400, {"error": str(e)})

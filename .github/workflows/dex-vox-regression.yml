@@ -63,3 +63,15 @@ jobs:
           node tests/dexgpt_path_browser.cjs
           node tests/viewport_browser.cjs
           node tests/script_and_shelf_browser.cjs
+      - name: Verify sample-accurate timeline and caption exports
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
+          export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
+          PYTHONPATH=. python3 tests/timeline_fixture.py 4343 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            curl -fsS http://127.0.0.1:4343/api/health >/dev/null && break
+            sleep .2
+          done
+          node tests/timeline_browser.cjs

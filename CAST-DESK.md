@@ -168,3 +168,14 @@ Interrupted renders** for its original scene. An explicit retry preserves
 completed takes, keeps the exact pinned voice and original text, and uses one
 stable retry ID. If you selected another take or changed the voice, review
 that change and start a deliberate new render instead.
+
+### Export matching timing and captions
+
+Expand **Recording Desk → Timeline and captions**. Each segment comes from
+the selected take; a dark segment is the scheduled pause. **Play from here**
+seeks the current scene mix to that take's starting sample. A draft with a
+missing take cannot export. When complete, download the WAV and matching
+timing JSON, SRT, or WebVTT. JSON preserves exact integer samples and take
+checksums; SRT and WebVTT round the same boundaries to milliseconds and are
+line-level, not word-level. Changing takes invalidates the old export links
+rather than silently mixing timings from different scene revisions.

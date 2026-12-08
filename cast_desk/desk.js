@@ -23,9 +23,10 @@ async function request(path,data,signal) {
   return r.json();
 }
 function option(select,value,label){const o=node("option",label);o.value=value;select.add(o);}
-function play(src,label){
+function play(src,label,startAt=0){
   if(talkBlob&&talkBlob!==src){URL.revokeObjectURL(talkBlob);talkBlob=null;}
   $("#listenDock").hidden=false;player.src=src;$("#playing").textContent=label;
+  if(startAt>0)player.currentTime=startAt;
   return player.play();
 }
 async function loadScenes(sid){
@@ -34,15 +35,57 @@ async function loadScenes(sid){
   await show(sid||data[0].id);
 }
 async function show(id=current?.id){
-  const s=await request("/api/scene/"+id);current=s;
+  const s=await request("/api/scene/"+id);
+  if(current?.timing?.revision!==s.timing.revision&&player.getAttribute("src")?.startsWith("/mix/")){
+    stopAudio();
+  }
+  current=s;
   $("#scenes").value=id;$("#sceneName").textContent=s.title;
   const ready=s.lines.filter(l=>l.ready).length;
   $("#time").textContent=ready+" / "+s.lines.length+" ready · "+(ready===s.lines.length&&ready?sec(s.samples)+" total":(s.lines.length-ready)+" missing");
   $("#lines").replaceChildren(...s.lines.map(line));
-  const ok=ready>0&&ready===s.lines.length;
-  $("#play").disabled=!ok;$("#export").hidden=!ok;$("#export").href="/export/"+s.id;
+  const ok=s.timing.complete;
+  const suffix="?rev="+s.timing.revision;
+  $("#play").disabled=!ok;$("#export").hidden=!ok;$("#export").href="/export/"+s.id+suffix;
+  drawTiming(s.timing);
   $("#fill").disabled=(ready===s.lines.length);
   if(!$("#sceneView").hidden)loadInterrupted(s.id).catch(err);
+}
+function drawTiming(t){
+  $("#timingSummary").textContent=t.complete
+    ? sec(t.total_samples)+" total · caption boundaries follow the selected takes."
+    : "Preview only. Lines without a take have no known duration; exports unlock when all takes are ready.";
+  const view=$("#timingRail");
+  const count=Math.max(t.total_samples,1);
+  const box=(x,w,klass)=>{
+    const rect=document.createElementNS("http://www.w3.org/2000/svg","rect");
+    rect.setAttribute("x",String(1000*x/count));rect.setAttribute("width",String(1000*w/count));
+    rect.setAttribute("y","3");rect.setAttribute("height","16");rect.setAttribute("class",klass);
+    return rect;
+  };
+  const graphic=[];
+  const cues=t.cues.map((cue,index)=>{
+    const name=cast.find(c=>c.id===cue.speaker)?.name||cue.speaker;
+    const row=node("li");
+    row.append(node("span",name+" · "+(cue.take_id?sec(cue.start_sample)+" to "+sec(cue.end_sample):"take missing")));
+    if(cue.pause_samples)row.append(node("small","Pause "+sec(cue.pause_samples)));
+    if(t.complete){
+      const jump=node("button","Play from here");
+      jump.type="button";jump.className="timing-jump";
+      jump.setAttribute("aria-label","Play scene from line "+(index+1));
+      jump.onclick=()=>play("/mix/"+t.scene_id+"?rev="+t.revision,t.title+" · Line "+(index+1),cue.start_sample/t.sample_rate).catch(err);
+      row.append(jump);
+    }
+    if(cue.take_id)graphic.push(box(cue.start_sample,cue.end_sample-cue.start_sample,index%2?"timing-cue-alt":"timing-cue"));
+    if(cue.pause_samples)graphic.push(box(cue.end_sample,cue.pause_samples,"timing-pause"));
+    return row;
+  });
+  view.replaceChildren(...graphic);view.toggleAttribute("hidden",!graphic.length);
+  $("#timingCues").replaceChildren(...cues);
+  $("#captionsActions").hidden=!t.complete;
+  for(const [key,ext] of [["captionJson","json"],["captionSrt","srt"],["captionVtt","vtt"]]){
+    $("#"+key).href="/captions/"+t.scene_id+"/"+ext+"?rev="+t.revision;
+  }
 }
 async function loadInterrupted(id){
   const result=await request("/api/recovery/list",{scene_id:id},AbortSignal.timeout(4000));
@@ -127,7 +170,7 @@ $("#create").onclick=()=>{$("#newScene").hidden=!$("#newScene").hidden;if(!$("#n
 $("#newScene").onsubmit=async e=>{e.preventDefault();if(busy)return;try{const s=await request("/api/scene",{title:$("#title").value});e.target.reset();e.target.hidden=true;await loadScenes(s.id);}catch(e){err(e);}};
 $("#add").onsubmit=async e=>{e.preventDefault();if(busy)return;try{await request("/api/line",{scene_id:current.id,speaker:$("#speaker").value,text:$("#text").value,gap:Number($("#gap").value)});$("#text").value="";await show();}catch(e){err(e);}};
 $("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.ready)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
-$("#play").onclick=()=>play("/mix/"+current.id,current.title).catch(err);
+$("#play").onclick=()=>play("/mix/"+current.id+"?rev="+current.timing.revision,current.title).catch(err);
 function tab(talk){window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk)window.voxLive.away();$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
 $("#sceneTab").onclick=()=>{tab(false);if(current?.id)loadInterrupted(current.id).catch(err);};$("#talkTab").onclick=()=>tab(true);
 function stopAudio(){$("#listenDock").hidden=true;player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";}

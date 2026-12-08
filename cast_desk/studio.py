@@ -244,7 +244,10 @@ class Studio:
                 line.update(start_sample=pos, samples=active["n"] if active else 0)
                 pos += line["samples"] + line["gap"] * (RATE // 1000)
                 lines.append(line)
-            return {**dict(scene), "lines": lines, "samples": pos, "rate": RATE}
+            result={**dict(scene), "lines":lines, "samples":pos, "rate":RATE}
+            from .timeline import timing
+            result["timing"]=timing(result)
+            return result
 
     def _line(self, c, lid):
         line = c.execute("SELECT * FROM line WHERE id=?", (ident(lid),)).fetchone()
@@ -393,13 +396,26 @@ class Studio:
                 raise Problem("This take is a rejected stand-in or lacks approval.")
             return row["wav"]
 
-    def export(self, sid):
-        s = self.scene(sid)
-        if not s["lines"] or any(not l["ready"] for l in s["lines"]):
+    def versioned_scene(self,sid,revision=None):
+        scene=self.scene(sid)
+        if revision is not None and scene["timing"]["revision"]!=revision:
+            raise Problem("The scene changed. Refresh the timeline before exporting.")
+        return scene
+
+    def export(self, sid, revision=None):
+        s=self.versioned_scene(sid,revision)
+        if not s["timing"]["complete"]:
             raise Problem("Render or import a take for every line before exporting.")
         if s["samples"] > RATE * 60 * 10:
             raise Problem("Exports are limited to 10 minutes.")
-        return canonical_wav(b"".join(audio_info(self.wav(l["active"]))[1] + b"\0" * (l["gap"] * 48) for l in s["lines"]))
+        chunks=[]
+        for cue in s["timing"]["cues"]:
+            raw=self.wav(cue["take_id"])
+            n,pcm=audio_info(raw)
+            if hashlib.sha256(raw).hexdigest()!=cue["sha256"] or n!=cue["end_sample"]-cue["start_sample"]:
+                raise Problem("A take no longer matches the timeline. Refresh before exporting.")
+            chunks.extend((pcm,b"\0"*(cue["pause_samples"]*2)))
+        return canonical_wav(b"".join(chunks))
 
     def voice_binding(self, speaker, conn=None):
         if self.shelf:

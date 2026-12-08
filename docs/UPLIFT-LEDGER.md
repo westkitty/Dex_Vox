@@ -16,7 +16,7 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | U09 | Monotonic session clock | implemented | Live clock uses performance.now and is cleared on detach. |
 | U10 | Searchable Voice Shelf | verified | Voice names, exact IDs, readiness and fingerprints searchable; stale binding status visible; fixture approval unchanged. |
 | U11 | Improved reference/candidate A/B audition | pending | Synchronized positions, clear attribution, manual approval |
-| U12 | Sample-accurate recording timeline | pending | Match exported WAV offsets and pauses |
+| U12 | Sample-accurate recording timeline | verified | Exact sample tape and pause counts; browser seek from a line and WAV sample count tested. |
 | U13 | Contextual settings | pending | Audio, conversation, character, privacy; no lost settings |
 | U14 | Keyboard command palette | verified | Keyboard navigation with central registry, native dialog, unavailable command gating, no mic action. |
 | U15 | Persistent low-stimulation Migraine Mode | verified | tests/viewport_browser.cjs: persists on reload; separate reduced-motion CSS. |
@@ -58,7 +58,7 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | 51 | Multi-scene productions | pending | Migrate existing scenes; chapters/sequences; streaming export |
 | 52 | Nondestructive scene editing | pending | Reorder/duplicate/revise/remove with undo and preserved takes |
 | 53 | Audio finishing | pending | Trim, fades, pauses, normalization as metadata; originals unchanged |
-| 54 | Caption/timing export | pending | SRT, WebVTT, sample-accurate JSON; no fabricated word alignment |
+| 54 | Caption/timing export | verified | Revision-pinned JSON, SRT and WebVTT use the selected take boundaries; exact JSON samples, rounded captions, no word alignment. |
 | 55 | Portable production packages | pending | Versioned ZIP, selected audio, speaker tracks, provenance; isolated roundtrip |
 | 56 | Conversation-priority scheduler | pending | Interactive work prioritized; safe cancellation only; contention benchmark |
 | 57 | Recoverable local vault | implemented | Private SQLite backup, hash manifest and isolated validation; actual host verification pending. |

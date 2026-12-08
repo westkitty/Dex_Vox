@@ -72,7 +72,15 @@
   <div class="intro"><h2 id="deskHeading">Recording Desk</h2><p>Build a scene one performance at a time. Retake a line without replacing the rest.</p></div>
   <div class="bar deskbar"><label for="scenes">Scene <select id="scenes"></select></label><button id="create">New scene</button><button id="fill" class="primary">Render missing</button><button id="play" aria-describedby="time">Play scene</button><a id="export" hidden>Download WAV</a></div>
   <form id="newScene" hidden><label>Scene title <input id="title" maxlength="90" required></label><button>Create</button></form>
-  <article id="sheet"><div id="head"><h3 id="sceneName"></h3><output id="time"></output></div><section id="interruptedRenders" class="secondary" hidden aria-labelledby="interruptedHeading">
+  <article id="sheet"><div id="head"><h3 id="sceneName"></h3><output id="time"></output></div><details id="sceneTiming" class="secondary">
+  <summary>Timeline and captions</summary>
+  <p id="timingSummary" class="hint"></p>
+  <svg id="timingRail" viewBox="0 0 1000 22" preserveAspectRatio="none" aria-hidden="true"></svg>
+  <ol id="timingCues" class="timing-cues"></ol>
+  <div class="bar" id="captionsActions" hidden>
+    <a id="captionJson">Exact timing JSON</a><a id="captionSrt">SRT captions</a><a id="captionVtt">WebVTT captions</a>
+  </div>
+</details><section id="interruptedRenders" class="secondary" hidden aria-labelledby="interruptedHeading">
   <h3 id="interruptedHeading">Interrupted renders</h3><p>Completed takes are still available. Retry the exact interrupted take when ready.</p>
   <div id="interruptedList"></div>
   <p id="interruptedStatus" role="status"></p>
