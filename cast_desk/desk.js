@@ -10,7 +10,7 @@ function showVoiceReadiness() {
   window.voxLive.configure(liveEnabled,cast.map(c=>{
     const status=voiceReadiness[c.id];
     if(status?.state==="ready")return {...c,voice:"Approved voice: "+status.name,approved:true};
-    return {...c,voice:"",approved:false,voiceState:status?.state};
+    return {...c,voice:!status || status.state==="unassigned" ? c.voice : "",approved:false,voiceState:status?.state};
   }),testVoices,shelfEnabled);
 }
 let conversation=crypto.randomUUID();
@@ -431,7 +431,7 @@ async function refreshShelf(id){
   notice(labels.length?"Bound: "+labels.join(" · "):"Choose a voice from the shelf.");
 }
 async function checkAssignedVoice(speaker=$("#talkSpeaker").value){
-  if(!shelfEnabled||!speaker)return;
+  if(!shelfEnabled||!speaker||(testVoices&&speaker!=="tiger"))return;
   const check=++voiceCheck;
   voiceReadiness={[speaker]:{state:"checking"}};showVoiceReadiness();
   let status;
