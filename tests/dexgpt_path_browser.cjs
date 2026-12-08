@@ -18,7 +18,7 @@ const assert=require("node:assert/strict");
     assert.equal(await p.locator("#liveStart").isDisabled(),true);
     await p.getByRole("button",{name:"Chat by text",exact:true}).click();
     for(const [input,reply] of [["Check the receipt.", "Receipt checked. The useful part is intact."],
-      ["And where is it?", "The first receipt is still on the desk."]]){
+      ["And where is it?", "The first receipt is still on the desk. The drawer is empty. The ledger is closed. The seal is intact. The copy is signed. The last page is here."]]){
       await p.locator("#liveTranscriptInput").fill(input);
       await p.getByRole("button",{name:"Send text",exact:true}).click();
       await p.getByText(reply,{exact:true}).waitFor();

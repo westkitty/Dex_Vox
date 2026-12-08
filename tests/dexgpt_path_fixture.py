@@ -16,7 +16,7 @@ class TextFixture(LiveBackend):
         assert "DexGPT" in messages[0]["content"] and "text chat" in messages[0]["content"]
         time.sleep(.4)
         if len(messages)>2:
-            yield "The first receipt is still on the desk."
+            yield "The first receipt is still on the desk. The drawer is empty. The ledger is closed. The seal is intact. The copy is signed. The last page is here."
         else:
             yield "Receipt checked. The useful part is intact."
     def hear(self,*args):

@@ -77,7 +77,7 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | 70 | Character ASR vocabulary | pending | WhisperLiveKit-inspired; benchmark difficult names and ordinary speech |
 | 71 | Optional speaker diarization | pending | WhisperLiveKit; test accuracy/resource cost; explicit consent and opt-in |
 | 72 | Concurrent ordered sentence synthesis | pending | RealtimeTTS; bounded lookahead, engine concurrency proof, no out-of-order audio |
-| 73 | Punctuation-aware segmentation | pending | stream2sentence; abbreviations, decimals, names, punctuation fixtures |
+| 73 | Punctuation-aware segmentation | implemented | Stable phrase boundaries with abbreviations, versions, quotes and names; text bypasses the five-chunk speech cap. Fixture proof only; no timing claim. |
 | 74 | Adaptive playback buffering | pending | RealtimeTTS; measure gaps, latency and cancellation |
 | 75 | Data-driven character registry | pending | Open-LLM-VTuber; stable IDs, validated configuration, separate voice authority |
 | 76 | Shared engine lifecycle | pending | Open-LLM-VTuber; avoid duplicate model loading, isolated session state |

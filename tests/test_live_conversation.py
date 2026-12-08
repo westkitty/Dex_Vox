@@ -3,6 +3,7 @@ import threading
 import time
 import unittest
 from cast_desk.live import LiveDesk, MIC_RATE, sentences
+from cast_desk.speech_segments import text_reply
 from cast_desk.studio import canonical_wav, Problem, audio_info
 
 PCM=b"\x01\x15" * MIC_RATE
@@ -100,6 +101,60 @@ class TestConversation(unittest.TestCase):
         with self.assertRaises(Problem):self.session.poll(100,0)
         self.desk.close(self.sid)
         with self.assertRaises(Problem):self.desk.get(self.sid)
+    def test_segmenter_preserves_abbreviations_and_partition_invariance(self):
+        source = (
+            'I spoke yesterday with Dr. Codec about v4.102.0 and 3.14 seconds. '
+            'Then Jay’zen asked NiAlBu, “Should we keep going?” '
+            'The answer was definitely yes.'
+        )
+        expected = [
+            'I spoke yesterday with Dr. Codec about v4.102.0 and 3.14 seconds.',
+            'Then Jay’zen asked NiAlBu, “Should we keep going?”',
+            'The answer was definitely yes.',
+        ]
+        for width in (1, 2, 7, 31, len(source)):
+            with self.subTest(width=width):
+                chunks = [source[i:i+width] for i in range(0,len(source),width)]
+                self.assertEqual(list(sentences(chunks,threading.Event())),expected)
+        long = "I went to see " + "the eastern shoreline " * 14 + "before sunset."
+        expected = list(sentences([long],threading.Event()))
+        self.assertEqual(list(sentences(iter(long),threading.Event())),expected)
+        self.assertEqual(" ".join(expected),long)
+
+    def test_segmenter_emits_without_draining_and_stops_between_phrases(self):
+        stop=threading.Event()
+        def chunks():
+            yield "This first phrase is ready! This second phrase is ready! "
+            self.fail("The generator should not be drained after cancellation.")
+        stream=sentences(chunks(),stop)
+        self.assertEqual(next(stream),"This first phrase is ready!")
+        stop.set()
+        self.assertEqual(list(stream),[])
+
+    def test_text_has_independent_visible_limit(self):
+        many="pattern " * 700
+        self.assertEqual(text_reply([many],threading.Event()),many[:3000].rstrip()+"…")
+        self.assertEqual(text_reply(iter(many),threading.Event()),many[:3000].rstrip()+"…")
+        stop=threading.Event()
+        def chunks():
+            yield "Uncommitted reply."
+            stop.set()
+        self.assertEqual(text_reply(chunks(),stop),"")
+
+    def test_text_keeps_six_sentences_without_synthesizing_or_saving(self):
+        reply=" ".join("This is sentence number "+str(i)+"." for i in range(1,7))
+        self.backend.generate=lambda *_:iter(reply)
+        self.backend.say=lambda *_:self.fail("Text must not synthesize audio.")
+        sid=self.desk.start("codec",text_only=True,no_history=True)["session"]
+        try:
+            session=self.desk.get(sid)
+            session.submit_text("Read the complete fixture.")
+            events=self.wait_for(session,"transcript")
+            self.assertEqual(events[-1]["reply"],reply)
+            self.assertFalse(session.heard)
+            self.assertFalse(any(e["type"]=="audio" for e in events))
+        finally:self.desk.close(sid)
+
     def test_segmenter_finishes_tail(self):
         self.assertEqual(list(sentences(["I heard it all this time."," That's the whole record."],threading.Event())),
                          ["I heard it all this time.","That's the whole record."])

@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from collections import deque
 import base64
 import json
+from itertools import islice
 import platform
 from threading import Condition, Event, Lock
 import time
@@ -11,31 +12,14 @@ import uuid
 
 from .live_events import VoiceEvent, MAX_TRACE
 from .profiles import pronunciations_for
+from .speech_segments import sentences, text_reply
 from .studio import CAST, Problem, audio_info, dialogue
 
 
 MIC_RATE = 16000
 MAX_MIC = MIC_RATE * 2 * 15
 IDLE_SECONDS = 90
-
-
-def sentences(parts, stop):
-    pending = ""
-    for part in parts:
-        if stop.is_set():
-            return
-        pending += part
-        while True:
-            match = next((i+1 for i,c in enumerate(pending[:-1]) if c in ".!?" and pending[i+1].isspace() and i>=16),0)
-            if not match and len(pending)>155:
-                match=pending.rfind(" ",75,155)
-            if match<1:
-                break
-            text,pending=pending[:match].strip(),pending[match:].lstrip()
-            if text:
-                yield text
-    if pending.strip() and not stop.is_set():
-        yield pending.strip()
+MAX_VOICE_CHUNKS = 5
 
 
 class VoiceNotReady(Problem):
@@ -303,11 +287,11 @@ class LiveSession:
                         self._stat(gen,first_model_delta_ms=round(1000*(time.monotonic()-llm_started)))
                         first=False
                     yield piece
-            for sentence in sentences(observed_parts(),stop):
-                if stop.is_set() or len(spoken)>=5:break
-                if self.text_only:
-                    spoken.append(sentence)
-                    continue
+            stream=observed_parts()
+            reply=text_reply(stream,stop) if self.text_only else ""
+            voice_chunks=() if self.text_only else islice(sentences(stream,stop),MAX_VOICE_CHUNKS)
+            for sentence in voice_chunks:
+                if stop.is_set():return
                 line=pronunciations_for(sentence,self.settings.get("pronunciation",[]))
                 synth_started=time.monotonic()
                 wav=(self.backend.say(self.character,line,stop,pinned=self.pinned_voice)
@@ -321,8 +305,7 @@ class LiveSession:
                 self._event("audio",gen,wav=base64.b64encode(wav).decode("ascii"),samples=n,
                             first_ms=round(1000*(time.monotonic()-then)) if not spoken else None)
                 spoken.append(sentence)
-            if not stop.is_set() and self.text_only and spoken:
-                reply=" ".join(spoken)
+            if not stop.is_set() and self.text_only and reply:
                 with self.cv:
                     if gen==self.turn and not self.done:
                         if not self.no_history:
