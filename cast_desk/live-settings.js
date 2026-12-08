@@ -91,7 +91,8 @@
     else if(prepared&&prepared===currentModel()&&Date.now()>=expires){onWait?.();await prepare();}
   };
   const noHistory=field(root,"No history for this session","input","liveNoHistory");noHistory.type="checkbox";
-  const recap=field(root,"Continuity notes","select","liveRecap");
+  const recap=field(root,"Continuity notes for the next conversation","select","liveRecap");
+  const recapPreview=el("p");recapPreview.hidden=true;recapPreview.style.overflowWrap="anywhere";root.append(recapPreview);
   const details=el("details");details.append(el("summary","Edit this character’s private profile"));root.append(details);
   const prompt=field(details,"Character instructions","textarea","profilePrompt");
   const terms=field(details,"Pronunciations: one per line, written = spoken","textarea","profilePronunciations");
@@ -103,26 +104,43 @@
       return {text:line.slice(0,i).trim(),spoken:line.slice(i+1).trim()};
     });
     await api("profile/update",{speaker,settings:{prompt:prompt.value,pronunciation,no_history:defaultPrivate.checked}});
-    await loadProfile();msg.textContent="Character settings saved. New calls use these changes.";
+    await loadProfile({refreshSettings:true});msg.textContent="Character settings saved. New calls use these changes.";
   }));
+  const recapSearch=field(details,"Find a saved recap","input","recapSearch");recapSearch.type="search";
+  const recapEdit=field(details,"Recap to edit","select","recapEdit");
+  const recapMatches=el("p");recapMatches.setAttribute("role","status");details.append(recapMatches);
   const recapName=field(details,"Recap name","input","recapName");
   const recapText=field(details,"Recap notes","textarea","recapText");
-  button(details,"Save recap",wrap(async()=>{
-    const result=await api("profile/save-recap",{speaker:needCharacter(),name:recapName.value,text:recapText.value,recap_id:recap.value||null});
-    await loadProfile(result.id);
+  recapSearch.maxLength=100;recapName.maxLength=70;recapText.maxLength=1600;
+  const saveRecap=button(details,"Save recap",wrap(async()=>{
+    const speaker=needCharacter();
+    const result=await api("profile/save-recap",{speaker,name:recapName.value,text:recapText.value,recap_id:recapEdit.value||null});
+    if(speaker!==character)return;
+    await loadProfile({edit:result.id});
     msg.textContent="Continuity notes saved locally.";
   }));
-  button(details,"Remove selected recap",wrap(async()=>{
-    if(!recap.value)return;
-    if(!confirm("Remove the selected continuity recap?"))return;
-    await api("profile/remove-recap",{speaker:needCharacter(),recap_id:recap.value});await loadProfile("");
+  const removeRecap=button(details,"Remove selected recap",wrap(async()=>{
+    const speaker=needCharacter();
+    if(!recapEdit.value||!confirm("Remove this recap and its saved versions?"))return;
+    await api("profile/remove-recap",{speaker,recap_id:recapEdit.value});
+    if(speaker===character)await loadProfile({edit:""});
+  }));
+  const revisions=field(details,"Earlier version","select","recapRevisions");
+  const revisionPreview=el("p");revisionPreview.hidden=true;revisionPreview.style.overflowWrap="anywhere";details.append(revisionPreview);
+  const restore=button(details,"Restore this version",wrap(async()=>{
+    const speaker=needCharacter(), selected=recapEdit.value, revision=revisions.value;
+    if(!selected||!revision||!confirm("Restore this version as the current recap for future calls?"))return;
+    await api("profile/restore-recap",{speaker,recap_id:selected,revision_id:revision});
+    if(speaker!==character)return;
+    await loadProfile({edit:selected});
+    msg.textContent="Recap restored. It will only be used when selected for a call.";
   }));
   button(details,"Export private character data",wrap(async()=>download("dex-vox-character.json",await api("profile/export",{speaker:needCharacter()}))));
   button(details,"Delete private character data",wrap(async()=>{
     const speaker=needCharacter();
     if(!confirm("Delete this character’s private settings, recaps, and older text conversations? Scene recordings and voice binding stay intact."))return;
     await endText();
-    await api("profile/delete",{speaker});await loadProfile("");
+    await api("profile/delete",{speaker});if(speaker===character)await loadProfile({active:"",edit:"",refreshSettings:true});
     msg.textContent="Private character data deleted.";
   }));
   const discard=el("p","No-history avoids recall and storage of conversation turns. Named notes are only saved by hand. DexDiffusion may retain reply audio.");details.append(discard);
@@ -170,24 +188,71 @@
   window.voxLive.selectedOptions=()=>({model:models.value||null,recap_id:!noHistory.checked&&recap.value||null,no_history:noHistory.checked});
   function needCharacter(){if(!character)throw Error("Choose a character first.");return character;}
   function wrap(fn){return async(e)=>{try{await fn(e);}catch(error){msg.textContent=error.message;}};}
-  function paintRecap(){
-    const d=loadedRecaps.find(r=>r.id===recap.value);
-    recapName.value=d?.name||"";recapText.value=d?.text||"";
+  function addRecapChoice(select,name,value){
+    const option=el("option",name);option.value=value;select.append(option);
   }
-  recap.onchange=paintRecap;
-  async function loadProfile(choice=recap.value){
+  function renderEditor(choice=recapEdit.value){
+    const query=recapSearch.value.trim().normalize("NFKC").toLocaleLowerCase();
+    const matches=loadedRecaps.filter(row=>[row.name,row.text].some(
+      text=>text.normalize("NFKC").toLocaleLowerCase().includes(query)
+    ));
+    recapEdit.replaceChildren();
+    addRecapChoice(recapEdit,"New recap","");
+    for(const row of matches)addRecapChoice(recapEdit,row.name,row.id);
+    const selected=loadedRecaps.find(row=>row.id===choice);
+    if(selected&&!matches.includes(selected))addRecapChoice(recapEdit,selected.name+" (current editor)",selected.id);
+    recapEdit.value=selected?.id||"";
+    recapMatches.textContent=matches.length+" of "+loadedRecaps.length+" recaps match";
+  }
+  function paintRevision(){
+    const row=loadedRecaps.find(r=>r.id===recapEdit.value);
+    const revision=row?.revisions?.find(r=>r.id===revisions.value);
+    revisionPreview.hidden=!revision;
+    revisionPreview.textContent=revision?revision.name+" — "+revision.text:"";
+    restore.disabled=!revision||defaultPrivate.checked;
+  }
+  function paintRecap(){
+    const row=loadedRecaps.find(r=>r.id===recapEdit.value);
+    recapName.value=row?.name||"";recapText.value=row?.text||"";
+    revisions.replaceChildren();
+    addRecapChoice(revisions,"Choose an earlier version","");
+    for(const r of row?.revisions||[]){
+      const date=new Date(r.saved_at);
+      addRecapChoice(revisions,date.toLocaleString()+" — "+r.name,r.id);
+    }
+    revisions.disabled=!row?.revisions?.length;
+    removeRecap.disabled=!row;
+    saveRecap.disabled=defaultPrivate.checked;
+    paintRevision();
+  }
+  function paintActivation(){
+    const selected=loadedRecaps.find(r=>r.id===recap.value);
+    recap.disabled=noHistory.checked||!loadedRecaps.length;
+    recapPreview.hidden=!selected||noHistory.checked;
+    recapPreview.textContent=selected?.text||"";
+  }
+  recap.onchange=paintActivation;
+  recapEdit.onchange=paintRecap;
+  recapSearch.oninput=()=>renderEditor();
+  revisions.onchange=paintRevision;
+  noHistory.onchange=paintActivation;
+  async function loadProfile({active=recap.value,edit=recapEdit.value,refreshSettings=false}={}){
     const who=character;if(!who)return;
     const version=++profileSerial;
     const result=await api("profile/read",{speaker:who});
     if(version!==profileSerial||who!==character)return;
     const s=result.settings;
-    prompt.value=s.prompt||"";
-    terms.value=s.pronunciation.map(x=>x.text+" = "+x.spoken).join("\n");
-    noHistory.checked=s.no_history;defaultPrivate.checked=s.no_history;
+    if(refreshSettings){
+      prompt.value=s.prompt||"";
+      terms.value=s.pronunciation.map(x=>x.text+" = "+x.spoken).join("\n");
+      noHistory.checked=s.no_history;defaultPrivate.checked=s.no_history;
+    }
     loadedRecaps=result.recaps;
-    const none=el("option","No recap");none.value="";recap.replaceChildren(none);
-    for(const d of loadedRecaps){const option=el("option",d.name);option.value=d.id;recap.append(option);}
-    recap.value=loadedRecaps.some(d=>d.id===choice)?choice:"";paintRecap();
+    recap.replaceChildren();
+    addRecapChoice(recap,"No recap","");
+    for(const row of loadedRecaps)addRecapChoice(recap,row.name,row.id);
+    recap.value=loadedRecaps.some(row=>row.id===active)?active:"";
+    renderEditor(edit);paintRecap();paintActivation();
   }
   async function startText(){
     if(textRun){text.focus();return;}
@@ -264,8 +329,9 @@
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
   window.addEventListener("vox:character",e=>{
-    character=e.detail;endText();loadedRecaps=[];recap.replaceChildren();paintRecap();
-    loadProfile("").catch(error=>{msg.textContent=error.message;});
+    character=e.detail;endText();loadedRecaps=[];recap.replaceChildren();
+    recapSearch.value="";renderEditor("");paintRecap();paintActivation();
+    loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{msg.textContent=error.message;});
   });
   window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();syncModelControls();});
   window.addEventListener("vox:away",()=>{endText();});

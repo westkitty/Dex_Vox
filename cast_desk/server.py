@@ -197,6 +197,8 @@ class App:
                 return result
             if op=="save-recap":
                 return self.profiles.save_recap(speaker,a["name"],a["text"],a.get("recap_id"))
+            if op=="restore-recap":
+                return self.profiles.restore_recap(speaker,a["recap_id"],a["revision_id"])
             if op=="remove-recap":
                 return {"removed":self.profiles.remove_recap(speaker,a["recap_id"])}
             if op=="export":

@@ -9,6 +9,7 @@ import stat
 import tempfile
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
 
@@ -16,6 +17,7 @@ from .studio import CAST, Problem, ident
 
 MAX_PROFILE_BYTES = 128 * 1024
 MAX_RECAPS = 12
+MAX_RECAP_REVISIONS = 3
 APOSTROPHES = "'’‘"
 APOSTROPHE_RE = "[" + APOSTROPHES + "]"
 NORMAL_APOSTROPHES = str.maketrans({"’": "'", "‘": "'"})
@@ -145,6 +147,13 @@ class ProfileStore:
                 if any(r["id"] == recap["id"] or r["name"].casefold() == recap["name"].casefold()
                        for r in data["recaps"]):
                     raise ValueError
+                revisions = row.get("revisions", [])
+                if not isinstance(revisions, list) or len(revisions) > MAX_RECAP_REVISIONS:
+                    raise ValueError
+                if revisions:
+                    recap["revisions"] = [self._revision(r) for r in revisions]
+                    if len({r["id"] for r in recap["revisions"]}) != len(revisions):
+                        raise ValueError
                 data["recaps"].append(recap)
             return data
         except (OSError, TypeError, KeyError, ValueError) as exc:
@@ -173,8 +182,45 @@ class ProfileStore:
             "text": _text(text, 1600, "recap text"),
         }
 
-    def _write(self, data):
+    @staticmethod
+    def _revision(row):
+        timestamp = row["saved_at"]
+        if not isinstance(timestamp, str) or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}\+00:00", timestamp
+        ):
+            raise ValueError
+        datetime.fromisoformat(timestamp)
+        return {
+            "id": ident(row["id"]),
+            "saved_at": timestamp,
+            "name": _text(row["name"], 70, "recap name"),
+            "text": _text(row["text"], 1600, "recap text"),
+        }
+
+    @staticmethod
+    def _with_revision(row, previous):
+        if (row["name"], row["text"]) == (previous["name"], previous["text"]):
+            return previous
+        revision = {
+            "id": uuid.uuid4().hex,
+            "saved_at": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+            "name": previous["name"],
+            "text": previous["text"],
+        }
+        row["revisions"] = [revision, *previous.get("revisions", [])][:MAX_RECAP_REVISIONS]
+        return row
+
+    def _write(self, data, *, trim_history=False):
         raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
+        while trim_history and len(raw) > MAX_PROFILE_BYTES:
+            rows = [r for r in data["recaps"] if r.get("revisions")]
+            if not rows:
+                break
+            oldest = min(rows, key=lambda row: row["revisions"][-1]["saved_at"])
+            oldest["revisions"].pop()
+            if not oldest["revisions"]:
+                del oldest["revisions"]
+            raw = json.dumps(data, ensure_ascii=False, indent=2).encode("utf-8")
         if len(raw) > MAX_PROFILE_BYTES:
             raise Problem("Character profile exceeds the storage limit.")
         temp = None
@@ -224,8 +270,32 @@ class ProfileStore:
                     raise Problem("Delete an older recap before adding another.")
                 rows.append(row)
             else:
-                rows[index] = row
-            self._write(record)
+                row = rows[index] = self._with_revision(row, rows[index])
+            self._write(record, trim_history=True)
+            return row
+
+    def restore_recap(self, character, recap_id, revision_id):
+        ident(recap_id)
+        ident(revision_id)
+        with self._guard():
+            record = self._load(character)
+            if record["settings"]["no_history"]:
+                raise Problem("Turn off no-history before restoring a continuity recap.")
+            rows = record["recaps"]
+            index = next((i for i, row in enumerate(rows) if row["id"] == recap_id), None)
+            if index is None:
+                raise Problem("This character does not have that recap.")
+            current = rows[index]
+            revision = next((r for r in current.get("revisions", []) if r["id"] == revision_id), None)
+            if revision is None:
+                raise Problem("This recap revision is no longer available.")
+            if any(other["id"] != recap_id and other["name"].casefold() == revision["name"].casefold()
+                   for other in rows):
+                raise Problem("Another recap now uses that name. Rename it before restoring this revision.")
+            row = rows[index] = self._with_revision(
+                self._recap(recap_id, revision["name"], revision["text"]), current
+            )
+            self._write(record, trim_history=True)
             return row
 
     def remove_recap(self, character, recap_id):
