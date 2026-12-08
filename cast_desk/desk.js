@@ -153,9 +153,6 @@ function voiceStatus(){
 $("#savedVoice").onchange=voiceStatus;
 $("#bindSpeaker").onchange=()=>{
   $("#manualReview").checked=false;
-  $("#tigerConfirm").value="";
-  $("#tigerConfirmLabel").hidden=$("#bindSpeaker").value!=="tiger";
-  $("#tigerConfirm").required=!$("#tigerConfirmLabel").hidden;
 };
 async function refreshShelf(id){
   const s=await shelf("library");shelfProfiles=s.profiles;const list=$("#savedVoice");
@@ -173,7 +170,7 @@ $("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!p?.
   try{
     const speaker=$("#bindSpeaker").value;
     const settings={speaker,profile_id:p.id,fingerprint:p.fingerprint,reviewed:$("#manualReview").checked};
-    if(speaker==="tiger")await shelf("tiger-bind",{...settings,confirmed:$("#tigerConfirm").value});
+    if(speaker==="tiger")await shelf("tiger-bind",settings);
     else await shelf("bind",settings);
     await refreshShelf(p.id);
   }catch(e){err(e);}

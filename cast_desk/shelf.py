@@ -96,9 +96,9 @@ class Shelf:
             raise Problem("Choose a Recording Desk cast member. Tiger is protected.")
         return self._bind(speaker,pid,fingerprint,reviewed)
 
-    def bind_tiger(self,pid,fingerprint,reviewed,confirmed):
-        if reviewed is not True or confirmed!="Shard-God Tiger":
-            raise Problem("Listen to the exact voice, then type Shard-God Tiger to confirm this assignment.")
+    def bind_tiger(self,pid,fingerprint,reviewed):
+        if reviewed is not True:
+            raise Problem("Listen to the exact voice and check the listening approval before assigning it to Tiger.")
         return self._bind("tiger",pid,fingerprint,True,exclusive=True)
 
     def _bind(self,speaker,pid,fingerprint,reviewed,exclusive=False):

@@ -55,8 +55,11 @@ class ManualGate(unittest.TestCase):
         app=App(studio)
         try:
             with self.assertRaises(Problem):studio.voice_binding("tiger")
-            req={"profile_id":"ready-voice","fingerprint":"a"*16,"reviewed":True,"confirmed":"Shard-God Tiger"}
-            with self.assertRaises(Problem):app.routes("/api/shelf/tiger-bind",{**req,"confirmed":"Tiger"})
+            req={"profile_id":"ready-voice","fingerprint":"a"*16,"reviewed":True}
+            for approval in (None, False, "true", 1):
+                with self.subTest(approval=approval), self.assertRaises(Problem):
+                    app.routes("/api/shelf/tiger-bind",{**req,"reviewed":approval})
+            self.assertIsNone(studio.shelf.binding("tiger"))
             fx.profiles["ready-voice"]["approval"]["state"]="draft"
             with self.assertRaises(Problem):app.routes("/api/shelf/tiger-bind",req)
             fx.profiles["ready-voice"]["approval"]["state"]="approved"

@@ -187,7 +187,7 @@ class App:
         if path=="/api/shelf/tiger-bind":
             if s.shelf is None:
                 raise Problem("Connect Voice Shelf before assigning Tiger.")
-            return s.shelf.bind_tiger(a["profile_id"],a["fingerprint"],a.get("reviewed"),a.get("confirmed"))
+            return s.shelf.bind_tiger(a["profile_id"],a["fingerprint"],a.get("reviewed"))
         if path.startswith("/api/shelf/"):
             return self.shelf_call(path.split("/")[-1],a)
         if path == "/api/start":
