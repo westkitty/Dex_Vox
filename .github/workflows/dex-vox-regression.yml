@@ -37,7 +37,17 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/dex-vox-browser" --ignore-scripts --no-audit playwright@1.62.1
           "$RUNNER_TEMP/dex-vox-browser/node_modules/.bin/playwright" install --with-deps chromium
-          sudo apt-get install -y ffmpeg
+      - name: Verify or install the real fixture synthesizer
+        timeout-minutes: 4
+        run: |
+          probe_flite() {
+            command -v ffmpeg >/dev/null &&
+              timeout 15s ffmpeg -nostdin -v error -f lavfi -i 'flite=text=Fixture' -t 0.15 -f null -
+          }
+          if ! probe_flite; then
+            sudo timeout 180s apt-get -o Acquire::Retries=1 -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 install -y --no-install-recommends ffmpeg
+          fi
+          probe_flite
       - name: Exercise browser mic, speaker acknowledgement and release UI
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
