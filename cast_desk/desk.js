@@ -411,44 +411,71 @@ $("#mic").onclick=async()=>{
   loadScenes().catch(err);
 })().catch(e=>{$("#selectedCharacter").textContent="Cast could not load";err(e);});
 
-let bindings={}, shelfProfiles=[], activeRound=null, shelfCheck=0;
+let bindings={}, shelfProfiles=[], activeRound=null, shelfCheck=0, savedVoice="", shelfReturn="";
 const shelf=(action,args={})=>request("/api/shelf/"+action,args,AbortSignal.timeout(12000));
-const getVoice=()=>shelfProfiles.find(p=>p.id===$("#savedVoice").value);
+const getVoice=()=>shelfProfiles.find(p=>p.id===savedVoice);
+function canAssign(p,slot){
+  if(!p?.ready||slot==="tiger"&&p.approval!=="approved")return false;
+  return !Object.entries(bindings).some(([speaker,b])=>speaker!==slot&&b.profile===p.id&&(slot==="tiger"||speaker==="tiger"));
+}
 function voiceStatus(){
   $("#manualReview").checked=false;
-  const p=getVoice();const canAudition=p?.type==="designed"&&p.approval==="draft"&&!p.locked;
-  $("#bindVoice").querySelector("button").disabled=!p?.ready;
+  const p=getVoice(),slot=$("#bindSpeaker").value,bound=bindings[slot];
+  const canAudition=p?.type==="designed"&&p.approval==="draft"&&!p.locked;
+  $("#bindVoice").querySelector("button").disabled=!canAssign(p,slot);
   $("#auditionStep").hidden=!canAudition;
-  const slot=$("#bindSpeaker").value,bound=bindings[slot];
-  $("#selectedBinding").textContent=bound?"Current assignment: "+bound.profile+" · "+bound.fingerprint+
-      (shelfProfiles.some(v=>v.id===bound.profile&&v.ready&&v.engine===bound.engine&&v.fingerprint===bound.fingerprint)?"":" · unavailable")
+  const profile=shelfProfiles.find(v=>v.id===bound?.profile);
+  const available=profile?.ready&&profile.engine===bound.engine&&profile.fingerprint===bound.fingerprint;
+  $("#selectedBinding").textContent=bound?"Current voice: "+(profile?.name||"Unavailable saved voice")+(available?"":" · unavailable")
       :"No assigned voice for this character.";
-  $("#voiceReadiness").textContent=!p?"No saved voice selected.":p.ready?"Ready to assign · "+p.fingerprint:canAudition?"This draft needs an audition and your approval before it can be assigned.":"This voice is not ready to use.";
+  $("#voiceReadiness").textContent=!p?"Choose a saved voice by name."
+      :canAssign(p,slot)?p.name+" · Listen and confirm before assigning."
+      :slot==="tiger"&&p.approval!=="approved"?"Tiger needs an approved voice, not a draft."
+      :canAudition?"Audition and approve this draft before assigning."
+      :p.ready?"This voice is reserved for another character.":"This voice is not ready to use.";
   $("#candidates").replaceChildren();$("#checkRound").hidden=true;activeRound=null;
 }
-$("#savedVoice").onchange=voiceStatus;
-$("#bindSpeaker").onchange=voiceStatus;
-function applyVoiceFilter(selection){
-  const selectionBefore=$("#savedVoice").value;
+const normalizedName=value=>value.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+function recommendedTiger(p){
+  const letters=normalizedName(p.name).replaceAll(" ","");
+  return canAssign(p,"tiger")&&/^(shardgodtiger|tigertheshardgod|tigershardgod)$/.test(letters);
+}
+function applyVoiceFilter(selection=savedVoice){
   const query=$("#voiceSearch").value.trim().toLowerCase();
-  const list=$("#savedVoice");list.replaceChildren();
-  const profiles=shelfProfiles.filter(p=>[p.name,p.id,p.engine,p.approval,p.fingerprint,p.ready?"ready":"unavailable"].join(" ").toLowerCase().includes(query));
-  option(list,"","Choose a saved voice");
-  for(const p of profiles)option(list,p.id,p.name+" · "+(p.ready?"ready":p.approval));
-  const picked=selection??selectionBefore;
-  list.value=profiles.some(v=>v.id===picked)?picked:"";
-  $("#voiceFilterCount").textContent=profiles.length+" of "+shelfProfiles.length+" voices";
+  const slot=$("#bindSpeaker").value, list=$("#savedVoices");
+  const profiles=shelfProfiles.filter(p=>[p.name,p.id,p.approval,p.ready?"ready":"unavailable"].join(" ").toLowerCase().includes(query));
+  const priority=p=>p.id===bindings[slot]?.profile?0:slot==="tiger"&&recommendedTiger(p)?1:canAssign(p,slot)?2:3;
+  profiles.sort((a,b)=>priority(a)-priority(b)||a.name.localeCompare(b.name));
+  savedVoice=profiles.some(v=>v.id===selection)?selection:"";
+  list.replaceChildren();
+  for(const p of profiles){
+    const note=p.id===bindings[slot]?.profile?"Current voice":slot==="tiger"&&recommendedTiger(p)?"Suggested for Tiger"
+      :p.approval==="draft"?"Draft":canAssign(p,slot)?"Ready":p.ready?"Not assignable":"Unavailable";
+    const b=node("button");b.type="button";b.dataset.voice=p.id;
+    b.setAttribute("aria-pressed",String(p.id===savedVoice));
+    b.append(node("span",p.name),node("small",note));
+    b.onclick=()=>{
+      if(savedVoice===p.id)return;
+      savedVoice=p.id;
+      for(const other of list.children)other.setAttribute("aria-pressed",String(other===b));
+      voiceStatus();
+    };
+    list.append(b);
+  }
+  $("#voiceFilterCount").textContent=profiles.length?profiles.length+" saved "+(profiles.length===1?"voice":"voices"):"No matching saved voices.";
   voiceStatus();
 }
+$("#bindSpeaker").onchange=()=>applyVoiceFilter();
 $("#voiceSearch").oninput=()=>applyVoiceFilter();
-async function refreshShelf(id){
+async function refreshShelf(id,{recommend=false}={}){
   const check=++shelfCheck;
   const s=await shelf("library");if(check!==shelfCheck)return;
   bindings=s.bindings;
   shelfProfiles=s.profiles;
-  applyVoiceFilter(id||s.profiles[0]?.id);
-  const labels=Object.entries(s.readiness).map(([c,v])=>cast.find(x=>x.id===c)?.name+": "+(v.state==="ready"?v.name:"unavailable"));
-  notice(labels.length?"Bound: "+labels.join(" · "):"Choose a voice from the shelf.");
+  const slot=$("#bindSpeaker").value;
+  const suggestions=recommend&&slot==="tiger"?s.profiles.filter(recommendedTiger):[];
+  const suggestion=suggestions.length===1?suggestions[0].id:"";
+  applyVoiceFilter(id||bindings[slot]?.profile||suggestion);
 }
 async function checkAssignedVoice(speaker=selectedSpeaker){
   if(!shelfEnabled||!speaker||(testVoices&&speaker!=="tiger"))return;
@@ -470,24 +497,31 @@ window.addEventListener("vox:voice-unready",e=>{
 });
 function openShelf(speaker){
   tab(false);$("#sceneView").hidden=true;$("#shelfView").hidden=false;
+  shelfReturn=speaker||"";
   if(speaker)$("#bindSpeaker").value=speaker;
   $("#voiceSearch").value="";
   $("#manualReview").checked=false;
   $("#sceneTab").setAttribute("aria-pressed","false");$("#shelfTab").setAttribute("aria-pressed","true");
   $("#shelfHeading").tabIndex=-1;$("#shelfHeading").focus();
-  refreshShelf($("#savedVoice").value).catch(err);
+  savedVoice="";shelfProfiles=[];bindings={};applyVoiceFilter();
+  $("#voiceFilterCount").textContent="Loading saved voices…";
+  refreshShelf("",{recommend:!!speaker}).catch(e=>{$("#voiceFilterCount").textContent="Saved voices could not load. Refresh to retry.";err(e);});
 }
 $("#shelfTab").onclick=()=>openShelf();
 $("#openVoiceShelf").onclick=()=>openShelf(selectedSpeaker);
 $("#talkTab").addEventListener("click",()=>{checkAssignedVoice();});
-$("#shelfRefresh").onclick=()=>refreshShelf($("#savedVoice").value).catch(err);
-$("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!p?.ready){notice("Select a ready voice. Listen and approve a take in Voice Shelf first.");return;}
+$("#shelfRefresh").onclick=()=>refreshShelf(savedVoice).catch(err);
+$("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!canAssign(p,$("#bindSpeaker").value)||!$("#manualReview").checked){notice("Choose an eligible voice, listen, then confirm before assigning.");return;}
   try{
     const speaker=$("#bindSpeaker").value;
     const settings={speaker,profile_id:p.id,fingerprint:p.fingerprint,reviewed:$("#manualReview").checked};
     if(speaker==="tiger")await shelf("tiger-bind",settings);
     else await shelf("bind",settings);
-    await refreshShelf(p.id);
+    if(shelfReturn===speaker&&selectedSpeaker===speaker&&!$("#shelfView").hidden){
+      $("#talkTab").click();
+      $("#talkTab").focus();
+    }else await refreshShelf(p.id);
+    notice(p.name+" assigned to "+(cast.find(c=>c.id===speaker)?.name||"the cast")+".");
   }catch(e){err(e);}
 };
 $("#design").onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{

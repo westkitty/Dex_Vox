@@ -11,7 +11,10 @@ from test_voice_shelf import DexFixture
 
 class TextFixture(LiveBackend):
     def models(self):
-        return ["test:latest"]
+        return ["test:latest","second:latest","third:latest"]
+    def warm(self,selected):
+        time.sleep(.5)
+        return {"loaded":selected,"idle_seconds":90}
     def generate(self,messages,stop,**kwargs):
         assert "DexGPT" in messages[0]["content"] and "text chat" in messages[0]["content"]
         time.sleep(.4)

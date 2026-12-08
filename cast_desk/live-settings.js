@@ -1,7 +1,7 @@
 "use strict";
 (()=>{
   const byId=id=>document.getElementById(id);
-  const api=(part,args={})=>fetch("/api/"+part,{method:"POST",headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify(args)}).then(async r=>{
+  const api=(part,args={})=>fetch("/api/"+part,{method:"POST",signal:part==="live/prepare-model"?AbortSignal.timeout(90000):undefined,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify(args)}).then(async r=>{
     const data=await r.json();if(!r.ok)throw Error(data.error||"Dex Vox could not complete that action.");return data;
   });
   const el=(tag,text)=>{const v=document.createElement(tag);if(text)v.textContent=text;return v;};
@@ -14,18 +14,82 @@
   const root=byId("liveAdvancedSettings");
   if(!root)return;
   const msg=el("p");msg.setAttribute("role","status");
-  const models=field(root,"Ollama model for this session","select","liveModel");
+  const modelPane=byId("modelSettings"), modelRoot=byId("modelControls");
+  const models=field(modelRoot,"Model for the next conversation","select","liveModel");
   const defaultOpt=el("option","Configured default");defaultOpt.value="";models.append(defaultOpt);
   let character=null, session=null, textRun=null, textStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
-  const modelInfo=el("p","No model loaded by this screen.");root.append(modelInfo);
-  button(root,"List installed models",wrap(async()=>{
-    const names=await api("live/models");
-    const old=models.value;models.replaceChildren(defaultOpt);
-    for(const name of names.installed){const o=el("option",name);o.value=name;models.append(o);}
-    if(names.installed.includes(old))models.value=old;
-    modelInfo.textContent=names.default?"Configured default: "+names.default:"No local model configured.";
-  }));
-  const warm=field(root,"Warm selected model on start (90-second Ollama keep-alive)","input","liveWarm");warm.type="checkbox";
+  const modelInfo=el("p","Choose an installed model to load it before you speak.");
+  modelInfo.className="hint";modelInfo.setAttribute("role","status");modelRoot.append(modelInfo);
+  let defaultModel=null, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=0, expiryTimer;
+  const currentModel=()=>models.value||defaultModel;
+  function syncModelControls(){
+    models.disabled=!!session||!!textRun;
+    loadAgain.hidden=models.disabled||!menuLoaded;
+  }
+  const loadAgain=button(modelRoot,"Load selected model",()=>prepare(true));
+  loadAgain.hidden=true;
+  const refreshModels=button(modelRoot,"Refresh installed models",()=>listModels());
+  async function listModels(){
+    if(listTask)return listTask;
+    refreshModels.disabled=true;
+    listTask=(async()=>{
+      try{
+        const names=await api("live/models");
+        const old=models.value;
+        defaultModel=names.default;
+        defaultOpt.textContent=defaultModel?"Default · "+defaultModel:"No configured model";
+        for(const option of [...models.options].slice(1))option.remove();
+        for(const name of names.installed){
+          if(name===defaultModel||name===defaultModel+":latest")continue;
+          const option=el("option",name);option.value=name;models.append(option);
+        }
+        models.value=[...models.options].some(option=>option.value===old)?old:"";
+        menuLoaded=!!defaultModel;
+        if(!preparing&&(!prepared||prepared!==currentModel()))modelInfo.textContent=menuLoaded
+          ?"Choose a model to load it before you speak.":"No local model is configured.";
+        syncModelControls();
+      }catch(error){modelInfo.textContent=error.message;}
+      finally{refreshModels.disabled=false;listTask=null;}
+    })();
+    return listTask;
+  }
+  async function prepare(force=false){
+    if(models.disabled)return;
+    const choice=currentModel();if(!choice)return;
+    if(!force&&prepared===choice&&Date.now()<expires)return;
+    wanted=choice;
+    if(preparing){
+      modelInfo.textContent="Preparing "+choice+"…";
+      return preparing;
+    }
+    preparing=(async()=>{
+      while(wanted){
+        const name=wanted;wanted=null;
+        modelInfo.textContent="Preparing "+name+"…";
+        try{
+          const result=await api("live/prepare-model",{model:name});
+          if(result.loaded!==name&&result.loaded!==name+":latest")throw Error("The selected model was not confirmed.");
+          prepared=name;expires=Date.now()+80000;
+          clearTimeout(expiryTimer);
+          expiryTimer=setTimeout(()=>{
+            if(currentModel()===name&&!preparing)modelInfo.textContent="The model may be idle. Load it again, or start a conversation.";
+          },80000);
+          if(wanted===name)wanted=null;
+          if(currentModel()===name&&!wanted)modelInfo.textContent=name+" · Ready to talk";
+        }catch(error){
+          if(wanted===name)wanted=null;
+          if(currentModel()===name&&!wanted)modelInfo.textContent="Couldn’t load "+name+". "+error.message;
+        }
+      }
+    })();
+    try{await preparing;}finally{preparing=null;}
+  }
+  models.onchange=()=>prepare();
+  modelPane.addEventListener("toggle",()=>{if(modelPane.open&&!menuLoaded)listModels();});
+  window.voxLive.waitForModel=async onWait=>{
+    if(preparing){onWait?.();await preparing;}
+    else if(prepared&&prepared===currentModel()&&Date.now()>=expires){onWait?.();await prepare();}
+  };
   const noHistory=field(root,"No history for this session","input","liveNoHistory");noHistory.type="checkbox";
   const recap=field(root,"Continuity notes","select","liveRecap");
   const details=el("details");details.append(el("summary","Edit this character’s private profile"));root.append(details);
@@ -90,7 +154,7 @@
   textSection.append(form,log);
   button(textSection,"End text conversation",wrap(endText));
   root.append(msg);
-  window.voxLive.selectedOptions=()=>({model:models.value||null,recap_id:!noHistory.checked&&recap.value||null,no_history:noHistory.checked,warm:warm.checked});
+  window.voxLive.selectedOptions=()=>({model:models.value||null,recap_id:!noHistory.checked&&recap.value||null,no_history:noHistory.checked});
   function needCharacter(){if(!character)throw Error("Choose a character first.");return character;}
   function wrap(fn){return async(e)=>{try{await fn(e);}catch(error){msg.textContent=error.message;}};}
   function paintRecap(){
@@ -121,10 +185,14 @@
     try{
       const result=session?.session && window.voxLive.toTranscript
         ? await window.voxLive.toTranscript()
-        : await api("live/start",{speaker,...window.voxLive.selectedOptions(),text_only:true});
+        : await (async()=>{
+          await window.voxLive.waitForModel(()=>{textStatus.textContent="Waiting for the selected model to load…";});
+          if(speaker!==character||pane.hidden)throw Error("Character or view changed. Start again.");
+          return api("live/start",{speaker,...window.voxLive.selectedOptions(),text_only:true});
+        })();
       if(speaker!==character||pane.hidden){await api("live/close",{session:result.session});return;}
       const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false};
-      textRun=run;form.hidden=false;log.replaceChildren();
+      textRun=run;syncModelControls();form.hidden=false;log.replaceChildren();
       textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
       pollText(run);
     }finally{textStarting=false;}
@@ -159,7 +227,7 @@
     if(textRun===run){textStatus.textContent="Text chat ended. Start a new conversation when you’re ready.";await endText(true);}
   }
   async function endText(keepStatus=false){
-    const run=textRun;textRun=null;form.hidden=true;log.replaceChildren();text.value="";
+    const run=textRun;textRun=null;syncModelControls();form.hidden=true;log.replaceChildren();text.value="";
     if(keepStatus!==true)textStatus.textContent="";
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
@@ -167,7 +235,7 @@
     character=e.detail;endText();loadedRecaps=[];recap.replaceChildren();paintRecap();
     loadProfile("").catch(error=>{msg.textContent=error.message;});
   });
-  window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();});
+  window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();syncModelControls();});
   window.addEventListener("vox:away",()=>{endText();});
   window.addEventListener("vox:receipt",e=>{if(Array.isArray(e.detail)){lastReceipt=e.detail;exportReceipt.disabled=false;}});
   window.addEventListener("pagehide",()=>{if(textRun)fetch("/api/live/close",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:textRun.session})}).catch(()=>{});});

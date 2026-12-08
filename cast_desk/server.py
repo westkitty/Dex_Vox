@@ -161,6 +161,7 @@ class App:
             if action=="models":
                 backend=self.live.backend
                 return {"installed":backend.models(),"default":backend.model} if isinstance(backend,LiveBackend) and backend.model else {"installed":[],"default":None}
+            if action=="prepare-model":return self.live.prepare_model(a.get("model"))
             if action=="close":return self.live.close(a["session"])
             session=self.live.get(a["session"])
             if action=="interrupt":return session.interrupt()

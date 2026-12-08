@@ -103,7 +103,12 @@ class LiveBackend:
         return selected in {m.get("name") for m in self.ollama("/api/ps").get("models",[]) if isinstance(m,dict)}
 
     def warm(self, selected):
-        answer=self.ollama("/api/generate",{"model":selected,"keep_alive":"90s","stream":False},timeout=35)
+        # An empty request loads only the selected installed model, with the
+        # same context size as chat so the first turn does not reload it.
+        answer=self.ollama("/api/generate",{
+            "model":selected,"keep_alive":"90s","stream":False,
+            "options":{"num_ctx":2048},
+        },timeout=75)
         if answer.get("error") or not self.loaded(selected):
             raise Problem("Ollama did not confirm a warm model.")
         return {"loaded":selected,"idle_seconds":IDLE_SECONDS}
@@ -424,6 +429,7 @@ class LiveDesk:
         self.backend,self.profiles,self.synthetic=backend,profiles,synthetic
         self.lock=Lock()
         self.sessions={}
+        self.preparing=False
 
     def get(self, token):
         with self.lock:
@@ -436,6 +442,21 @@ class LiveDesk:
                 raise Problem("Live session ended or expired. Start a new conversation.")
             return s
 
+    def prepare_model(self, requested=None):
+        if not isinstance(self.backend,LiveBackend) or not self.backend.model:
+            raise Problem("The local model service is not configured.")
+        with self.lock:
+            if self.preparing:
+                raise Problem("A model is already loading. Try again when it finishes.")
+            if self.sessions:
+                raise Problem("End the current conversation before preparing another model.")
+            self.preparing=True
+        try:
+            return self.backend.warm(self.backend.selected_model(requested))
+        finally:
+            with self.lock:
+                self.preparing=False
+
     def start(self,speaker,*,model=None,recap_id=None,no_history=False,text_only=False,warm=False):
         if speaker not in CAST:
             raise Problem("Choose a character from the cast.")
@@ -446,9 +467,11 @@ class LiveDesk:
         settings,recap=self.profiles.live_settings(speaker,None if no_history else recap_id) if self.profiles else ({}, "")
         no_history=no_history or settings.get("no_history",False)
         if warm and isinstance(self.backend,LiveBackend):
-            self.backend.warm(selected)
+            self.prepare_model(selected)
         sid=uuid.uuid4().hex
         with self.lock:
+            if self.preparing:
+                raise Problem("The model is still loading. Try again when it finishes.")
             for k,v in list(self.sessions.items()):
                 if v.expired(time.monotonic()):
                     v.close()

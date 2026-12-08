@@ -9,7 +9,7 @@ try {
  const errors=[];p.on("pageerror",e=>errors.push(e.message));p.on("dialog",d=>d.accept());
  await p.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4312");
  await p.getByRole("button",{name:"Voice Shelf",exact:true}).click();
- await p.locator("#savedVoice option").first().waitFor({state:"attached"});
+ await p.locator("#savedVoices button").first().waitFor({state:"attached"});
  await p.getByText("Design a new voice").click();
  await p.locator("#designName").fill("Fixture Voice");
  await p.locator("#personality").fill("Measured, precise and slightly amused.");

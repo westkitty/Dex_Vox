@@ -33,6 +33,10 @@
         <dl id="serviceResults" class="service-readout"></dl><button type="button" id="serviceRefresh">Refresh checks</button>
       </details><p id="liveVoiceSource"></p><p id="runtimeRequirements" class="hint" role="status"></p>
 
+      <details class="privacy" id="modelSettings">
+        <summary>Conversation model</summary>
+        <div id="modelControls" class="live-settings"></div>
+      </details>
       <label class="headphone"><input id="quietDisplay" type="checkbox">Migraine mode</label>
       <label class="headphone"><input id="liveHeadphones" type="checkbox">I’m using headphones</label>
       <p class="hint">Headphones let you interrupt by speaking. On speakers, use the Interrupt button to avoid echo.</p>
@@ -116,7 +120,8 @@
   <section class="shelf-step"><h3>Pick a saved voice</h3>
     <label class="full">Find a saved voice <input id="voiceSearch" type="search" maxlength="100" autocomplete="off"></label>
     <p id="voiceFilterCount" class="hint" role="status"></p>
-    <form id="bindVoice"><label>Saved voice <select id="savedVoice"></select></label><label>Cast slot <select id="bindSpeaker"></select></label><label class="approval-check"><input type="checkbox" id="manualReview" required>I listened and approve this voice for this character.</label><button class="primary">Assign to cast</button></form>
+    <div id="savedVoices" class="saved-voices" role="group" aria-label="Saved voices"></div>
+    <form id="bindVoice"><label>Cast slot <select id="bindSpeaker"></select></label><label class="approval-check"><input type="checkbox" id="manualReview" required>I listened and approve this voice for this character.</label><button class="primary">Assign to cast</button></form>
     <p id="voiceReadiness" class="hint"></p><p id="selectedBinding" class="hint"></p><div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener">Open DexDiffusion on this Mac</a></div>
   </section>
   <details id="designDetails" class="shelf-step"><summary>Design a new voice</summary><form id="design">

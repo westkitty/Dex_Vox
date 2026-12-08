@@ -1,7 +1,7 @@
 import tempfile
 import time
 import unittest
-from threading import Event
+from threading import Event, Thread
 from unittest.mock import Mock
 
 from cast_desk.live import IDLE_SECONDS, LiveBackend, LiveDesk
@@ -29,6 +29,41 @@ class LiveUpgrades(unittest.TestCase):
             for e in data["events"]:
                 if e["type"]==kind:return e
         self.fail("Missing "+kind)
+
+    def test_model_prepare_is_bounded_and_never_overlaps_a_call(self):
+        backend=LiveBackend(Mock(),"test:latest",object())
+        backend.ollama=Mock(side_effect=lambda path,*a,**kw: (
+            {"models":[{"name":"test:latest"}]} if path in ("/api/tags","/api/ps") else {}))
+        desk=LiveDesk(backend)
+        self.addCleanup(desk.shutdown)
+        self.assertEqual(desk.prepare_model("test")["loaded"],"test:latest")
+        backend.ollama.assert_any_call("/api/generate",{
+            "model":"test:latest","keep_alive":"90s","stream":False,
+            "options":{"num_ctx":2048},
+        },timeout=75)
+        with self.assertRaisesRegex(Problem,"not installed"):
+            desk.prepare_model("not-on-this-mac")
+        token=desk.start("dexgpt",text_only=True)["session"]
+        with self.assertRaisesRegex(Problem,"End the current conversation"):
+            desk.prepare_model()
+        desk.close(token)
+        entered,release=Event(),Event()
+        def hold(_selected):
+            entered.set()
+            release.wait(2)
+        backend.warm=hold
+        worker=Thread(target=desk.prepare_model)
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(1))
+            with self.assertRaisesRegex(Problem,"already loading"):
+                desk.prepare_model()
+            with self.assertRaisesRegex(Problem,"still loading"):
+                desk.start("dexgpt",text_only=True)
+        finally:
+            release.set()
+            worker.join(2)
+        self.assertFalse(desk.preparing)
 
     def test_text_fallback_keeps_only_acknowledged_turns_on_same_character(self):
         sid=self.d.start("codec")["session"]

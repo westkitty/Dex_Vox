@@ -121,7 +121,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    throw Error("Transcript continuation did not reply.");
  },transfer.session);
  await p.getByRole("button",{name:"Voice Shelf"}).click();
- await p.locator("#savedVoice option").first().waitFor({state:"attached"});
+ await p.locator("#savedVoices button").first().waitFor({state:"attached"});
  if(captures)await p.screenshot({path:captures+"/Dex-Vox-Shelf-phone.png"});
  await p.getByRole("button",{name:"Recording Desk"}).click();
  if(captures)await p.screenshot({path:captures+"/Dex-Vox-Desk-phone.png"});

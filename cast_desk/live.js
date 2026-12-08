@@ -342,6 +342,8 @@
       const inputId = micDevice.value, outputId = outputDevice.value;
       audio = new AudioContext(); await audio.resume();
       if (outputId && outputSupported()) await audio.setSinkId(outputId);
+      await window.voxLive.waitForModel?.(()=>show("Connecting","Waiting for the selected model. Mic off."));
+      if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
       const settings = window.voxLive.selectedOptions?.() || {};
       const live = await action("start", {...settings,speaker:chosen,text_only:false});
       token = live.session;
