@@ -154,6 +154,8 @@ class LiveSession:
         self.turn=0
         self.done=False
         self.held=False
+        self.review_turn=None
+        self.review_ready=False
         self.active=False
         self.stop=Event()
         self.heard=deque(maxlen=6)
@@ -201,6 +203,8 @@ class LiveSession:
         self.active=False
         self.events.clear()
         self.pending=None
+        self.review_turn=None
+        self.review_ready=False
         self.cv.notify_all()
         return self.turn
 
@@ -234,24 +238,35 @@ class LiveSession:
             self.last_use=time.monotonic()
             return {"turn":self.turn,"held":False}
 
-    def submit(self, pcm):
+    def submit(self, pcm, review=False):
         if self.text_only:
             raise Problem("This conversation is transcript-only.")
         if not isinstance(pcm,bytes) or not MIC_RATE//2<=len(pcm)<=MAX_MIC or len(pcm)%2:
             raise Problem("Speak for at least a short phrase and no more than 15 seconds.")
-        return self._submit(pcm)
+        return self._submit(pcm,review=review)
 
     def submit_text(self, text):
         return self._submit(dialogue(text))
 
-    def _submit(self, value):
+    def confirm_review(self, turn, text):
+        if type(turn) is not int:
+            raise Problem("Choose the current speech draft.")
+        return self._submit(dialogue(text),confirmed=turn)
+
+    def _submit(self, value, *, review=False, confirmed=None):
         with self.cv:
             if self.done:raise Problem("Conversation is closed.")
             if self.held:raise Problem("Resume the conversation before speaking or sending text.")
-            if self.last_turn_mono is not None and time.monotonic()-self.last_turn_mono<.34:
+            if confirmed is not None:
+                if self.text_only or self.review_turn!=confirmed or not self.review_ready:
+                    raise Problem("This speech draft has expired or was already sent.")
+            elif self.review_turn is not None:
+                raise Problem("Send or discard the current speech draft before speaking again.")
+            if confirmed is None and self.last_turn_mono is not None and time.monotonic()-self.last_turn_mono<.34:
                 raise Problem("Wait a moment before sending another utterance.")
             self.last_turn_mono=time.monotonic()
             gen=self._interrupt()
+            self.review_turn=gen if review else None
             self.stop=stop=Event()
             self.active=True
             self.last_use=time.monotonic()
@@ -262,10 +277,10 @@ class LiveSession:
             # Bound pending work: stop/cancel older queued futures, not the running ASR.
             prior=getattr(self,"future",None)
             if prior:prior.cancel()
-            self.future=self.work.submit(self._run,gen,stop,value,past,self.last_turn_mono)
+            self.future=self.work.submit(self._run,gen,stop,value,past,self.last_turn_mono,review)
         return {"turn":gen}
 
-    def _run(self,gen,stop,pcm,past,received):
+    def _run(self,gen,stop,pcm,past,received,review=False):
         then=time.monotonic()
         self._stat(gen,worker_wait_ms=round(1000*(then-received)))
         try:
@@ -282,6 +297,12 @@ class LiveSession:
                 self._event("empty",gen)
                 return
             text=dialogue(text[:700])
+            if review:
+                with self.cv:
+                    if not self.done and gen==self.turn and not stop.is_set():
+                        self.review_ready=True
+                        self._event("review",gen,text=text)
+                return
             self._event("thinking",gen)
             prompt=(self.settings.get("prompt") or CAST[self.character]["persona"])
             prompt+=(" This is a text chat. Reply directly and concisely."
@@ -342,7 +363,10 @@ class LiveSession:
             with self.cv:
                 if gen==self.turn and self.pending is None:
                     self.active=False
-                    self._terminal(gen,"failed")
+                    if review:
+                        if not self.review_ready:self.review_turn=None
+                        # Review-only timing is not a failed or completed voice reply.
+                    else:self._terminal(gen,"failed")
 
     def _terminal(self, gen, outcome):
         if gen in self.metrics:

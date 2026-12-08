@@ -54,6 +54,7 @@ jobs:
           export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
           bash scripts/voice_browser_ci.sh
           DEX_HOLD_TEST=1 bash scripts/voice_browser_ci.sh
+          DEX_SPEECH_REVIEW_TEST=1 bash scripts/voice_browser_ci.sh
           DEX_REPLAY_TEST=1 bash scripts/voice_browser_ci.sh
           DEX_LONG_REPLY=1 bash scripts/voice_browser_ci.sh
           DEX_RECOVERY_TEST=1 bash scripts/voice_browser_ci.sh

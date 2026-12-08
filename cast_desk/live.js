@@ -6,6 +6,9 @@
     micDevice = $("liveMicDevice"), outputDevice = $("liveOutputDevice"),
     turnEnd = $("liveTurnEnd"), deviceHint = $("liveDeviceHint");
   const media = navigator.mediaDevices;
+  const reviewOption=$("reviewSpeech"),reviewForm=$("speechReview"),reviewText=$("speechReviewText"),
+    reviewStatus=$("speechReviewStatus"),discardReview=$("discardSpeechReview");
+  const confirmReview=reviewForm.querySelector('button[type="submit"]');
   const transport=$("voiceTransport"), readout=$("activeReadout"), meter=$("micLevel"), clock=$("liveSessionClock");
   const quiet=$("quietDisplay");
   try { quiet.checked=localStorage.getItem("dex-vox-migraine")==="1"; } catch {}
@@ -81,6 +84,12 @@
   function clearCapture(s) {
     s.chunk = null; s.pre = []; s.loud = 0; s.quiet = 0; s.lastVoice = null;
   }
+  function clearReview(s,unmute=true){
+    const draft=!!s.waitReview||s.reviewTurn!=null;
+    s.waitReview=false;s.reviewTurn=null;
+    reviewForm.hidden=true;reviewText.value="";confirmReview.disabled=false;discardReview.disabled=false;
+    if(draft&&unmute)for(const track of s.stream?.getAudioTracks()||[])track.enabled=true;
+  }
   function releaseCapture(s){
     const {tap,mic,stream,audio}=s;
     s.tap=s.mic=s.stream=s.audio=null;
@@ -111,7 +120,7 @@
   function detach(s) {
     run=null;s.replayCache=null;
     clearInterval(s.clockTimer);meter.value=0;s.gate++;clearAudio(s);clearCapture(s);
-    releaseCapture(s);s.unhold?.();
+    clearReview(s,false);releaseCapture(s);s.unhold?.();
     emit("live", null);
     refresh();
   }
@@ -192,7 +201,7 @@
   function recover(s) {
     if (s !== run || s.recovery) return s.recovery;
     s.gate++; s.block = true; s.transportDown = true; s.replayCache=null;
-    clearAudio(s); clearCapture(s); s.turnVoice = null;
+    clearAudio(s);clearCapture(s);clearReview(s);s.turnVoice=null;
     show("Connecting", "Reconnecting. Interrupted replies won’t replay.");
     s.recovery = (async () => {
       await s.control.catch(() => {});
@@ -215,7 +224,7 @@
     return s.recovery;
   }
   function onSpeech(s, frame) {
-    if (s !== run || s.transportDown || s.replaying || s.held) return;
+    if (s !== run || s.transportDown || s.replaying || s.held || s.waitReview) return;
     const phase = state.dataset.phase;
     let energy = 0; for (const sample of frame) energy += sample * sample;
     const rms = Math.sqrt(energy / frame.length) / 32768;
@@ -261,7 +270,7 @@
   }
   function sendUtterance(s, frames, lastVoice) {
     const epoch = ++s.gate;
-    s.block = true; clearAudio(s);
+    s.block = true;clearAudio(s);s.waitReview=reviewOption.checked;
     const bytes = new Uint8Array(frames.length * 640);
     frames.forEach((frame, i) => {
       const view = new DataView(bytes.buffer, i * 640, 640);
@@ -272,7 +281,7 @@
     show("Transcribing", "Processing your turn…");
     control(s, async () => {
       if (epoch !== s.gate) return;
-      const result = await action("utterance", {session:s.token, pcm:btoa(raw)});
+      const result = await action("utterance", {session:s.token, pcm:btoa(raw),review:s.waitReview});
       if (s !== run) return;
       s.generation = Math.max(s.generation, result.turn);
       if (epoch === s.gate) { s.turnVoice = lastVoice; s.block = false; }
@@ -283,6 +292,15 @@
     if (event.type === "thinking" || event.type === "transcribing") {
       show(event.type === "thinking" ? "Thinking" : "Transcribing",
         event.type === "thinking" ? "Preparing a reply…" : "Processing your turn…");
+    } else if(event.type==="review"){
+      if(!s.waitReview)return;
+      s.reviewTurn=event.turn;
+      for(const track of s.stream?.getAudioTracks()||[])track.enabled=false;
+      clearCapture(s);
+      reviewText.value=event.text;reviewForm.hidden=false;
+      reviewStatus.textContent="New speech is paused while you edit.";
+      show("Review","Check what Dex Vox heard before it replies.");
+      reviewText.focus();
     } else if (event.type === "audio") {
       const epoch = s.gate;
       const decodeStarted=performance.now();
@@ -316,9 +334,9 @@
     } else if (event.type === "drained") {
       s.finish = event.samples; complete(s);
     } else if (event.type === "empty") {
-      show("Listening", "No speech detected. Try again.");
+      clearReview(s);show("Listening", "No speech detected. Try again.");
     } else if (event.type === "error") {
-      clearAudio(s); show("Listening", event.detail);
+      clearAudio(s);clearReview(s);show("Listening",event.detail);
     }
   }
   function complete(s) {
@@ -423,7 +441,7 @@
     const s=run;if(!s||s.held||s.transportDown)return;
     s.held=true;s.block=true;s.gate++;s.replayCache=null;
     s.holdReady=false;s.holdWait=new Promise(resolve=>{s.unhold=resolve;});
-    clearAudio(s);clearCapture(s);releaseCapture(s);
+    clearAudio(s);clearCapture(s);clearReview(s,false);releaseCapture(s);
     meter.value=0;$("micLevelState").textContent="Mic off";
     show("On hold","On hold. Microphone off.");
     try{
@@ -462,6 +480,37 @@
       if(s===run)stopRun("Couldn’t resume. Microphone off. "+e.message);
     }
   };
+  reviewForm.onsubmit=async event=>{
+    event.preventDefault();
+    const s=run;
+    const corrected=reviewText.value.trim();
+    if(!s||s.reviewTurn==null||s.block||!corrected)return;
+    const epoch=s.gate,turn=s.reviewTurn;
+    s.block=true;confirmReview.disabled=true;discardReview.disabled=true;
+    try{
+      await control(s,async()=>{
+        if(!valid(s,epoch,turn))return;
+        const result=await action("confirm-review",{session:s.token,turn,text:corrected});
+        if(!valid(s,epoch,turn))return;
+        s.generation=result.turn;s.turnVoice=null;s.block=false;
+        clearReview(s);
+        show("Thinking","Preparing a reply to the corrected message…");hold.focus();
+      });
+    }catch(e){
+      if(s===run)stopRun("Couldn’t confirm the message. Microphone off. Nothing will resend automatically.");
+    }
+  };
+  discardReview.onclick=async()=>{
+    const s=run;if(!s||s.reviewTurn==null||s.block)return;
+    const epoch=++s.gate;s.block=true;
+    try{
+      await sendInterrupt(s,epoch);
+      if(valid(s,epoch)){
+        clearReview(s);clearCapture(s);s.block=false;
+        show("Listening","Draft discarded. Listening…");hold.focus();
+      }
+    }catch{if(s===run)stopRun("Couldn’t discard the draft. Microphone off.");}
+  };
   replay.onclick = () => {
     const s=run;
     if(!s||!s.replayCache?.length||s.chunk||state.dataset.phase!=="Listening")return;
@@ -487,7 +536,7 @@
     if (!s) return;
     if(s.replaying){clearAudio(s);clearCapture(s);show("Listening","Replay stopped. Listening…");return;}
     const epoch = ++s.gate;
-    s.block = true; clearAudio(s); clearCapture(s);
+    s.block = true;clearAudio(s);clearCapture(s);clearReview(s);
     try {
       await sendInterrupt(s, epoch);
       if (valid(s, epoch)) { s.block = false; show("Listening","Interrupted. Listening…"); }

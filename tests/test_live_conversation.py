@@ -39,6 +39,39 @@ class TestConversation(unittest.TestCase):
             r=s.poll(cursor,.12);cursor=r["cursor"];known+=r["events"]
             if any(x["type"]==kind for x in known):return known
         self.fail(str(known))
+    def test_review_gates_generation_and_accepts_only_the_current_edit(self):
+        s=self.session
+        turn=s.submit(PCM,review=True)["turn"]
+        events=self.wait_for(s,"review")
+        self.assertEqual(events[-1]["text"],"Synthetic witness phrase.")
+        self.assertEqual(self.backend.inputs,[])
+        self.assertFalse(self.backend.seen.is_set())
+        self.assertEqual(list(s.heard),[])
+        with self.assertRaisesRegex(Problem,"already sent"):
+            s.confirm_review(turn+1,"Stale text.")
+        with self.assertRaisesRegex(Problem,"before speaking again"):
+            s.submit_text("Unconfirmed.")
+        accepted=s.confirm_review(turn,"Corrected phrase.")["turn"]
+        self.assertGreater(accepted,turn)
+        events=self.wait_for(s,"drained")
+        self.assertEqual(events[-1]["turn"],accepted)
+        self.assertEqual(self.backend.inputs[-1][-1]["content"],"Corrected phrase.")
+        self.assertTrue(s.ack(accepted,events[-1]["samples"])["heard"])
+        self.assertEqual(s.heard[-1][0],"Corrected phrase.")
+        with self.assertRaisesRegex(Problem,"already sent"):
+            s.confirm_review(turn,"Replay this request.")
+
+    def test_discard_drops_speech_draft_and_never_generates_a_reply(self):
+        s=self.session
+        turn=s.submit(PCM,review=True)["turn"]
+        self.wait_for(s,"review")
+        s.interrupt()
+        self.assertEqual(s.poll(0,0)["events"],[])
+        with self.assertRaisesRegex(Problem,"expired"):
+            s.confirm_review(turn,"Discarded.")
+        self.assertEqual(self.backend.inputs,[])
+        self.assertEqual(list(s.heard),[])
+
     def test_stream_audio_then_ack_and_history_never_crosses_cast(self):
         g=self.session.submit(PCM)["turn"]
         events=self.wait_for(self.session,"drained")

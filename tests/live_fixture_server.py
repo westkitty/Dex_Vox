@@ -14,6 +14,8 @@ class LiveFixture:
     def preflight(self,speaker):return
     def hear(self,pcm,stop):return "This synthetic microphone passage reached the transport."
     def generate(self,messages,stop):
+        if os.environ.get("DEX_SPEECH_REVIEW_TEST"):
+            assert messages[-1]["content"]=="Corrected test phrase."
         yield "The chamber is listening. "
         time.sleep(.6)
         yield "Your recording was not saved."

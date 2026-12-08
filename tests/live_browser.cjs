@@ -86,6 +86,35 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    console.log("PASS: connection loss invalidated an in-flight reply; fresh speech played without replay.");
    return;
  }
+ if(process.env.DEX_SPEECH_REVIEW_TEST){
+   await p.locator("#liveSettings > summary").click();
+   await p.getByLabel("Review what was heard before sending").check();
+   await p.locator("#liveSettings > summary").click();
+   await p.getByRole("button",{name:"Start conversation"}).click();
+   const draft=p.locator("#speechReviewText");
+   await draft.waitFor({timeout:14000});
+   assert.match(await draft.inputValue(),/synthetic microphone passage/);
+   assert(await draft.evaluate(e=>document.activeElement===e));
+   assert(await p.evaluate(()=>proof.streams[0].getAudioTracks().every(t=>!t.enabled)));
+   assert.deepEqual(await p.evaluate(()=>proof.scheduled),[]);
+   await p.getByRole("button",{name:"Discard and listen again"}).click();
+   await p.getByText("Draft discarded. Listening…",{exact:true}).waitFor();
+   assert(await draft.isHidden());
+   assert.equal(await draft.inputValue(),"");
+   await draft.waitFor({timeout:20000});
+   await draft.fill("Corrected test phrase.");
+   const heard=p.waitForResponse(r=>r.ok()&&r.url().endsWith("/api/live/heard"),{timeout:20000});
+   await p.getByRole("button",{name:"Send corrected message"}).click();
+   assert((await (await heard).json()).heard);
+   assert(await draft.isHidden());
+   assert.equal(await draft.inputValue(),"");
+   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await p.getByRole("button",{name:"End conversation"}).click();
+   assert(await p.evaluate(()=>proof.streams.every(s=>s.getTracks().every(t=>t.readyState==="ended"))));
+   assert.deepEqual(issues,[]);
+   console.log("PASS: speech review pauses new input, discard never replies, corrected text alone reaches the model.");
+   return;
+ }
  if(process.env.DEX_HOLD_TEST){
    await p.getByRole("button",{name:"Start conversation"}).click();
    await p.getByText("Listening…",{exact:true}).waitFor();

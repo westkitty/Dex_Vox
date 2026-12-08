@@ -167,7 +167,8 @@ class App:
             if action=="interrupt":return session.interrupt()
             if action=="hold":return session.hold()
             if action=="resume":return session.resume()
-            if action=="utterance":return session.submit(base64.b64decode(a["pcm"],validate=True))
+            if action=="utterance":return session.submit(base64.b64decode(a["pcm"],validate=True),review=a.get("review") is True)
+            if action=="confirm-review":return session.confirm_review(a["turn"],a["text"])
             if action=="text":return session.submit_text(a["text"])
             if action=="transcript-mode":return session.transcript_mode()
             if action=="diagnostics":

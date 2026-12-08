@@ -43,6 +43,7 @@
       <details class="privacy" id="liveSettings">
         <summary>Audio, conversation and privacy settings</summary>
         <div class="live-settings">
+          <label><input id="reviewSpeech" type="checkbox"> Review what was heard before sending</label>
           <label for="liveTurnEnd">Wait after speaking</label>
           <select id="liveTurnEnd"><option value="300">Quick · 0.3 s</option><option value="560" selected>Balanced · 0.56 s</option><option value="1000">Relaxed · 1 s</option></select>
           <label for="liveMicDevice">Microphone</label>
@@ -72,6 +73,16 @@
       </div>
     </section>
   </div>
+  <form id="speechReview" class="secondary" hidden>
+    <label class="full">Review what Dex Vox heard
+      <textarea id="speechReviewText" maxlength="700" required></textarea>
+    </label>
+    <div class="actions">
+      <button class="primary" type="submit">Send corrected message</button>
+      <button id="discardSpeechReview" type="button">Discard and listen again</button>
+    </div>
+    <p id="speechReviewStatus" class="hint" role="status">New speech is paused while you edit.</p>
+  </form>
   <div id="textConversation"></div>
   <details class="secondary" id="spokenText"><summary>Type a message and hear a spoken reply</summary><p>Optional. This route uses the assigned voice. For silent text, choose Chat by text above.</p>
     <form id="talk"><button id="newTalk" type="button">New text conversation</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send</button></form><p id="talkReply" aria-live="polite"></p></details>

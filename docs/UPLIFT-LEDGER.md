@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **14 verified**, **25 implemented with acceptance still open**, **41 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **15 verified**, **25 implemented with acceptance still open**, **40 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -51,7 +51,7 @@ Current source tally: **14 verified**, **25 implemented with acceptance still op
 | 42 | Alternate replies | pending | Bounded branch of last turn; commit only chosen path |
 | 43 | Hold/resume conversation | verified | Chromium fixture proves immediate track stop, explicit reacquisition, focus and ending on hold. Unit tests preserve acknowledged context, reject new input while held, and refuse a changed voice on resume. Physical mic remains unverified. |
 | 44 | Replay last reply | verified | Brave fixture verifies replay of identical acknowledged audio buffers, no new inference or ACK, local interruption, and disposal on End. Hardware not certified. |
-| 45 | Editable recognition confirmation | pending | Correct transcript before generation; optional mode |
+| 45 | Editable recognition confirmation | verified | Chromium and unit fixtures prove opt-in transcript edits are confirmed before generation, discard sends nothing, and stale confirmations fail. Physical recognition quality unverified. |
 | 46 | Character revision history | pending | Diff/rollback without changing voice approval |
 | 47 | Character comparison arena | pending | Same inputs/settings, attributable revisions, blind review option |
 | 48 | Canon boundary checks | pending | Private contracts, deterministic checks, semantic flags for human review |

@@ -4,7 +4,7 @@ from typing import Literal
 
 VERSION = 1
 MAX_TRACE = 120
-Kind = Literal["thinking", "transcribing", "empty", "audio", "drained", "transcript", "error"]
+Kind = Literal["thinking", "transcribing", "empty", "audio", "drained", "transcript", "review", "error"]
 
 
 @dataclass(frozen=True)
@@ -31,13 +31,18 @@ class Transcript:
 
 
 @dataclass(frozen=True)
+class Review:
+    text: str
+
+
+@dataclass(frozen=True)
 class Fault:
     detail: str
 
 
 PAYLOADS = {
     "thinking":Signal, "transcribing":Signal, "empty":Signal,
-    "audio":Audio, "drained":Drained, "transcript":Transcript, "error":Fault,
+    "audio":Audio, "drained":Drained, "transcript":Transcript, "review":Review, "error":Fault,
 }
 
 
@@ -47,7 +52,7 @@ class VoiceEvent:
     turn: int
     seq: int
     kind: Kind
-    payload: Signal | Audio | Drained | Transcript | Fault
+    payload: Signal | Audio | Drained | Transcript | Review | Fault
 
     @classmethod
     def make(cls, session_id, turn, seq, kind, data):
@@ -61,6 +66,8 @@ class VoiceEvent:
             raise ValueError("Invalid live audio payload.")
         if isinstance(item,Transcript) and (type(item.input) is not str or type(item.reply) is not str):
             raise ValueError("Invalid live transcript payload.")
+        if isinstance(item,Review) and (type(item.text) is not str or not 1<=len(item.text)<=700):
+            raise ValueError("Invalid speech review payload.")
         if isinstance(item,Fault) and type(item.detail) is not str:
             raise ValueError("Invalid live error payload.")
         return cls(session_id,turn,seq,kind,item)
