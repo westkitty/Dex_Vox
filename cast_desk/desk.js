@@ -284,10 +284,44 @@ function line(l){
   editButton("Duplicate script only","duplicate",current.lines.length>=24);
   editButton("Remove from scene","remove");
   wrap.append(edits);
-  if(selected)wrap.append(finishingControls(l));
+  if(selected)wrap.append(takeCheck(selected),finishingControls(l));
   if(draft)edits.open=true;
   syncDraft();
   return wrap;
+}
+function takeCheck(take){
+  const panel=node("details");panel.className="secondary";
+  panel.append(node("summary","Check selected audio"));
+  const status=node("p","Measures the original take. No audio is changed.");
+  status.className="hint";status.setAttribute("role","status");
+  const result=node("dl");result.className="service-readout";result.hidden=true;
+  const notes=node("p","Full-scale samples can indicate clipping. RMS is signal level, not perceived loudness. Listen to judge the performance.");
+  notes.className="hint";notes.hidden=true;
+  const check=node("button","Measure this take");check.type="button";
+  check.onclick=async()=>{
+    check.disabled=true;result.hidden=true;notes.hidden=true;
+    status.textContent="Measuring duration, levels and quiet sections…";
+    try{
+      const m=await request("/api/take/measure",{take_id:take.id,sha256:take.sha},AbortSignal.timeout(8000));
+      if(m.sha256!==take.sha||m.schema!==1)throw Error("The take could not be confirmed. Refresh the scene.");
+      if(!panel.isConnected)return;
+      const ms=samples=>Math.round(samples*1000/m.sample_rate)+" ms";
+      const level=x=>x==null?"Silent":x.toFixed(2)+" dBFS";
+      const entries=[
+        ["Duration",(m.samples/m.sample_rate).toFixed(3)+" s"],
+        ["Peak",level(m.peak_dbfs)],["Average level (RMS)",level(m.rms_dbfs)],
+        ["Full-scale samples",String(m.full_scale_samples)],
+        ["Quiet at start",ms(m.leading_quiet_samples)],["Quiet at end",ms(m.trailing_quiet_samples)],
+        ["Longest quiet section",ms(m.longest_quiet_samples)],["Total quiet time",ms(m.quiet_samples)]
+      ];
+      result.replaceChildren(...entries.flatMap(([name,value])=>[node("dt",name),node("dd",value)]));
+      result.hidden=false;notes.hidden=false;
+      status.textContent="Measured original take "+take.sha.slice(0,12)+" · Quiet at or below "+m.silence_threshold_dbfs+" dBFS RMS in 10 ms windows.";
+    }catch(error){if(panel.isConnected)status.textContent=error.message;}
+    finally{check.disabled=false;}
+  };
+  panel.append(check,status,result,notes);
+  return panel;
 }
 function finishingControls(line){
   const box=node("details");box.className="secondary take-finish";

@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **15 verified**, **25 implemented with acceptance still open**, **40 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **15 verified**, **26 implemented with acceptance still open**, **39 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -29,7 +29,7 @@ Current source tally: **15 verified**, **25 implemented with acceptance still op
 | U20 | Accessibility | pending | Keyboard-only journeys, focus, semantic controls, announcements, contrast |
 | E01 | Voice integrity monitor/history | implemented | Shared exact fingerprint/engine/readiness predicate; longitudinal history pending. |
 | E02 | Scripted conversation rehearsal runner | pending | Isolated scenarios; production profiles unchanged |
-| E03 | Voice quality laboratory | pending | Duration, clipping, loudness, silence; human likeness review |
+| E03 | Voice quality laboratory | implemented | Check selected audio measures duration, sample peak/RMS, full-scale sample count and quiet sections from exact source WAV without changes. Browser and numerical fixtures pass; listening/likeness judgment remains human. |
 | E04 | Stage latency profiler | implemented | Live diagnostics captures worker wait, ASR, first model delta, first synthesis, first chunk, browser poll/decode/schedule and output estimate. Hardware benchmark pending. |
 | E05 | Adaptive silence detection | pending | Compare fixed vs bounded adaptive timing; reject premature endings |
 | E06 | Explicit acoustic calibration | pending | Noise floor, clipping, levels; no retained audio by default |

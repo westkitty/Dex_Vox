@@ -18,6 +18,13 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
   const initial=await p.locator("#captionJson").getAttribute("href");
   const finishedBefore=await p.locator("#finishedWav").getAttribute("href");
   const row=p.locator("#lines section").first();
+  await row.getByText("Check selected audio",{exact:true}).click();
+  await row.getByRole("button",{name:"Measure this take"}).click();
+  await row.getByText("0.200 s",{exact:true}).waitFor();
+  assert.equal(await row.locator("dd").allTextContents().then(values=>values[3]),"0");
+  assert.equal(await p.locator("#captionJson").getAttribute("href"),initial);
+  await row.getByText("Check selected audio",{exact:true}).click();
+
   await row.getByText("Finish selected take",{exact:true}).click();
   await row.getByLabel("Trim start (ms)",{exact:true}).fill("1");
   await row.getByRole("button",{name:"Save finishing",exact:true}).click();

@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from .mic import transcribe
 from .timeline import captions
+from .take_metrics import measure_take
 from .scene_package import export_package
 from .finishing import scene_finish, save_finish
 from .script_import import preview as preview_script, create as create_script
@@ -28,6 +29,7 @@ HERE = Path(__file__).resolve().parent
 WIDGET = "ui://widget/dex-vox-cast-v1.html"
 BLOCK = 96 * 1024
 PACKAGE_SLOT = threading.BoundedSemaphore(1)
+MEASURE_SLOT = threading.BoundedSemaphore(1)
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 
 
@@ -238,6 +240,13 @@ class App:
         if path == "/api/scene/edit":
             return s.edit_scene(a["scene_id"], a["revision"], a["action"], a.get("line_id"),
                                 text=a.get("text"), gap=a.get("gap"))
+        if path == "/api/take/measure":
+            if not MEASURE_SLOT.acquire(blocking=False):
+                raise Problem("Another take is being inspected. Try again in a moment.")
+            try:
+                return measure_take(s.wav(a["take_id"]),a["sha256"])
+            finally:
+                MEASURE_SLOT.release()
         if path == "/api/finish":
             return save_finish(s,a["line_id"],a["take_id"],a["expected"],a["settings"])
         if path == "/api/select":
