@@ -66,6 +66,7 @@ jobs:
           bash scripts/voice_browser_ci.sh tests/session_privacy_browser.cjs
           node tests/adaptive_turn_timing.cjs
           bash scripts/voice_browser_ci.sh tests/adaptive_turn_browser.cjs
+          DEX_PRONUNCIATION_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/pronunciation_browser.cjs
           DEX_RESTART_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/restart_browser.cjs
       - name: Verify cold DexGPT text chat without a voice
         run: |
@@ -97,3 +98,4 @@ jobs:
           done
           node tests/scene_edit_browser.cjs
           node tests/timeline_browser.cjs
+          node tests/production_zip_browser.cjs

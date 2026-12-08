@@ -81,6 +81,8 @@ Use the same manual process as the Mid-Century Projector voice: make or refine t
 4. **Continue without audio** can move an open call to text on the same session, retaining only acknowledged context. **No history** prevents recall and retention of conversation turns; it does not remove preexisting notes. Named continuity notes are authored and selected by hand, never drawn from other cast members. Pronunciation overrides touch voice playback only, not the transcript.
 5. Use **Call diagnostics → Download timing report** after ending a call. It contains timing and outcome fields, not lines, recordings, or conversation tokens. For actual hardware acceptance, after choosing the approved voice, follow [VOICE-RELEASE.md](VOICE-RELEASE.md). For the recognizer rather than the whole call, use [ASR-COMPARISON.md](ASR-COMPARISON.md).
 
+To check a saved pronunciation, use **Live Talk → Audio, conversation and privacy settings → Edit this character’s private profile → Check how this voice says a line**. Save pronunciation edits first, enter one short example, then choose **Render a rehearsal** and play the result. Written text stays unchanged. Rehearsal requires the character’s reviewed, approved saved voice; there is no substitute, automatic playback, or microphone capture. The preview is not saved in Dex Vox; DexDiffusion may retain its rendered clip. End a conversation before rehearsing.
+
 The private profile tool exports or deletes one character's settings, notes and legacy text history. It does not touch the character's assigned voice, Recording Desk scenes, or DexDiffusion's independent artifacts. Preserve original recordings and approved model/profile assets outside the repository.
 
 ## Mac Dock wrapper

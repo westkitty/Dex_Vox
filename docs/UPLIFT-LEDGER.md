@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **18 verified**, **26 implemented with acceptance still open**, **36 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **19 verified**, **26 implemented with acceptance still open**, **35 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -42,8 +42,8 @@ Current source tally: **18 verified**, **26 implemented with acceptance still op
 | E13 | Scene recovery | verified | Interrupted job listing, explicit exact pinned retry, stable retry ID, active take/voice gates and fixture browser playback. |
 | E14 | Performance presets | pending | Installed compatible models/options only; benchmark, no voice substitution |
 | E15 | Service readiness | implemented | Bounded isolated read-only service probes; ASR readiness is not a physical-audio assertion. |
-| E16 | Resource-aware inference | implemented | Installed-model preload is bounded, one at a time, and disallowed during calls; exact selected context size. Hardware contention benchmark pending. |
-| E17 | Pronunciation rehearsal | pending | Exact approved voice, preserve authored text |
+| E16 | Resource-aware inference | implemented | Installed-model preload is bounded, one at a time, and disallowed during calls; exact selected context size. A local count-only operations check includes held/text sessions, model prep and rehearsals. Hardware contention benchmark pending. |
+| E17 | Pronunciation rehearsal | implemented | Direct render with the exact approved and reviewed voice using saved pronunciation rules; leaves written text unchanged. Unit and narrow browser audio fixture pass; real saved-voice listening not verified. |
 | E18 | Portable profiles | pending | Versioned validated import/export; private content opt-in; revalidate bindings |
 | E19 | Bidirectional translation conversation | pending | Explicit languages; verify ASR/translation/TTS support; disabled until proven |
 | E20 | Versioned diagnostics | implemented | Build SHA and diagnostic schema in /api/health and live diagnostics. |
@@ -61,7 +61,7 @@ Current source tally: **18 verified**, **26 implemented with acceptance still op
 | 52 | Nondestructive scene editing | verified | Chromium 390px and SQLite fixtures exercise reorder, script-only duplicate, revise, removal, one-step undo, stale revisions, render guards, and preserved takes. |
 | 53 | Audio finishing | verified | Immutable originals, browser trim revision invalidation, exact WAV frame counts and independent finished timing verified by timeline browser suite. |
 | 54 | Caption/timing export | verified | Revision-pinned JSON, SRT and WebVTT use the selected take boundaries; exact JSON samples, rounded captions, no word alignment. |
-| 55 | Portable production packages | implemented | Versioned ZIP with selected audio, aligned stems, mix and provenance; isolated roundtrip verified. Small browser ZIP handoff and signature verified; large-scene resources and browser-produced ZIP restore remain. |
+| 55 | Portable production packages | verified | Actual browser download of a 30 MB, 3:34, 12-take production restored by CLI into a separate store. All 17 audio members, checksums, captions, selection and privacy isolation verified with fixtures; maximum limit and physical device not certified. |
 | 56 | Conversation-priority scheduler | pending | Interactive work prioritized; safe cancellation only; contention benchmark |
 | 57 | Recoverable local vault | verified | Owner-private SQLite backup and verified isolated restore rehearsal on the inference host; no restoration over live data. |
 | 58 | Local capability adapters | pending | Narrow ASR/LLM/TTS protocols; existing backend regression parity |

@@ -115,3 +115,5 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 #talkView[data-character="projector"] #liveIdentity{font-variant-caps:small-caps}
 #talkView[data-character="mabel"] #liveIdentity{font-style:italic}
 :root[data-quiet-display] #talkView #liveIdentity{color:var(--ink)}
+
+#pronunciationRehearsal{min-width:0}#pronunciationRehearsal audio{width:100%;max-width:24rem}.rehearsal-result{overflow-wrap:anywhere}#rehearsalLine{display:block;width:100%;min-width:0;margin:.4rem 0 .55rem}

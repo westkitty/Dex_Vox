@@ -29,6 +29,8 @@ class LiveFixture:
 with tempfile.TemporaryDirectory() as home:
     studio=Studio(home,test_voices=True)
     studio.shelf=Shelf(studio,31337,request=DexFixture())
+    if os.environ.get("DEX_PRONUNCIATION_FIXTURE"):
+        studio.shelf.bind("codec","ready-voice","a"*16,True)
     if os.environ.get("DEX_RESTART_FIXTURE"):
         first=studio.import_take("2","Completed fixture take.",synth("codec","Completed fixture take."))
         studio.start("2","Interrupted synthetic take.","fixture-interrupted",first)

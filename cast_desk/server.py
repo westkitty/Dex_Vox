@@ -149,6 +149,8 @@ class App:
 
     def routes(self, path, a):
         s = self.studio
+        if path == "/api/release-occupancy":
+            return self.live.release_occupancy()
         if path.startswith("/api/live/"):
             action=path.rsplit("/",1)[-1]
             if action=="voice-readiness":
@@ -190,6 +192,13 @@ class App:
             if op=="read":
                 settings=self.profiles.settings(speaker)
                 return {"settings":settings,"recaps":self.profiles.recaps(speaker)}
+            if op=="pronunciation-rehearsal":
+                if not s.shelf:
+                    raise Problem("Connect Voice Shelf before rehearsing.")
+                entries=self.profiles.settings(speaker)["pronunciation"]
+                with self.live.pronunciation_slot():
+                    take=s.shelf.rehearse_pronunciation(speaker,a["text"],entries)
+                return {**take,"wav":base64.b64encode(take["wav"]).decode("ascii")}
             if op=="update":
                 result=self.profiles.update_settings(speaker,a["settings"])
                 if result["no_history"]:

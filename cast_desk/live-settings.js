@@ -108,6 +108,58 @@
     await api("profile/update",{speaker,settings:{prompt:prompt.value,pronunciation,no_history:defaultPrivate.checked}});
     await loadProfile({refreshSettings:true});msg.textContent="Character settings saved. New calls use these changes.";
   }));
+  const rehearsal=el("details");rehearsal.id="pronunciationRehearsal";
+  rehearsal.append(el("summary","Check how this voice says a line"),
+    el("p","Uses this character’s approved voice and saved pronunciations. Save edits above first. DexDiffusion may keep the generated clip."));
+  details.append(rehearsal);
+  const rehearsalInput=field(rehearsal,"Line to rehearse","input","rehearsalLine");
+  rehearsalInput.type="text";rehearsalInput.maxLength=240;rehearsalInput.autocomplete="off";
+  rehearsalInput.parentElement.className="full";
+  const rehearsalStatus=el("p");rehearsalStatus.setAttribute("role","status");
+  const rehearsalText=el("p");rehearsalText.className="rehearsal-result";rehearsalText.hidden=true;
+  const rehearsalPlayer=el("audio");rehearsalPlayer.id="rehearsalPlayer";rehearsalPlayer.hidden=true;
+  rehearsalPlayer.controls=true;rehearsalPlayer.preload="none";rehearsalPlayer.setAttribute("aria-label","Pronunciation rehearsal playback");
+  let rehearsalUrl=null,rehearsalEpoch=0,rehearsing=false;
+  function clearRehearsal(removeDraft=false){
+    rehearsalEpoch++;
+    if(rehearsalUrl){
+      rehearsalPlayer.pause();rehearsalPlayer.removeAttribute("src");rehearsalPlayer.load();
+      URL.revokeObjectURL(rehearsalUrl);rehearsalUrl=null;
+    }
+    rehearsalText.textContent="";rehearsalText.hidden=true;rehearsalPlayer.hidden=true;
+    rehearsalStatus.textContent="";
+    if(removeDraft)rehearsalInput.value="";
+  }
+  function syncRehearsal(){
+    const active=!!(session||textRun||textStarting||voiceStarting);
+    if(active&&rehearsalUrl)clearRehearsal();
+    rehearsalButton.disabled=active||rehearsing||!character||!rehearsalInput.value.trim();
+  }
+  const rehearsalButton=button(rehearsal,"Render a rehearsal",async()=>{
+    const speaker=character,line=rehearsalInput.value;
+    if(!speaker||!line.trim()||rehearsing||session||textRun||voiceStarting||textStarting)return;
+    clearRehearsal();const epoch=rehearsalEpoch;
+    rehearsing=true;syncRehearsal();rehearsalStatus.textContent="Rendering with the assigned voice…";
+    try{
+      const result=await api("profile/pronunciation-rehearsal",{speaker,text:line});
+      if(epoch!==rehearsalEpoch||speaker!==character)return;
+      if(typeof result.wav!=="string"||result.wav.length>5_592_408)throw Error("The audio was not confirmed.");
+      const bytes=Uint8Array.from(atob(result.wav),char=>char.charCodeAt(0));
+      rehearsalUrl=URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}));
+      rehearsalText.textContent="Sent to the voice: "+result.spoken;
+      rehearsalText.hidden=false;rehearsalPlayer.src=rehearsalUrl;rehearsalPlayer.hidden=false;
+      rehearsalStatus.textContent="Ready to listen · "+result.voice;
+    }catch(error){
+      if(epoch===rehearsalEpoch)rehearsalStatus.textContent=error.message;
+    }finally{rehearsing=false;syncRehearsal();}
+  });
+  rehearsalButton.disabled=true;
+  rehearsal.append(rehearsalStatus,rehearsalText,rehearsalPlayer);
+  rehearsalInput.oninput=()=>{clearRehearsal();syncRehearsal();};
+  const clearWhenClosed=e=>{if(!e.currentTarget.open)clearRehearsal();};
+  for(const container of [rehearsal,details,byId("liveSettings")])container.addEventListener("toggle",clearWhenClosed);
+  window.addEventListener("vox:away",()=>clearRehearsal(true));
+  window.addEventListener("pagehide",()=>clearRehearsal(true));
   const recapSearch=field(details,"Find a saved recap","input","recapSearch");recapSearch.type="search";
   const recapEdit=field(details,"Recap to edit","select","recapEdit");
   const recapMatches=el("p");recapMatches.setAttribute("role","status");details.append(recapMatches);
@@ -228,6 +280,7 @@
     paintRevision();
   }
   function paintActivation(){
+    syncRehearsal();
     const selected=loadedRecaps.find(r=>r.id===recap.value);
     const active=session||textRun;
     const locked=!!active||textStarting||voiceStarting;
@@ -340,7 +393,7 @@
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
   window.addEventListener("vox:character",e=>{
-    character=e.detail;endText();loadedRecaps=[];recap.replaceChildren();
+    clearRehearsal(true);character=e.detail;endText();loadedRecaps=[];recap.replaceChildren();
     recapSearch.value="";renderEditor("");paintRecap();paintActivation();
     loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{msg.textContent=error.message;});
   });

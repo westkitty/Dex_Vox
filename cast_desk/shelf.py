@@ -5,6 +5,7 @@ import re
 import time
 from urllib.error import HTTPError
 from urllib.request import Request, ProxyHandler, HTTPRedirectHandler, build_opener
+from .profiles import pronunciations_for
 from .studio import Problem, dialogue, audio_info, CAST
 
 AUDITED = "a1a865ef9273823116fef3ab6a8037a9f634e4af"
@@ -12,6 +13,7 @@ OLD = "6c89afb5cee30a27c68e6847db934284c8a37296"
 SAFE = re.compile(r"[A-Za-z0-9_-]{1,100}\Z")
 SHA = re.compile(r"[a-f0-9]{64}\Z")
 KEYS = set("age gender_presentation accent linguistic_style register timbre resonance texture breathiness personality language".split())
+REHEARSAL_WAV_LIMIT = 4 * 1024 * 1024
 
 
 def key(value):
@@ -243,8 +245,37 @@ class Shelf:
             raise Problem("Pinned DexDiffusion voice changed or is not ready. No substitute was used.")
         return p
 
+    def rehearse_pronunciation(self, speaker, text, entries):
+        """Play one disposable preview with the exact reviewed, approved cast voice."""
+        if not isinstance(speaker, str) or speaker not in CAST:
+            raise Problem("Choose a character from the cast.")
+        line = dialogue(text)
+        try:
+            line.encode("utf-8")
+        except UnicodeError as exc:
+            raise Problem("Enter valid rehearsal text.") from exc
+        if len(text) > 240 or any(ord(c) < 32 or ord(c) == 127 for c in text):
+            raise Problem("Enter one rehearsal line of up to 240 characters.")
+        spoken = pronunciations_for(line, entries)
+        if len(spoken) > 360:
+            raise Problem("The spoken rehearsal exceeds 360 characters. Shorten the example.")
+        bound = self.binding(speaker)
+        if not bound or bound.get("reviewed") != 1:
+            raise Problem("Assign the exact voice you approved by ear in Voice Shelf before rehearsing.")
+        profile = self.validate_binding(bound)
+        if profile["approval"] != "approved":
+            raise Problem("Pronunciation rehearsal requires an approved DexDiffusion voice. No substitute was used.")
+        wav = self._render_exact(spoken, profile)
+        if len(wav) > REHEARSAL_WAV_LIMIT:
+            raise Problem("The rehearsal audio exceeds 4 MiB. Shorten the example.")
+        if self.binding(speaker) != bound:
+            raise Problem("The assigned voice changed during rehearsal. No audio was returned.")
+        return {"written": text, "spoken": spoken, "voice": profile["name"], "wav": wav}
+
     def render(self,speaker,text,bound,stop=None):
-        p=self.validate_binding(bound)
+        return self._render_exact(text, self.validate_binding(bound), stop)
+
+    def _render_exact(self, text, p, stop=None):
         pid=p["id"]
         if stop is not None and stop.is_set():
             return b""

@@ -1,6 +1,7 @@
 """Continuous-mic browser transport. Text and audio stay on the host Mac."""
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
+from contextlib import contextmanager
 import base64
 import json
 from itertools import islice
@@ -482,6 +483,33 @@ class LiveDesk:
         self.lock=Lock()
         self.sessions={}
         self.preparing=False
+        self.rehearsing=False
+
+    def release_occupancy(self):
+        """Read aggregate release blockers, including held and text-only sessions."""
+        with self.lock:
+            return {
+                "open_sessions": len(self.sessions),
+                "model_preparations": int(self.preparing),
+                "pronunciation_rehearsals": int(self.rehearsing),
+            }
+
+    @contextmanager
+    def pronunciation_slot(self):
+        """Admit one rehearsal without holding the desk lock during synthesis."""
+        with self.lock:
+            if self.rehearsing:
+                raise Problem("A pronunciation rehearsal is already running.")
+            if self.preparing:
+                raise Problem("A model is loading. Try again when it finishes.")
+            if self.sessions:
+                raise Problem("End the current conversation before rehearsing.")
+            self.rehearsing=True
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.rehearsing=False
 
     def get(self, token):
         with self.lock:
@@ -500,6 +528,8 @@ class LiveDesk:
         with self.lock:
             if self.preparing:
                 raise Problem("A model is already loading. Try again when it finishes.")
+            if self.rehearsing:
+                raise Problem("A pronunciation rehearsal is running. Try again when it finishes.")
             if self.sessions:
                 raise Problem("End the current conversation before preparing another model.")
             self.preparing=True
@@ -524,6 +554,8 @@ class LiveDesk:
         with self.lock:
             if self.preparing:
                 raise Problem("The model is still loading. Try again when it finishes.")
+            if self.rehearsing:
+                raise Problem("A pronunciation rehearsal is running. Try again when it finishes.")
             for k,v in list(self.sessions.items()):
                 if v.expired(time.monotonic()):
                     v.close()
