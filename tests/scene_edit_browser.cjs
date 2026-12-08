@@ -23,7 +23,7 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
   await p.locator("#scenes").selectOption({label:"Timeline fixture"});
   await p.getByRole("heading",{name:"Timeline fixture",exact:true}).waitFor();
   assert.equal(await firstBox().inputValue(),"Unfinished dictation.");
-  if(!await lines.first().locator("details").evaluate(e=>e.open))await lines.first().getByText("Edit script",{exact:true}).click();
+  if(!await lines.first().locator(".script-edit").evaluate(e=>e.open))await lines.first().getByText("Edit script",{exact:true}).click();
   const draftPause=lines.first().getByRole("spinbutton",{name:"Pause after line (ms)"});
   await draftPause.fill("321");
   await lines.nth(1).getByText("Edit script",{exact:true}).click();
@@ -37,7 +37,7 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
   await p.waitForFunction(()=>document.querySelector("#lines textarea")?.value==="Unfinished dictation.");
   await lines.first().getByRole("button",{name:"Discard draft",exact:true}).click();
   assert.equal(await firstBox().inputValue(),"Selected take.");
-  if(await lines.first().locator("details").evaluate(e=>e.open)){
+  if(await lines.first().locator(".script-edit").evaluate(e=>e.open)){
     await lines.first().getByText("Edit script",{exact:true}).click();
   }
   const initial=await p.locator("#export").getAttribute("href");

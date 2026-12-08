@@ -49,6 +49,7 @@ async function show(id=current?.id){
   const suffix="?rev="+s.timing.revision;
   $("#play").disabled=!ok;$("#export").hidden=!ok;$("#export").href="/export/"+s.id+suffix;
   drawTiming(s.timing);
+  updateFinishedLinks();
   $("#fill").disabled=(ready===s.lines.length);
   if(!$("#sceneView").hidden)loadInterrupted(s.id).catch(err);
 }
@@ -90,6 +91,17 @@ function drawTiming(t){
     $("#"+key).href="/captions/"+t.scene_id+"/"+ext+"?rev="+t.revision;
   }
 }
+function updateFinishedLinks(){
+  if(!current)return;
+  const {timing,finishing}=current;
+  $("#finishedActions").hidden=!timing.complete||timing.total_samples>240*timing.sample_rate;
+  const query="?rev="+finishing.revision+"&norm="+Number($("#normalizeFinished").checked);
+  for(const [id,ext] of [["finishedWav","wav"],["finishedJson","json"],["finishedSrt","srt"],["finishedVtt","vtt"]]){
+    $("#"+id).href="/finished/"+current.id+"/"+ext+query;
+  }
+}
+$("#normalizeFinished").onchange=updateFinishedLinks;
+
 async function loadInterrupted(id){
   const result=await request("/api/recovery/list",{scene_id:id},AbortSignal.timeout(4000));
   if(current?.id!==id)return;
@@ -231,7 +243,7 @@ function line(l){
     const b=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(",")[1]);r.onerror=reject;r.readAsDataURL(wav);});
     await request("/api/import",{line_id:l.id,text:submitted,wav:b});acceptDraft(key,"text",submitted,submitted.trim(),input.isConnected?input.value:undefined);await show();notice("Imported take selected; earlier takes are safe.");
   }catch(e){err(e);}finally{file.value="";busy=false;}};
-  const edits=node("details");edits.className="secondary";edits.append(node("summary","Edit script"));
+  const edits=node("details");edits.className="secondary script-edit";edits.append(node("summary","Edit script"));
   const actions=node("div");actions.className="actions";
   const pauseLabel=node("label","Pause after line (ms) ");
   const pause=node("input");pause.type="number";pause.min="0";pause.max="5000";pause.step="1";pause.required=true;pause.value=draft?.gap?.value??l.gap;
@@ -273,9 +285,52 @@ function line(l){
   editButton("Duplicate script only","duplicate",current.lines.length>=24);
   editButton("Remove from scene","remove");
   wrap.append(edits);
+  if(selected)wrap.append(finishingControls(l));
   if(draft)edits.open=true;
   syncDraft();
   return wrap;
+}
+function finishingControls(line){
+  const box=node("details");box.className="secondary take-finish";
+  const summary=node("summary","Finish selected take");
+  const explanation=node("p","Milliseconds. Trim first, then apply fades. The source WAV is never edited.");
+  explanation.className="hint";
+  const previous=current.finishing.settings[line.id]??null;
+  const fields={};
+  box.append(summary,explanation);
+  for(const [key,name] of [["trim_start","Trim start"],["trim_end","Trim end"],["fade_in","Fade in"],["fade_out","Fade out"]]){
+    const label=node("label",name+" (ms) ");
+    const input=node("input");input.type="number";input.min="0";input.max="90000";
+    input.step="any";input.required=true;input.value=(previous?.[key]??0)/24;
+    fields[key]=input;label.append(input);box.append(label);
+  }
+  const actions=node("div");actions.className="actions";
+  const save=node("button","Save finishing");save.type="button";
+  const reset=node("button","Reset finishing");reset.type="button";reset.disabled=!previous;
+  const focusId=line.id;
+  async function persist(clear){
+    if(busy)return;
+    for(const input of Object.values(fields))if(!clear&&!input.reportValidity())return;
+    const settings=clear?null:Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,Math.round(v.valueAsNumber*24)]));
+    const id=current.id;
+    busy=true;save.disabled=reset.disabled=true;
+    try{
+      await request("/api/finish",{line_id:line.id,take_id:line.active,expected:previous,settings});
+      await show(id);
+      const detail=Array.from(document.querySelectorAll("#lines section")).find(e=>e.dataset.lineId===focusId)?.querySelector(".take-finish");
+      if(detail?.firstElementChild?.textContent==="Finish selected take"){
+        detail.open=true;
+        detail.firstElementChild.focus();
+      }
+      notice(clear?"Finishing reset; original take unchanged.":"Finishing saved for this take.");
+    }catch(error){
+      if(error.message.includes("Refresh before saving"))await show(id);
+      err(error);
+    }finally{busy=false;save.disabled=false;reset.disabled=!previous;}
+  }
+  save.onclick=()=>persist(false).catch(err);
+  reset.onclick=()=>persist(true).catch(err);
+  actions.append(save,reset);box.append(actions);return box;
 }
 $("#scenes").onchange=()=>{if(busy){$("#scenes").value=current.id;return;}show($("#scenes").value).catch(err);};
 $("#create").onclick=()=>{$("#newScene").hidden=!$("#newScene").hidden;if(!$("#newScene").hidden)$("#title").focus();};

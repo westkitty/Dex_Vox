@@ -222,3 +222,18 @@ python3 -m cast_desk.server --data "$HOME/DexVox-Scene-Review" --host-port 4306
 The restore command checks the selected audio and recomputes all mixes
 and stems before writing. It creates fresh IDs and imports the WAVs as
 takes, not as voices. The original app database is never opened.
+
+### Finish a take without rewriting its audio
+
+Open **Finish selected take** to save trims and fades in milliseconds,
+rounded to the nearest sample. Each adjustment belongs to that exact
+take: selecting an earlier take restores its own finishing settings.
+Change the pause between lines under **Edit script**.
+
+Under **Timeline and captions → Finished export**, download the
+processed WAV or its matching timing and captions. The original
+WAV, original timeline, and production ZIP stay unchanged.
+Optional normalization adjusts the entire export together toward
+−1 dBFS sample peak, with a gain limit of 8×. This is not a loudness
+target or a true-peak limiter. Finished exports support up to four
+minutes.

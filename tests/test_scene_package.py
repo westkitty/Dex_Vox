@@ -7,7 +7,8 @@ from threading import Thread
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from cast_desk.server import App, Handler
+from types import SimpleNamespace
+from cast_desk.server import Handler
 from cast_desk.studio import Studio, Problem, audio_info, canonical_wav
 from cast_desk.scene_package import export_package, read_package, import_package
 
@@ -74,7 +75,7 @@ class PackageTest(unittest.TestCase):
 
     def test_http_streams_local_only_zip_and_requires_current_revision(self):
         with ThreadingHTTPServer(("127.0.0.1",0),Handler) as server:
-            server.app = App(self.studio)
+            server.app = SimpleNamespace(studio=self.studio)
             worker = Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:

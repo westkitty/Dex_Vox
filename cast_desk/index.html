@@ -80,6 +80,13 @@
   <div class="bar" id="captionsActions" hidden>
     <a id="captionJson">Exact timing JSON</a><a id="captionSrt">SRT captions</a><a id="captionVtt">WebVTT captions</a>
   </div>
+  <div id="finishedActions" hidden>
+    <h4>Finished export</h4>
+    <p class="hint">Uses the trim and fades saved on each selected take. Standard exports stay unchanged.</p>
+    <label><input id="normalizeFinished" type="checkbox"> Normalize sample peak (up to −1 dBFS)</label>
+    <div class="actions"><a id="finishedWav">Finished WAV</a><a id="finishedJson">Finished timing JSON</a>
+      <a id="finishedSrt">Finished SRT</a><a id="finishedVtt">Finished WebVTT</a></div>
+  </div>
   <div id="productionActions" hidden>
     <a id="productionZip">Download production ZIP</a>
     <p class="hint">Includes selected takes, mix, aligned speaker tracks and timing. No conversation history or voice models.</p>

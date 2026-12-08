@@ -176,6 +176,7 @@ class Studio:
                 text TEXT NOT NULL,source TEXT NOT NULL,sha TEXT NOT NULL,n INTEGER NOT NULL,wav BLOB NOT NULL);
               CREATE TABLE IF NOT EXISTS job(id TEXT PRIMARY KEY,line TEXT NOT NULL,speaker TEXT NOT NULL,
                 text TEXT NOT NULL,expected TEXT,status TEXT NOT NULL,error TEXT);
+              CREATE TABLE IF NOT EXISTS take_finish(take TEXT PRIMARY KEY,settings TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS archived_line(id TEXT PRIMARY KEY);
               CREATE TABLE IF NOT EXISTS scene_undo(scene TEXT PRIMARY KEY,after_revision TEXT NOT NULL,before_json TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS talk(session TEXT NOT NULL,speaker TEXT NOT NULL,
@@ -255,6 +256,8 @@ class Studio:
                     "edit_revision":edit_revision, "can_undo":bool(undo and undo["after_revision"] == edit_revision)}
             from .timeline import timing
             result["timing"]=timing(result)
+            from .finishing import metadata
+            result["finishing"]=metadata(c,result)
             return result
 
     def edit_scene(self, sid, expected, action, lid=None, *, text=None, gap=None):

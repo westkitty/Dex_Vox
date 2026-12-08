@@ -57,7 +57,7 @@ Rows describe the target, not a claim that it is already complete. Fixture evide
 | 50 | Signature performance library | pending | Private approved reference clips linked to exact revisions; no fake emotion controls |
 | 51 | Multi-scene productions | pending | Migrate existing scenes; chapters/sequences; streaming export |
 | 52 | Nondestructive scene editing | verified | Chromium 390px and SQLite fixtures exercise reorder, script-only duplicate, revise, removal, one-step undo, stale revisions, render guards, and preserved takes. |
-| 53 | Audio finishing | pending | Trim, fades, pauses, normalization as metadata; originals unchanged |
+| 53 | Audio finishing | implemented | Selected-take trim/fades and optional sample-peak normalization, separate WAV and timing/captions; immutable original and PCM fixture tests passed, browser CI pending. |
 | 54 | Caption/timing export | verified | Revision-pinned JSON, SRT and WebVTT use the selected take boundaries; exact JSON samples, rounded captions, no word alignment. |
 | 55 | Portable production packages | implemented | Versioned ZIP with selected audio, aligned stems, mix and manifest; loopback and isolated roundtrip verified, browser download CI pending. |
 | 56 | Conversation-priority scheduler | pending | Interactive work prioritized; safe cancellation only; contention benchmark |

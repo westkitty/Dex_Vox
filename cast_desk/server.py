@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from .mic import transcribe
 from .timeline import captions
 from .scene_package import export_package
+from .finishing import scene_finish, save_finish
 from .script_import import preview as preview_script, create as create_script
 from .runtime import RuntimeStatus
 from .profiles import ProfileStore
@@ -229,6 +230,8 @@ class App:
         if path == "/api/scene/edit":
             return s.edit_scene(a["scene_id"], a["revision"], a["action"], a.get("line_id"),
                                 text=a.get("text"), gap=a.get("gap"))
+        if path == "/api/finish":
+            return save_finish(s,a["line_id"],a["take_id"],a["expected"],a["settings"])
         if path == "/api/select":
             s.select(a["line_id"], a["take_id"])
             return {"ok": True}
@@ -389,6 +392,25 @@ class Handler(BaseHTTPRequestHandler):
                 sid = path.split("/")[-1]
                 return self.payload(200, app.studio.export(sid,revision), "audio/wav",
                                     [("Content-Disposition", 'attachment; filename="dex-vox-scene.wav"')])
+            if path.startswith("/finished/"):
+                parts = path.strip("/").split("/")
+                if len(parts) != 3 or parts[2] not in ("wav","json","srt","vtt"):
+                    raise Problem("Choose finished WAV or timing.")
+                if self.headers.get("Sec-Fetch-Site") not in (None,"none","same-origin"):
+                    return self.json(403, {"error":"Open the Recording Desk to export finishing."})
+                if not PACKAGE_SLOT.acquire(blocking=False):
+                    return self.json(409, {"error":"Another export is being prepared."})
+                try:
+                    normalize = parse_qs(urlsplit(self.path).query).get("norm",["0"])[0]
+                    if normalize not in ("0","1"):
+                        raise Problem("Choose whether to normalize the sample peak.")
+                    kind=parts[2]
+                    proof,wav=scene_finish(app.studio,parts[1],revision,normalize=="1")
+                    mime={"wav":"audio/wav","json":"application/json","srt":"application/x-subrip","vtt":"text/vtt"}[kind]
+                    return self.payload(200,wav if kind=="wav" else captions(proof,kind),mime,
+                                        [("Content-Disposition", f'attachment; filename="dex-vox-finished.{kind}"')])
+                finally:
+                    PACKAGE_SLOT.release()
             if path.startswith("/production/"):
                 if self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
                     return self.json(403, {"error":"Open the Recording Desk to download a production ZIP."})
