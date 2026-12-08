@@ -24,6 +24,10 @@ MAX_CHARACTER_REVISIONS = 5
 CHARACTER_REVISION_FIELDS = ("prompt", "pronunciation")
 DEFAULT_RESPONSE_POLICY = "standard"
 RESPONSE_POLICIES = (DEFAULT_RESPONSE_POLICY, "brief", "deliberate")
+PORTABLE_FORMAT = "dex-vox-character-settings"
+PORTABLE_VERSION = 1
+PORTABLE_FIELDS = ("response_policy", *CHARACTER_REVISION_FIELDS)
+MAX_PORTABLE_BYTES = 32 * 1024
 APOSTROPHES = "'’‘"
 APOSTROPHE_RE = "[" + APOSTROPHES + "]"
 NORMAL_APOSTROPHES = str.maketrans({"’": "'", "‘": "'"})
@@ -92,18 +96,26 @@ class ProfileStore:
         self.lock = RLock()
 
     @contextmanager
-    def _guard(self):
+    def _guard(self, *, create=True):
         # The service owns a private subdirectory, not an arbitrary location named in a request.
         with self.lock:
+            present = True
             try:
-                self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
-                directory = self.root.lstat()
-                if (not stat.S_ISDIR(directory.st_mode) or directory.st_mode & 0o077
-                        or directory.st_uid != os.getuid()):
-                    raise Problem("Character profiles need an owner-only directory.")
+                if create:
+                    self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+                try:
+                    directory = self.root.lstat()
+                except FileNotFoundError:
+                    if create:
+                        raise
+                    present = False
+                else:
+                    if (not stat.S_ISDIR(directory.st_mode) or directory.st_mode & 0o077
+                            or directory.st_uid != os.getuid()):
+                        raise Problem("Character profiles need an owner-only directory.")
             except OSError as exc:
                 raise Problem("Could not open private character profiles.") from exc
-            yield
+            yield present
 
     @staticmethod
     def _defaults(character):
@@ -475,6 +487,81 @@ class ProfileStore:
 
     def continuity(self, character, recap_id):
         return self.live_settings(character, recap_id)[1]
+
+    @classmethod
+    def _portable_patch(cls, document):
+        if (not isinstance(document, dict) or set(document) != {"format", "version", "settings"}
+                or document["format"] != PORTABLE_FORMAT
+                or type(document["version"]) is not int or document["version"] != PORTABLE_VERSION):
+            raise Problem("Choose a version 1 Dex Vox portable settings file.")
+        settings = document["settings"]
+        if (not isinstance(settings, dict) or "response_policy" not in settings
+                or set(settings) - set(PORTABLE_FIELDS)):
+            raise Problem("A portable file can contain response style, instructions and pronunciation only.")
+        # Validate shape and per-field limits before measuring the canonical payload.
+        patch = cls._validate_patch(settings)
+        if len(json.dumps(patch, ensure_ascii=False, separators=(",", ":")).encode("utf-8")) > MAX_PORTABLE_BYTES:
+            raise Problem("Portable character settings exceed the storage limit.")
+        return patch
+
+    def export_portable_settings(self, character, *, include_instructions=False, include_pronunciation=False):
+        if type(include_instructions) is not bool or type(include_pronunciation) is not bool:
+            raise Problem("Choose whether to include instructions or pronunciation.")
+        with self._guard(create=False) as present:
+            record = self._load(character) if present else self._defaults(character)
+            settings = record["settings"]
+            exported = {"response_policy": settings["response_policy"]}
+            if include_instructions:
+                exported["prompt"] = settings["prompt"]
+            if include_pronunciation:
+                exported["pronunciation"] = settings["pronunciation"]
+            document = {"format": PORTABLE_FORMAT, "version": PORTABLE_VERSION, "settings": exported}
+            self._portable_patch(document)
+            return document
+
+    def _portable_preview(self, record, patch):
+        settings = record["settings"]
+        # Bind preview to the exact target, normalized file and all editable portable
+        # values. Privacy and voice do not participate because they are never applied.
+        stamp = self._settings_digest({
+            "format": PORTABLE_FORMAT,
+            "version": PORTABLE_VERSION,
+            "target": record["character"],
+            "current": {key: settings[key] for key in PORTABLE_FIELDS},
+            "imported": patch,
+        })
+        return {
+            "current": {key: settings[key] for key in PORTABLE_FIELDS if key in patch},
+            "imported": patch,
+            "changed_fields": [key for key in PORTABLE_FIELDS if key in patch and patch[key] != settings[key]],
+            "expected_current": stamp,
+        }
+
+    def preview_portable_settings(self, character, document):
+        patch = self._portable_patch(document)
+        with self._guard(create=False) as present:
+            record = self._load(character) if present else self._defaults(character)
+            return self._portable_preview(record, patch)
+
+    def apply_portable_settings(self, character, document, expected_current):
+        patch = self._portable_patch(document)
+        with self._guard(create=False) as present:
+            record = self._load(character) if present else self._defaults(character)
+            preview = self._portable_preview(record, patch)
+            if not isinstance(expected_current, str) or expected_current != preview["expected_current"]:
+                raise Problem("The target or settings changed. Open the preview again before applying.")
+            if preview["changed_fields"]:
+                if present:
+                    self._apply_character_settings(record, patch)
+                else:
+                    with self._guard():
+                        # No folder existed when previewing the current values. Refuse
+                        # the write if state has since appeared during directory setup.
+                        record = self._load(character)
+                        if self._portable_preview(record, patch)["expected_current"] != expected_current:
+                            raise Problem("The settings changed. Open the preview again before applying.")
+                        self._apply_character_settings(record, patch)
+            return record["settings"]
 
     def export(self, character):
         with self._guard():

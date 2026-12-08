@@ -73,6 +73,17 @@
           <label for="liveOutputDevice">Playback</label>
           <select id="liveOutputDevice" aria-describedby="liveDeviceHint"><option value="">System default</option></select>
           <p class="hint" id="liveDeviceHint">Device names may appear only after microphone permission. If audio disconnects, pick a device and start again.</p>
+          <details class="privacy" id="echoDiagnostics">
+            <summary>Microphone processing</summary>
+            <p class="hint" id="echoEvidence" role="status">Not checked. Start a conversation or use Check microphone to see what your browser reports.</p>
+            <dl class="service-readout" id="echoSettings" hidden>
+              <dt>Echo cancellation</dt><dd id="echoSetting"></dd>
+              <dt>Noise suppression</dt><dd id="noiseSetting"></dd>
+              <dt>Automatic gain control</dt><dd id="gainSetting"></dd>
+            </dl>
+            <p class="hint">These settings don’t measure how much echo is in the room.</p>
+            <p class="hint" id="echoHeadphones"></p>
+          </details>
           <div id="liveAdvancedSettings"></div>
         </div>
         <p class="hint">Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips. An unavailable assigned voice is never silently replaced.</p>

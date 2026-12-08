@@ -137,3 +137,4 @@ body:has(#talkView[data-focus-mode]) :is(.mast,.skip,#listenDock),
 #inputCheck .actions{margin-block:.45rem}
 #inputCheckResults{margin-block:.55rem;font-variant-numeric:tabular-nums}
 #inputCheckStatus:empty{display:none}
+#echoDiagnostics .service-readout{margin-block:.45rem .65rem}

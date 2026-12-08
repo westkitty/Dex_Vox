@@ -217,6 +217,14 @@ class App:
                 return self.profiles.preview_character_revision(speaker,a["revision_id"])
             if op=="restore-character-revision":
                 return self.profiles.restore_character_revision(speaker,a["revision_id"],a["expected_current"])
+            if op=="export-portable-settings":
+                return self.profiles.export_portable_settings(speaker,
+                    include_instructions=a.get("include_instructions",False),
+                    include_pronunciation=a.get("include_pronunciation",False))
+            if op=="preview-portable-settings":
+                return self.profiles.preview_portable_settings(speaker,a["document"])
+            if op=="apply-portable-settings":
+                return self.profiles.apply_portable_settings(speaker,a["document"],a["expected_current"])
             if op=="response-policy":
                 return self.profiles.update_settings(speaker,{"response_policy":a["response_policy"]})
             if op=="update":
@@ -526,7 +534,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(415, {"error": "JSON required."})
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            limit = MAX_WAV * 4 // 3 + 2048 if path == "/api/import" else 2_668_000 if path == "/api/transcribe" else MAX_MIC*4//3+2048 if path == "/api/live/utterance" else 110_000 if path in ("/api/script/preview","/api/script/create") else 16000
+            limit = MAX_WAV * 4 // 3 + 2048 if path == "/api/import" else 2_668_000 if path == "/api/transcribe" else MAX_MIC*4//3+2048 if path == "/api/live/utterance" else 110_000 if path in ("/api/script/preview","/api/script/create") else 49152 if path in ("/api/profile/preview-portable-settings","/api/profile/apply-portable-settings") else 16000
             if not 0 < n <= limit:
                 return self.json(413, {"error": "Request too large or empty."})
             request = json.loads(self.rfile.read(n))

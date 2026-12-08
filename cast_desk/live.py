@@ -11,8 +11,8 @@ import time
 from urllib.request import Request, build_opener, ProxyHandler
 import uuid
 
+from .engine_ports import LiveEnginePorts, local_engine_ports
 from .live_events import VoiceEvent, MAX_TRACE
-from .model_stream import stream_chat
 from .profiles import DEFAULT_RESPONSE_POLICY, pronunciations_for
 from .speech_segments import sentences, text_reply
 from .studio import CAST, Problem, audio_info, dialogue
@@ -59,8 +59,9 @@ class VoiceNotReady(Problem):
 
 
 class LiveBackend:
-    def __init__(self, studio, model, whisper):
+    def __init__(self, studio, model, whisper, *, engines: LiveEnginePorts | None = None):
         self.studio, self.model, self.whisper = studio, model, whisper
+        self.engines = local_engine_ports(studio) if engines is None else engines
         self.asr_lock = Lock()
         self.tts_lock = Lock()
 
@@ -97,12 +98,7 @@ class LiveBackend:
             if stop.is_set():
                 return ""
             try:
-                import numpy as np
-                import mlx_whisper
-                audio=np.frombuffer(pcm,dtype="<i2").astype("float32")/32768
-                out=mlx_whisper.transcribe(audio,path_or_hf_repo=str(self.whisper),
-                                           language="en",condition_on_previous_text=False,verbose=None)
-                return str(out.get("text","")).strip()
+                return self.engines.recognize(pcm, self.whisper)
             except Exception as e:
                 raise Problem("The local MLX Whisper model could not transcribe the turn.") from e
 
@@ -145,7 +141,9 @@ class LiveBackend:
         return {"loaded":selected,"idle_seconds":IDLE_SECONDS}
 
     def generate(self, messages, stop, model=None, warm=False):
-        yield from stream_chat({
+        if stop.is_set():
+            return
+        yield from self.engines.stream({
             "model":model or self.model,"messages":messages,"stream":True,
             **({"keep_alive":"90s"} if warm else {}),
             "options":{"num_predict":100,"num_ctx":2048},
@@ -159,7 +157,7 @@ class LiveBackend:
             if pinned!=bound:
                 raise Problem("The approved cast voice changed. Start a new conversation; no substitute was used.")
             if bound:
-                return self.studio.shelf.render(speaker,sentence,bound,stop=stop)
+                return self.engines.render_exact(speaker,sentence,bound,stop)
             return self.studio.renderer(speaker,sentence)
 
 

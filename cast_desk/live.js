@@ -56,6 +56,42 @@
   const startInputCheck=$("startInputCheck"),cancelInputCheck=$("cancelInputCheck"),
     inputCheckStatus=$("inputCheckStatus"),inputCheckResults=$("inputCheckResults"),inputCheckScale=$("inputCheckScale");
   let calibration=null;
+  const echoEvidence=$("echoEvidence"), echoSettings=$("echoSettings");
+  const trackedSettings=[
+    ["echoCancellation",$("echoSetting")],["noiseSuppression",$("noiseSetting")],["autoGainControl",$("gainSetting")],
+  ];
+  let echoSource=null;
+  function clearEchoEvidence(expectedSource){
+    if(expectedSource&&echoSource!==expectedSource)return;
+    echoSource=null;
+    echoEvidence.textContent="Not checked. Start a conversation or use Check microphone to see what your browser reports.";
+    echoSettings.hidden=true;
+    for(const [,row] of trackedSettings)row.textContent="";
+  }
+  function showEchoEvidence(stream,source){
+    const track=stream.getAudioTracks().find(t=>t.readyState==="live");
+    if(!track){clearEchoEvidence();return;}
+    let values;
+    try { values=track.getSettings?.(); } catch { /* Some browsers omit these details. */ }
+    echoSource=source;
+    for(const [key,row] of trackedSettings){
+      const value=values?.[key];
+      row.textContent=value===true?"On":value===false?"Off"
+        :key==="echoCancellation"&&value==="all"?"On (all audio)"
+        :key==="echoCancellation"&&value==="remote-only"?"On (remote audio only)"
+        :"Unknown";
+    }
+    echoEvidence.textContent=source==="call"?"Browser settings for the current conversation."
+      :"Browser settings from the microphone check.";
+    echoSettings.hidden=false;
+  }
+  function paintEchoHeadphones(){
+    $("echoHeadphones").textContent=phones.checked
+      ?"Headphone mode is on. If using speakers, turn it off and use Interrupt."
+      :"Headphone mode is off. On speakers, use Interrupt. Dex Vox doesn’t detect connected headphones.";
+  }
+  phones.addEventListener("change",paintEchoHeadphones);
+  paintEchoHeadphones();
   function paintFocus(active){
     focusView.toggleAttribute("data-focus-mode",active);
     enterFocus.hidden=active;exitFocus.hidden=!active;
@@ -66,6 +102,7 @@
     viewRevision++;
     cancelPendingCapture?.();
     abortInputCheck();
+    clearEchoEvidence();
   }
   function leaveFocus(){
     if(!focusView.hasAttribute("data-focus-mode"))return;
@@ -184,6 +221,7 @@
     const mic=audio.createMediaStreamSource(stream),tap=new AudioWorkletNode(audio,"vox-capture",{numberOfOutputs:0});
     mic.connect(tap);
     Object.assign(s,{audio,stream,mic,tap,playhead:audio.currentTime});
+    showEchoEvidence(stream,"call");
     tap.port.onmessage=e=>onSpeech(s,e.data);
     for(const track of stream.getTracks())track.addEventListener("ended",()=>{
       if(s.stream===stream)trackEnd(s,"Microphone disconnected. Choose a device and start again.");
@@ -208,12 +246,13 @@
     startInputCheck.disabled=!!calibration||inputCheckBusy()||!supported();
     cancelInputCheck.hidden=!calibration||calibration.cancelled;
   }
-  function finishInputCheck(check,detail,returnFocus=false){
+  function finishInputCheck(check,detail,returnFocus=false,preserveEcho=false){
     if(calibration!==check)return;
     if(check.awaitingPermission)check.returnFocus=returnFocus;
     check.cancelled=true;
     clearTimeout(check.timer);
     releaseCapture(check);
+    if(!preserveEcho)clearEchoEvidence("check");
     if(detail)inputCheckStatus.textContent=detail;
     if(!check.awaitingPermission){
       calibration=null;
@@ -245,7 +284,7 @@
       :quiet>.025&&speech<quiet*2?"Background is close to the speech level. Try somewhere quieter."
       :"Speech level is usable. Speak at the same distance in a call.";
     inputCheckResults.hidden=false;inputCheckScale.hidden=false;
-    finishInputCheck(check,"Microphone off. "+advice,true);
+    finishInputCheck(check,"Microphone off. "+advice,true,true);
   }
   function inputCheckFrame(check,frame){
     if(calibration!==check||check.cancelled)return;
@@ -269,7 +308,7 @@
        !$("liveSettings").open||document.hidden)return;
     const check={inputId:micDevice.value,audio:null,stream:null,mic:null,tap:null,timer:null,awaitingPermission:false,
       cancelled:false,quietSum:0,speechSum:0,count:0,clipped:0,peak:0};
-    calibration=check;clearInputCheckResult();
+    calibration=check;clearInputCheckResult();clearEchoEvidence();
     inputCheckStatus.textContent="Opening the selected microphone…";
     const wasFocused=document.activeElement===startInputCheck;
     refresh();emit("calibration",true);
@@ -297,6 +336,7 @@
       check.mic=check.audio.createMediaStreamSource(check.stream);
       check.tap.port.onmessage=e=>inputCheckFrame(check,e.data);
       check.mic.connect(check.tap);
+      showEchoEvidence(check.stream,"check");
       inputCheckStatus.textContent="Keep quiet for one second…";
     }catch(e){
       if(calibration===check)finishInputCheck(check,check.cancelled?"Microphone off. Check canceled."
@@ -311,6 +351,7 @@
     run=null;s.replayCache=null;
     clearInterval(s.clockTimer);meter.value=0;s.gate++;clearAudio(s);clearCapture(s);
     clearReview(s,false);releaseCapture(s);s.unhold?.();
+    clearEchoEvidence("call");
     emit("live", null);
     refresh();
   }
@@ -648,6 +689,7 @@
     s.held=true;s.block=true;s.gate++;s.replayCache=null;
     s.holdReady=false;s.holdWait=new Promise(resolve=>{s.unhold=resolve;});
     clearAudio(s);clearCapture(s);clearReview(s,false);releaseCapture(s);
+    clearEchoEvidence("call");
     meter.value=0;$("micLevelState").textContent="Mic off";
     show("On hold","On hold. Microphone off.");
     try{
@@ -752,6 +794,7 @@
     } catch { if (s === run) recover(s); }
   };
   for (const select of [micDevice, outputDevice]) select.addEventListener("change", () => {
+    clearEchoEvidence();
     if(select===micDevice){
       const hadResult=!inputCheckResults.hidden;
       clearInputCheckResult();
@@ -762,7 +805,10 @@
   });
   outputDevice.disabled = !outputSupported();
   if (!outputSupported()) deviceHint.textContent = "Change playback in your system sound settings. Device names may appear after microphone permission.";
-  media?.addEventListener("devicechange", enumerateDevices);
+  media?.addEventListener("devicechange",()=>{
+    clearEchoEvidence();
+    enumerateDevices();
+  });
   $("liveSettings").addEventListener("toggle", () => {
     if ($("liveSettings").open) { enumerateDevices();paintInputCheck(); }
     else abortInputCheck();

@@ -85,11 +85,15 @@ To check a saved pronunciation, use **Live Talk → Audio, conversation and priv
 
 Use **Check microphone** in Live Talk audio settings to measure the currently selected input. Follow the quiet and spoken prompts. The browser computes levels locally and does not send, play, or save audio from this check. End the check before opening a conversation.
 
+After a microphone check or during an active call, **Microphone processing** shows the input track’s reported echo cancellation, noise suppression, and automatic gain control. Unknown means the browser did not report that setting. It does not measure acoustic echo, and opening the panel never starts the microphone.
+
 The **Focus mode** button in Live Talk hides workspace navigation and extra controls. The microphone only starts after **Start conversation**. Press **Exit focus mode** or Escape to end the call and release the mic; Interrupt and End stay available during a call.
 
 Use **Earlier instructions and pronunciations** in the character profile to compare or restore one of the five most recent saved versions. Restoring does not change the assigned voice, the current privacy setting, or an already running conversation.
 
 Under the private character profile, **Reply style for the next conversation** offers Standard, Brief and direct, or Measured and deliberate. Standard keeps the original pacing; the other choices influence wording and bound reply length. They do not change the voice, audio speed, or privacy.
+
+In the private character profile, **Move reply settings between installations** exports reply style only by default. Instructions and pronunciations are separate opt-ins. Import a settings file, review the current and imported values, and explicitly apply it to the selected character. The file never transfers voices, current privacy settings, recaps, recordings or conversations. A changed target profile requires a fresh preview.
 
 **Conversation bookmarks** lets you save the last delivered exchange under a name while the conversation is still open. Each bookmark belongs only to the current character, is never loaded into model context, and can be removed. No-history conversations cannot access or save bookmarks.
 

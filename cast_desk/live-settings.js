@@ -185,6 +185,84 @@
     }catch(e){if(epoch===revisionEpoch&&character===who)historyStatus.textContent=e.message;}
   };
   characterHistory.addEventListener("toggle",loadCharacterRevisions);
+  const portability=el("details");portability.id="portableSettings";
+  portability.append(el("summary","Move reply settings between installations"),
+    el("p","The file includes reply style by default. It never includes a voice, privacy preferences, recordings, notes or conversations."));
+  const portablePrompt=field(portability,"Include private instructions","input","portablePrompt");portablePrompt.type="checkbox";
+  const portableTerms=field(portability,"Include pronunciations","input","portableTerms");portableTerms.type="checkbox";
+  const portableStatus=el("p");portableStatus.setAttribute("role","status");
+  button(portability,"Download settings JSON",async()=>{
+    const who=character;if(!who)return;
+    const epoch=portableEpoch;
+    try{
+      const r=await api("profile/export-portable-settings",{speaker:who,
+        include_instructions:portablePrompt.checked,include_pronunciation:portableTerms.checked});
+      if(who!==character||portableEpoch!==epoch)return;
+      download("dex-vox-reply-settings.json",r);
+      portableStatus.textContent="Settings downloaded. Keep any private instructions in a private folder.";
+    }catch(e){if(who===character&&portableEpoch===epoch)portableStatus.textContent=e.message;}
+  });
+  const portableFile=field(portability,"Choose a reply settings JSON file","input","portableFile");
+  portableFile.type="file";portableFile.accept=".json,application/json";portableFile.parentElement.className="full";
+  const portableCompare=el("div");portableCompare.hidden=true;
+  const portableOld=field(portableCompare,"Current settings","textarea","portableCurrent");
+  const portableNew=field(portableCompare,"Settings from file","textarea","portableIncoming");
+  for(const box of [portableOld,portableNew]){box.readOnly=true;box.rows=4;box.parentElement.className="full";}
+  let portableEpoch=0, portableReceipt=null, portableApplying=false;
+  const previewPortable=button(portability,"Preview settings file",async()=>{
+    const who=character,file=portableFile.files[0];discardPortablePreview();
+    if(!who||!file||file.size>32768){portableStatus.textContent="Choose a settings JSON file up to 32 KiB.";return;}
+    const epoch=portableEpoch;portableStatus.textContent="Checking the file…";
+    try{
+      let document;try{document=JSON.parse(await file.text());}
+      catch{throw Error("Choose a valid Dex Vox settings JSON file.");}
+      if(who!==character||portableEpoch!==epoch)return;
+      const r=await api("profile/preview-portable-settings",{speaker:who,document});
+      if(who!==character||portableEpoch!==epoch)return;
+      portableReceipt={document,expected:r.expected_current};
+      portableOld.value=formatPortableSettings(r.current);
+      portableNew.value=formatPortableSettings(r.imported);
+      portableCompare.hidden=false;portableApply.disabled=!r.changed_fields.length;
+      portableStatus.textContent=r.changed_fields.length?"Review the change before applying. The current voice and privacy stay the same.":"These settings already match this character.";
+    }catch(e){if(who===character&&portableEpoch===epoch)portableStatus.textContent=e.message;}
+  });
+  previewPortable.disabled=true;
+  portability.append(portableStatus,portableCompare);
+  const portableApply=button(portability,"Apply to this character",async()=>{
+    const who=character,receipt=portableReceipt;if(!who||!receipt||portableApplying||
+      !confirm("Apply this file to the selected character? Its existing voice and privacy do not change."))return;
+    portableApplying=true;portableApply.disabled=true;
+    const epoch=portableEpoch;
+    try{
+      await api("profile/apply-portable-settings",{speaker:who,document:receipt.document,expected_current:receipt.expected});
+      if(who!==character||portableEpoch!==epoch)return;
+      resetPortable();await loadProfile({refreshSettings:true});await loadCharacterRevisions();
+      portableStatus.textContent="Settings applied. New conversations use them.";
+    }catch(e){
+      if(who===character&&portableEpoch===epoch){discardPortablePreview();portableStatus.textContent=e.message;}
+    }finally{portableApplying=false;}
+  });
+  portableApply.disabled=true;
+  function formatPortableSettings(s){
+    const names={standard:"Standard",brief:"Brief and direct",deliberate:"Measured and deliberate"};
+    const rows=["Reply style: "+names[s.response_policy]];
+    if(s.prompt!==undefined)rows.push("Character instructions:\n"+s.prompt);
+    if(s.pronunciation!==undefined)rows.push("Pronunciations:\n"+(s.pronunciation.map(row=>row.text+" = "+row.spoken).join("\n")||"None"));
+    return rows.join("\n\n");
+  }
+  function discardPortablePreview(){
+    portableEpoch++;portableReceipt=null;portableApply.disabled=true;portableCompare.hidden=true;
+    portableOld.value=portableNew.value="";
+  }
+  function resetPortable(){
+    discardPortablePreview();portableFile.value="";previewPortable.disabled=true;portableStatus.textContent="";
+    portablePrompt.checked=portableTerms.checked=false;
+  }
+  portableFile.onchange=()=>{discardPortablePreview();previewPortable.disabled=!portableFile.files.length;portableStatus.textContent="";};
+  portability.addEventListener("toggle",()=>{if(!portability.open)resetPortable();});
+  window.addEventListener("vox:away",resetPortable);
+  window.addEventListener("pagehide",resetPortable);
+  details.append(portability);
   const rehearsal=el("details");rehearsal.id="pronunciationRehearsal";
   rehearsal.append(el("summary","Check how this voice says a line"),
     el("p","Uses this character’s approved voice and saved pronunciations. Save edits above first. DexDiffusion may keep the generated clip."));
@@ -530,7 +608,7 @@
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
   window.addEventListener("vox:character",e=>{
-    clearRehearsal(true);bookmarkEpoch++;bookmarkTurn=null;bookmarkName.value="";bookmarkStatus.textContent="";bookmarkList.replaceChildren();character=e.detail;endText();loadBookmarks();loadCharacterRevisions();loadedRecaps=[];recap.replaceChildren();
+    resetPortable();clearRehearsal(true);bookmarkEpoch++;bookmarkTurn=null;bookmarkName.value="";bookmarkStatus.textContent="";bookmarkList.replaceChildren();character=e.detail;endText();loadBookmarks();loadCharacterRevisions();loadedRecaps=[];recap.replaceChildren();
     recapSearch.value="";renderEditor("");paintRecap();paintActivation();
     loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{msg.textContent=error.message;});
   });

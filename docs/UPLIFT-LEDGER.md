@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **23 verified**, **31 implemented with acceptance still open**, **26 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **24 verified**, **33 implemented with acceptance still open**, **23 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -33,7 +33,7 @@ Current source tally: **23 verified**, **31 implemented with acceptance still op
 | E04 | Stage latency profiler | implemented | Live diagnostics captures worker wait, ASR, first model delta, first synthesis, first chunk, browser poll/decode/schedule and output estimate. Hardware benchmark pending. |
 | E05 | Adaptive silence detection | implemented | Experimental and opt-in, not default. Bounded synthetic traces and microphone fixture distinguish a 600 ms hesitation from turn end; physical latency and false-end rates remain unverified. |
 | E06 | Explicit acoustic calibration | implemented | User-started local microphone level check; no requests or retained raw audio and immediate track release on cancel/leave. Real device calibration remains open. |
-| E07 | Echo diagnostics | pending | Report actual device settings; physical loopback test before relaxing safeguards |
+| E07 | Echo diagnostics | implemented | Read only actual track settings after an explicit check or during a call; On/Off/Unknown supported without sending identifiers or changing audio safeguards. Physical echo/loopback remains open. |
 | E08 | Explicit conversation bookmarks | verified | Save only an explicitly named, delivered text or acknowledged voice exchange. Private character isolation, removal, no-history denial, and absence of automatic saving covered by Python and Chromium (fixture audio only). |
 | E09 | Continuity editor | verified | Search, preview, bounded revisions and restore tested in private profile/Chromium fixtures. Explicit recap selection for new sessions, with active privacy shown from the server and locked until the session ends. No-history never recalls notes. |
 | E10 | Multi-character roundtable | pending | One input and active speaker; isolated personas, global interrupt |
@@ -44,7 +44,7 @@ Current source tally: **23 verified**, **31 implemented with acceptance still op
 | E15 | Service readiness | implemented | Bounded isolated read-only service probes; ASR readiness is not a physical-audio assertion. |
 | E16 | Resource-aware inference | implemented | Installed-model preload is bounded, one at a time, and disallowed during calls; exact selected context size. A local count-only operations check includes held/text sessions, model prep and rehearsals. Hardware contention benchmark pending. |
 | E17 | Pronunciation rehearsal | implemented | Direct render with the exact approved and reviewed voice using saved pronunciation rules; leaves written text unchanged. Unit and narrow browser audio fixture pass; real saved-voice listening not verified. |
-| E18 | Portable profiles | pending | Versioned validated import/export; private content opt-in; revalidate bindings |
+| E18 | Portable profiles | verified | Style-only default JSON, explicit instruction/pronunciation opt-in, exact preview and stale-safe one-target apply. Browser and private-data fixtures verify protection of existing binding/privacy/history. No imported binding is accepted. |
 | E19 | Bidirectional translation conversation | pending | Explicit languages; verify ASR/translation/TTS support; disabled until proven |
 | E20 | Versioned diagnostics | implemented | Build SHA and diagnostic schema in /api/health and live diagnostics. |
 | 41 | Character response length, initiative, cadence policies | implemented | Validated per-character reply style; Standard unchanged and opt-in styles bound replies. Browser persistence and fixture policy enforcement pass; human likeness/cadence remains open. |
@@ -64,7 +64,7 @@ Current source tally: **23 verified**, **31 implemented with acceptance still op
 | 55 | Portable production packages | verified | Actual browser download of a 30 MB, 3:34, 12-take production restored by CLI into a separate store. All 17 audio members, checksums, captions, selection and privacy isolation verified with fixtures; maximum limit and physical device not certified. |
 | 56 | Conversation-priority scheduler | pending | Interactive work prioritized; safe cancellation only; contention benchmark |
 | 57 | Recoverable local vault | verified | Owner-private SQLite backup and verified isolated restore rehearsal on the inference host; no restoration over live data. |
-| 58 | Local capability adapters | pending | Narrow ASR/LLM/TTS protocols; existing backend regression parity |
+| 58 | Local capability adapters | implemented | Narrow injectable recognition, streamed replies and exact-voice rendering protocols. Fixture parity keeps existing backends, bounded Ollama, lazy recognition and voice approval; real model performance unavailable. |
 | 59 | Automation API/MCP | implemented | Existing bearer-gated local MCP and production endpoints; comprehensive authorization and ChatGPT connector acceptance remain. |
 | 60 | Self-diagnosing launcher | implemented | Dock launcher checks protocol and exact serving SHA before launch. |
 | 61 | Typed voice event bus | implemented | Versioned typed frames preserve the prior cursor and turn fields; correlation ID is not the session token. Browser evidence pending. |
