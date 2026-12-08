@@ -40,8 +40,6 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 :root[data-quiet-display] .channel-art{display:none}
 :root[data-quiet-display] .channel{grid-template-rows:auto;min-height:10rem}
 :root[data-quiet-display] *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
-#talkView[data-character="tiger"] .channel-art{color:#8d9dba}
-#talkView[data-character="dexgpt"] .channel-art{color:#878b86}
 .channel[data-phase="Transcribing"] .channel-core,.channel[data-phase="Connecting"] .channel-core{fill:var(--cool)}
 .channel[data-phase="Thinking"] .channel-core{fill:var(--gold)}
 
@@ -72,3 +70,48 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 .saved-voices button{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.3rem 1rem;text-align:start;overflow-wrap:anywhere}
 .saved-voices button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
 .saved-voices small{color:var(--muted);font-size:.82rem}
+
+
+/* Cast identity decorates only the Live Talk chamber. The status line and
+   transport still come from the live session; no artwork implies readiness. */
+#talkView[data-character="dexgpt"]{
+  --cast-ink:#b9d1bd;
+  --cast-signal:path("M62 110H184L224 69H273M62 128H184L224 167H273M558 110H436L396 69H347M558 128H436L396 167H347M265 110L310 64L355 110L310 156Z");
+  --cast-detail:path("M310 25V56M310 164V195M235 94V126M385 94V126M137 101V137M483 101V137");
+}
+#talkView[data-character="tiger"]{
+  --cast-ink:#bfd2f3;
+  --cast-signal:path("M62 110L167 59L225 76L309 25L421 57L462 49L558 110L492 145L446 140L310 193L199 163L152 175Z M167 59L211 114L199 163M421 57L405 102L446 140M211 114L310 56L405 102L310 164Z");
+  --cast-detail:path("M62 110H149L167 123L211 114M405 102L466 111L478 95L558 110M309 25L310 56M310 164V193M263 84L276 105M358 151L344 126");
+}
+#talkView[data-character="codec"]{
+  --cast-ink:#bcd7dd;
+  --cast-signal:path("M62 110H155M465 110H558M155 50H259L310 76L361 50H465V162H361L310 184L259 162H155Z M310 76V89M310 132V184");
+  --cast-detail:path("M184 81H250L275 94M184 104H250L275 116M184 128H250L275 140M436 81H370L345 94M436 104H370L345 116M436 128H370L345 140");
+}
+#talkView[data-character="projector"]{
+  --cast-ink:#edd094;
+  --cast-signal:path("M62 110H128M492 110H558M128 48H492V172H128Z M150 65H470V155H150Z");
+  --cast-detail:path("M169 94V82H199M421 82H451V94M169 126V138H199M421 138H451V126M257 43L224 19H396L363 43M257 177L224 201H396L363 177");
+}
+#talkView[data-character="mabel"]{
+  --cast-ink:#ecc3af;
+  --cast-signal:path("M62 110H232L273 75H402L443 110H558M62 137H240L281 102H290M330 102H393L434 137H558M62 164H558M62 57H558");
+  --cast-detail:path("M142 47V68M184 47V68M436 47V68M478 47V68M142 152V175M184 152V175M436 152V175M478 152V175M310 143V164");
+}
+#talkView:is([data-character="dexgpt"],[data-character="tiger"],[data-character="codec"],[data-character="projector"],[data-character="mabel"]) #liveIdentity{
+  color:var(--cast-ink);
+}
+@supports (d:path("M0 0")) {
+  #talkView:is([data-character="dexgpt"],[data-character="tiger"],[data-character="codec"],[data-character="projector"],[data-character="mabel"]) .channel-art path:first-child{d:var(--cast-signal)}
+  #talkView:is([data-character="dexgpt"],[data-character="tiger"],[data-character="codec"],[data-character="projector"],[data-character="mabel"]) .channel-art path:nth-child(2){d:var(--cast-detail)}
+}
+/* Use the cast accent only when no active phase color is taking precedence. */
+#talkView .channel:not([data-phase="Listening"],[data-phase="Speaking"]) .channel-art{
+  color:var(--cast-ink,#9a93a4);
+}
+#talkView[data-character="tiger"] #liveIdentity{font-weight:700;letter-spacing:-.036em}
+#talkView[data-character="codec"] #liveIdentity{letter-spacing:0}
+#talkView[data-character="projector"] #liveIdentity{font-variant-caps:small-caps}
+#talkView[data-character="mabel"] #liveIdentity{font-style:italic}
+:root[data-quiet-display] #talkView #liveIdentity{color:var(--ink)}
