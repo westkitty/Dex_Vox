@@ -63,7 +63,7 @@ jobs:
           node tests/dexgpt_path_browser.cjs
           node tests/viewport_browser.cjs
           node tests/script_and_shelf_browser.cjs
-      - name: Verify sample-accurate timeline and caption exports
+      - name: Verify nondestructive scene edits, timeline, and caption exports
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
           export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
@@ -75,3 +75,4 @@ jobs:
             sleep .2
           done
           node tests/timeline_browser.cjs
+          node tests/scene_edit_browser.cjs

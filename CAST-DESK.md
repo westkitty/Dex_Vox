@@ -179,3 +179,14 @@ timing JSON, SRT, or WebVTT. JSON preserves exact integer samples and take
 checksums; SRT and WebVTT round the same boundaries to milliseconds and are
 line-level, not word-level. Changing takes invalidates the old export links
 rather than silently mixing timings from different scene revisions.
+
+### Edit a script without deleting a take
+
+In Recording Desk, open **Edit script** under a line. Move it, duplicate
+only the script, save revised dialogue or pause, or remove it from the
+scene. A dialogue edit deselects the old take so it cannot be mistaken
+for the new wording; a pause-only edit keeps it selected. Removed lines
+and their recordings are retained in local storage. Use **Undo last
+script edit** before another edit or take change. Scene editing waits
+for active renders, and timeline or caption links from an older edit
+cannot export a mismatched mix.

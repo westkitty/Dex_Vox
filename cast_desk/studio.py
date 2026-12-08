@@ -15,6 +15,8 @@ import wave
 from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler
 
+from . import scene_edit
+
 RATE = 24000
 MAX_WAV = 6 * 1024 * 1024
 INTERRUPTED_JOB = "Interrupted by app restart; existing takes preserved."
@@ -174,6 +176,8 @@ class Studio:
                 text TEXT NOT NULL,source TEXT NOT NULL,sha TEXT NOT NULL,n INTEGER NOT NULL,wav BLOB NOT NULL);
               CREATE TABLE IF NOT EXISTS job(id TEXT PRIMARY KEY,line TEXT NOT NULL,speaker TEXT NOT NULL,
                 text TEXT NOT NULL,expected TEXT,status TEXT NOT NULL,error TEXT);
+              CREATE TABLE IF NOT EXISTS archived_line(id TEXT PRIMARY KEY);
+              CREATE TABLE IF NOT EXISTS scene_undo(scene TEXT PRIMARY KEY,after_revision TEXT NOT NULL,before_json TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS talk(session TEXT NOT NULL,speaker TEXT NOT NULL,
                 seq INTEGER PRIMARY KEY AUTOINCREMENT,user TEXT NOT NULL,reply TEXT NOT NULL);
             """)
@@ -217,7 +221,7 @@ class Studio:
             c.execute("BEGIN IMMEDIATE")
             if not c.execute("SELECT 1 FROM scene WHERE id=?", (sid,)).fetchone():
                 raise Problem("Scene not found.")
-            index = c.execute("SELECT COUNT(*) FROM line WHERE scene=?", (sid,)).fetchone()[0]
+            index = len(scene_edit.active_lines(c, sid))
             if index >= 24:
                 raise Problem("This edition supports up to 24 lines per scene.")
             self._insert(c, sid, uuid.uuid4().hex, index, speaker, text, gap)
@@ -234,7 +238,8 @@ class Studio:
             if not scene:
                 raise Problem("Scene not found.")
             lines, pos = [], 0
-            for row in c.execute("SELECT * FROM line WHERE scene=? ORDER BY ord", (sid,)):
+            rows = scene_edit.active_lines(c, sid)
+            for row in rows:
                 line = dict(row)
                 line["takes"] = [dict(t) for t in c.execute("SELECT id,text,source,sha,n FROM take WHERE line=? ORDER BY rowid", (row["id"],))]
                 for t in line["takes"]:
@@ -244,13 +249,20 @@ class Studio:
                 line.update(start_sample=pos, samples=active["n"] if active else 0)
                 pos += line["samples"] + line["gap"] * (RATE // 1000)
                 lines.append(line)
-            result={**dict(scene), "lines":lines, "samples":pos, "rate":RATE}
+            edit_revision = scene_edit.revision(scene_edit.snapshot(rows))
+            undo = scene_edit.recent(c, sid)
+            result={**dict(scene), "lines":lines, "samples":pos, "rate":RATE,
+                    "edit_revision":edit_revision, "can_undo":bool(undo and undo["after_revision"] == edit_revision)}
             from .timeline import timing
             result["timing"]=timing(result)
             return result
 
+    def edit_scene(self, sid, expected, action, lid=None, *, text=None, gap=None):
+        scene_edit.edit(self, sid, expected, action, lid, text, gap)
+        return self.scene(sid)
+
     def _line(self, c, lid):
-        line = c.execute("SELECT * FROM line WHERE id=?", (ident(lid),)).fetchone()
+        line = c.execute(f"SELECT * FROM line WHERE id=? AND {scene_edit.VISIBLE}", (ident(lid),)).fetchone()
         if not line:
             raise Problem("Line not found.")
         return line
@@ -295,6 +307,7 @@ class Studio:
         with self.connect() as c:
             rows=c.execute("""SELECT j.id,l.ord,l.speaker FROM job j JOIN line l ON j.line=l.id
                               WHERE l.scene=? AND j.status='failed' AND j.error=?
+                              AND NOT EXISTS (SELECT 1 FROM archived_line a WHERE a.id=l.id)
                               ORDER BY j.rowid DESC LIMIT 24""",(ident(scene),INTERRUPTED_JOB)).fetchall()
             return [dict(r) for r in rows if not c.execute(
                 "SELECT 1 FROM job WHERE id=?",(self._recovery_id(r["id"]),)).fetchone()]
@@ -380,6 +393,8 @@ class Studio:
 
     def select(self, lid, tid):
         with self.connect() as c:
+            c.execute("BEGIN IMMEDIATE")
+            self._line(c, lid)
             row = c.execute("SELECT text,source FROM take WHERE line=? AND id=?", (ident(lid), ident(tid))).fetchone()
             if not row:
                 raise Problem("That take does not belong to this line.")

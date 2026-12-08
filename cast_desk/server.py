@@ -222,6 +222,9 @@ class App:
             return s.add_scene(a["title"])
         if path == "/api/line":
             return s.add_line(a["scene_id"], a["speaker"], a["text"], a["gap"])
+        if path == "/api/scene/edit":
+            return s.edit_scene(a["scene_id"], a["revision"], a["action"], a.get("line_id"),
+                                text=a.get("text"), gap=a.get("gap"))
         if path == "/api/select":
             s.select(a["line_id"], a["take_id"])
             return {"ok": True}

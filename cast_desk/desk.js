@@ -44,6 +44,7 @@ async function show(id=current?.id){
   const ready=s.lines.filter(l=>l.ready).length;
   $("#time").textContent=ready+" / "+s.lines.length+" ready · "+(ready===s.lines.length&&ready?sec(s.samples)+" total":(s.lines.length-ready)+" missing");
   $("#lines").replaceChildren(...s.lines.map(line));
+  $("#undoSceneEdit").hidden=!s.can_undo;
   const ok=s.timing.complete;
   const suffix="?rev="+s.timing.revision;
   $("#play").disabled=!ok;$("#export").hidden=!ok;$("#export").href="/export/"+s.id+suffix;
@@ -131,8 +132,34 @@ async function render(l,text,signal){
   }
   throw new Error("Render still pending. Refresh later; no duplicate was submitted. ID: "+args.render_id);
 }
+async function editLine(action,l,extra={}){
+  if(busy)return;
+  const id=current.id, revision=current.edit_revision;
+  busy=true;
+  try{
+    await request("/api/scene/edit",{scene_id:id,revision,action,line_id:l?.id,...extra});
+    await show(id);
+    const messages={
+      up:"Line moved. Takes are unchanged.",
+      down:"Line moved. Takes are unchanged.",
+      duplicate:"Script copied as a new line without audio.",
+      remove:"Line removed from the scene. Its takes were not deleted.",
+      revise:"Script saved. Earlier takes are still available.",
+      undo:"Last script edit undone."
+    };
+    notice(messages[action]);
+    const next=l&&Array.from(document.querySelectorAll("#lines section")).find(el=>el.dataset.lineId===l.id);
+    if(next){
+      next.querySelector("details").open=true;
+      next.querySelector("summary").focus();
+    }else if(!$("#undoSceneEdit").hidden)$("#undoSceneEdit").focus();
+    else $("#scenes").focus();
+  }finally{busy=false;}
+}
+$("#undoSceneEdit").onclick=()=>editLine("undo").catch(err);
+
 function line(l){
-  const wrap=node("section");wrap.className="line";
+  const wrap=node("section");wrap.className="line";wrap.dataset.lineId=l.id;
   wrap.append(node("h3",String(l.ord+1).padStart(2,"0")+" / "+(cast.find(s=>s.id===l.speaker)?.name||l.speaker+" (card not loaded)")));
   const input=node("textarea");input.value=l.text;input.maxLength=700;input.setAttribute("aria-label","Dialogue for line "+(l.ord+1));
   const selected=l.takes.find(t=>t.id===l.active&&t.playable);
@@ -163,6 +190,22 @@ function line(l){
     const b=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(",")[1]);r.onerror=reject;r.readAsDataURL(wav);});
     await request("/api/import",{line_id:l.id,text:input.value,wav:b});await show();notice("Imported take selected; earlier takes are safe.");
   }catch(e){err(e);}finally{file.value="";}};
+  const edits=node("details");edits.className="secondary";edits.append(node("summary","Edit script"));
+  const actions=node("div");actions.className="actions";
+  const pauseLabel=node("label","Pause after line (ms) ");
+  const pause=node("input");pause.type="number";pause.min="0";pause.max="5000";pause.step="1";pause.value=l.gap;
+  pauseLabel.append(pause);edits.append(pauseLabel,actions);
+  function editButton(label,action,disabled=false){
+    const b=node("button",label);b.type="button";b.disabled=disabled;
+    b.onclick=()=>editLine(action,l,action==="revise"?{text:input.value,gap:pause.valueAsNumber}:{}).catch(err);
+    actions.append(b);
+  }
+  editButton("Save dialogue and pause","revise");
+  editButton("Move earlier","up",l.ord===0);
+  editButton("Move later","down",l.ord===current.lines.length-1);
+  editButton("Duplicate script only","duplicate",current.lines.length>=24);
+  editButton("Remove from scene","remove");
+  wrap.append(edits);
   return wrap;
 }
 $("#scenes").onchange=()=>{if(busy){$("#scenes").value=current.id;return;}show($("#scenes").value).catch(err);};
