@@ -57,7 +57,17 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await key("Escape");await focused("exitFocus");
       assert(await exit.isVisible(),"Escape in Commands only dismisses that modal");
       await page.waitForFunction(()=>!document.querySelector("#liveStart").disabled);
-      await key("Tab");await focused("liveStart");await key("Enter");
+      // The dialog close can leave the sequential navigation starting point at
+      // a different native landmark on narrow Chromium. Verify reachability,
+      // including real Tab presses, without assuming one fixed Tab step.
+      const visited=[];
+      for(let tab=0;tab<10;tab++){
+        await key("Tab");
+        visited.push(await page.evaluate(()=>document.activeElement.id||document.activeElement.tagName));
+        if(visited.at(-1)==="liveStart")break;
+      }
+      assert.equal(visited.at(-1),"liveStart","Keyboard could not reach Start: "+visited.join(" → "));
+      await key("Enter");
       await page.waitForFunction(()=>proof.streams.length===1&&proof.streams[0].getTracks().every(t=>t.readyState==="live"));
       await page.getByRole("button",{name:"End conversation",exact:true}).waitFor();
       await page.getByRole("button",{name:"Interrupt",exact:true}).waitFor();
