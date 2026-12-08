@@ -14,7 +14,19 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       const errors=[];page.on("pageerror",e=>errors.push(e.message));
       await page.addInitScript(()=>{
         const media=navigator.mediaDevices,original=media.getUserMedia.bind(media);
-        window.proof={attempts:0,streams:[],blockWorklet:false,release:null};
+        window.proof={attempts:0,streams:[],blockWorklet:false,release:null,startBlurred:0};
+        // Browser engines do not all blur a focused control at the same point
+        // when it is disabled. Exercise the synchronous case on every runner.
+        const disabled=Object.getOwnPropertyDescriptor(HTMLButtonElement.prototype,"disabled");
+        Object.defineProperty(HTMLButtonElement.prototype,"disabled",{
+          ...disabled,
+          set(value){
+            if(value&&this.id==="liveStart"&&document.activeElement===this){
+              proof.startBlurred++;this.blur();
+            }
+            disabled.set.call(this,value);
+          },
+        });
         media.getUserMedia=async constraints=>{
           proof.attempts++;
           const stream=await original(constraints);proof.streams.push(stream);return stream;
@@ -52,6 +64,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       assert(await page.locator("#activeReadout").isVisible());
       assert.equal(await page.locator("#focusMicState").textContent(),"Mic on");
       await focused("liveEnd");
+      assert.equal(await page.evaluate(()=>proof.startBlurred),1);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       if(process.env.EVIDENCE_DIR)await page.screenshot({path:`${process.env.EVIDENCE_DIR}/focus-${kind}.png`});
       await page.waitForFunction(()=>!document.querySelector("#liveInterrupt").disabled);
@@ -81,6 +94,28 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await page.waitForFunction(()=>!document.querySelector("#liveStart").disabled);
       assert.equal(await page.evaluate(()=>proof.attempts),2);
       assert(await page.locator("#activeReadout").isHidden());
+      if(kind==="desktop"){
+        // A person can also move focus deliberately while startup is waiting.
+        // The automatic End shortcut must never steal that new focus.
+        await page.evaluate(()=>{proof.blockWorklet=false;});
+        await enter.press("Enter");
+        let releaseStart;
+        const allowStart=new Promise(resolve=>{releaseStart=resolve;});
+        await page.route("**/api/live/start",async route=>{
+          await allowStart;await route.continue();
+        },{times:1});
+        const startRequest=page.waitForRequest(r=>r.url().endsWith("/api/live/start"));
+        await start.press("Enter");
+        await startRequest;
+        await exit.focus();
+        releaseStart();
+        await page.getByRole("button",{name:"End conversation",exact:true}).waitFor();
+        await focused("exitFocus");
+        const closedAgain=page.waitForResponse(r=>r.url().endsWith("/api/live/close")&&r.ok());
+        await exit.press("Enter");
+        await closedAgain;
+        assert(await noLiveTracks());
+      }
       assert.deepEqual(errors,[]);
       await page.close();
       console.log(`PASS ${kind}: focus is keyboard-accessible, retains controls, restores navigation, and releases both active and opening Chromium tracks.`);

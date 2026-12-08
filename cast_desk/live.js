@@ -466,10 +466,11 @@
   function characterLabel() { return cast.find(c => c.id === character)?.name || "Character"; }
   start.onclick = async () => {
     if (busy || run || window.voxLive.isTextStarting?.()) return;
+    // Some browsers blur a focused button synchronously when refresh disables it.
+    const returnKeyboardFocus=document.activeElement===start;
     busy = true; emit("opening",true); refresh(); show("Connecting", "Opening a local conversation…");
     const revision = viewRevision;
     const chosen = character;
-    const returnKeyboardFocus=document.activeElement===start;
     let audio, stream, token, voiceRejected=false;
     const cancel=()=>disposePendingCapture(audio,stream);
     cancelPendingCapture=cancel;
