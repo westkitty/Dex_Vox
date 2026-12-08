@@ -132,12 +132,38 @@ async function render(l,text,signal){
   }
   throw new Error("Render still pending. Refresh later; no duplicate was submitted. ID: "+args.render_id);
 }
-async function editLine(action,l,extra={}){
+// Scratch dialogue belongs to a line, not its current number or textarea.
+const scriptDrafts=new Map();
+const draftKey=(scene,l)=>scene+":"+l.id;
+const draftConflict=(draft,saved)=>draft&&draft.base!==saved;
+function rememberDraft(key,field,value,saved){
+  const entry=scriptDrafts.get(key)||{};
+  if(value===saved)delete entry[field];
+  else entry[field]={value,base:entry[field]?.base??saved};
+  if(Object.keys(entry).length)scriptDrafts.set(key,entry);
+  else scriptDrafts.delete(key);
+}
+function acceptDraft(key,field,submitted,saved,latest){
+  const entry=scriptDrafts.get(key)||{};
+  const value=latest??entry[field]?.value??submitted;
+  if(value===submitted||value===saved)delete entry[field];
+  else entry[field]={value,base:saved};
+  if(Object.keys(entry).length)scriptDrafts.set(key,entry);
+  else scriptDrafts.delete(key);
+}
+async function editLine(action,l,extra={},latest){
   if(busy)return;
   const id=current.id, revision=current.edit_revision;
   busy=true;
   try{
-    await request("/api/scene/edit",{scene_id:id,revision,action,line_id:l?.id,...extra});
+    const result=await request("/api/scene/edit",{scene_id:id,revision,action,line_id:l?.id,...extra});
+    if(action==="revise"){
+      const saved=result.lines.find(row=>row.id===l.id);
+      if(saved){
+        acceptDraft(draftKey(id,l),"text",extra.text,saved.text,latest?.().text);
+        acceptDraft(draftKey(id,l),"gap",String(extra.gap),String(saved.gap),latest?.().gap);
+      }
+    }
     await show(id);
     const messages={
       up:"Line moved. Takes are unchanged.",
@@ -154,6 +180,9 @@ async function editLine(action,l,extra={}){
       next.querySelector("summary").focus();
     }else if(!$("#undoSceneEdit").hidden)$("#undoSceneEdit").focus();
     else $("#scenes").focus();
+  }catch(error){
+    if(error.message.includes("Refresh before editing"))await show(id);
+    throw error;
   }finally{busy=false;}
 }
 $("#undoSceneEdit").onclick=()=>editLine("undo").catch(err);
@@ -161,7 +190,12 @@ $("#undoSceneEdit").onclick=()=>editLine("undo").catch(err);
 function line(l){
   const wrap=node("section");wrap.className="line";wrap.dataset.lineId=l.id;
   wrap.append(node("h3",String(l.ord+1).padStart(2,"0")+" / "+(cast.find(s=>s.id===l.speaker)?.name||l.speaker+" (card not loaded)")));
-  const input=node("textarea");input.value=l.text;input.maxLength=700;input.setAttribute("aria-label","Dialogue for line "+(l.ord+1));
+  const key=draftKey(current.id,l);
+  const cached=scriptDrafts.get(key);
+  if(cached?.text?.value===l.text)rememberDraft(key,"text",l.text,l.text);
+  if(cached?.gap?.value===String(l.gap))rememberDraft(key,"gap",String(l.gap),String(l.gap));
+  const draft=scriptDrafts.get(key);
+  const input=node("textarea");input.value=draft?.text?.value??l.text;input.maxLength=700;input.setAttribute("aria-label","Dialogue for line "+(l.ord+1));
   const selected=l.takes.find(t=>t.id===l.active&&t.playable);
   const info=node("p",sec(l.start_sample)+" start · "+(selected?sec(selected.n)+" · "+selected.source+" · SHA "+selected.sha.slice(0,12):(l.active?"Rejected or unapproved take; replace it":"No take selected")));
   info.className="line-meta";wrap.append(input,info);
@@ -170,9 +204,11 @@ function line(l){
   let signal;
   const rerender=button(l.active?"Rerender this line":"Render line",async()=>{
     if(busy)return;
+    if(draftConflict(scriptDrafts.get(key)?.text,l.text))throw Error("Resolve the changed dialogue in Edit script before rendering.");
+    const submitted=input.value;
     busy=true;signal={cancelled:false};rerender.disabled=true;cancel.hidden=false;
     notice("Rendering line "+(l.ord+1)+" locally…");
-    try{await render(l,input.value,signal);notice(signal.cancelled?"Render cancelled.":"Take ready. Other takes kept.");await show();}
+    try{await render(l,submitted,signal);if(!signal.cancelled){const status=await request("/api/scene/"+current.id);const saved=status.lines.find(row=>row.id===l.id);if(saved?.text===submitted.trim())acceptDraft(key,"text",submitted,saved.text,input.isConnected?input.value:undefined);}notice(signal.cancelled?"Render cancelled.":"Take ready. Other takes kept.");await show();}
     finally{busy=false;rerender.disabled=false;cancel.hidden=true;}
   });
   const cancel=button("Cancel",async()=>{signal.cancelled=true;cancel.disabled=true;});cancel.hidden=true;
@@ -184,28 +220,59 @@ function line(l){
   }
   const file=node("input");file.type="file";file.accept=".wav,audio/wav";file.className="file";file.hidden=true;row.append(file);
   button("Import WAV",async()=>file.click());
-  file.onchange=async()=>{try{
-    if(busy)return;
-    const wav=file.files[0];if(!wav)return;if(wav.size>6291456)throw new Error("WAV exceeds 6 MiB.");
+  file.onchange=async()=>{
+    if(busy){file.value="";return;}
+    busy=true;try{
+    const wav=file.files[0];if(!wav)return;
+    if(draftConflict(scriptDrafts.get(key)?.text,l.text))throw Error("Resolve the changed dialogue in Edit script before importing.");
+    const submitted=input.value;if(wav.size>6291456)throw new Error("WAV exceeds 6 MiB.");
     const b=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result.split(",")[1]);r.onerror=reject;r.readAsDataURL(wav);});
-    await request("/api/import",{line_id:l.id,text:input.value,wav:b});await show();notice("Imported take selected; earlier takes are safe.");
-  }catch(e){err(e);}finally{file.value="";}};
+    await request("/api/import",{line_id:l.id,text:submitted,wav:b});acceptDraft(key,"text",submitted,submitted.trim(),input.isConnected?input.value:undefined);await show();notice("Imported take selected; earlier takes are safe.");
+  }catch(e){err(e);}finally{file.value="";busy=false;}};
   const edits=node("details");edits.className="secondary";edits.append(node("summary","Edit script"));
   const actions=node("div");actions.className="actions";
   const pauseLabel=node("label","Pause after line (ms) ");
-  const pause=node("input");pause.type="number";pause.min="0";pause.max="5000";pause.step="1";pause.value=l.gap;
+  const pause=node("input");pause.type="number";pause.min="0";pause.max="5000";pause.step="1";pause.required=true;pause.value=draft?.gap?.value??l.gap;
   pauseLabel.append(pause);edits.append(pauseLabel,actions);
+  const message=node("p");message.className="hint";message.setAttribute("role","status");
+  const discard=node("button","Discard draft");discard.type="button";
+  const keep=node("button","Keep my draft");keep.type="button";
+  edits.append(message,discard,keep);
+  function syncDraft(){
+    const entry=scriptDrafts.get(key);
+    const conflict=draftConflict(entry?.text,l.text)||draftConflict(entry?.gap,String(l.gap));
+    message.textContent=conflict?"Saved text or pause changed elsewhere. Review this draft before applying it.":entry?"Unsaved draft · kept in this window only.":"";
+    message.hidden=discard.hidden=!entry;
+    keep.hidden=!conflict;
+    save.disabled=Boolean(conflict)||!entry;
+  }
+  input.oninput=()=>{rememberDraft(key,"text",input.value,l.text);syncDraft();};
+  pause.oninput=()=>{rememberDraft(key,"gap",pause.value,String(l.gap));syncDraft();};
+  discard.onclick=()=>{if(busy)return;scriptDrafts.delete(key);input.value=l.text;pause.value=l.gap;syncDraft();input.focus();};
+  keep.onclick=()=>{
+    const entry=scriptDrafts.get(key);if(busy||!entry)return;
+    if(entry.text)entry.text.base=l.text;
+    if(entry.gap)entry.gap.base=String(l.gap);
+    syncDraft();save.focus();
+  };
   function editButton(label,action,disabled=false){
     const b=node("button",label);b.type="button";b.disabled=disabled;
-    b.onclick=()=>editLine(action,l,action==="revise"?{text:input.value,gap:pause.valueAsNumber}:{}).catch(err);
-    actions.append(b);
+    b.onclick=()=>{
+      if(action!=="revise")return editLine(action,l).catch(err);
+      if(!pause.validity.valid||!Number.isInteger(pause.valueAsNumber)){pause.reportValidity();return;}
+      editLine(action,l,{text:input.value,gap:pause.valueAsNumber},
+        ()=>input.isConnected?{text:input.value,gap:pause.value}:{}).catch(err);
+    };
+    actions.append(b);return b;
   }
-  editButton("Save dialogue and pause","revise");
+  const save=editButton("Save dialogue and pause","revise");
   editButton("Move earlier","up",l.ord===0);
   editButton("Move later","down",l.ord===current.lines.length-1);
   editButton("Duplicate script only","duplicate",current.lines.length>=24);
   editButton("Remove from scene","remove");
   wrap.append(edits);
+  if(draft)edits.open=true;
+  syncDraft();
   return wrap;
 }
 $("#scenes").onchange=()=>{if(busy){$("#scenes").value=current.id;return;}show($("#scenes").value).catch(err);};

@@ -190,3 +190,11 @@ and their recordings are retained in local storage. Use **Undo last
 script edit** before another edit or take change. Scene editing waits
 for active renders, and timeline or caption links from an older edit
 cannot export a mismatched mix.
+
+Unfinished dialogue and pauses stay with their line in the current
+window while you switch scenes, change takes, or move other lines.
+They do not go into the saved scene or any export until you save
+them. If the saved line changed while you were editing, **Keep my
+draft** lets you review it before saving; **Discard draft** restores
+the current saved line. Refreshing or closing the window does not
+preserve unsaved drafts.
