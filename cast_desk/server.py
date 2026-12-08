@@ -165,6 +165,8 @@ class App:
             if action=="close":return self.live.close(a["session"])
             session=self.live.get(a["session"])
             if action=="interrupt":return session.interrupt()
+            if action=="hold":return session.hold()
+            if action=="resume":return session.resume()
             if action=="utterance":return session.submit(base64.b64decode(a["pcm"],validate=True))
             if action=="text":return session.submit_text(a["text"])
             if action=="transcript-mode":return session.transcript_mode()

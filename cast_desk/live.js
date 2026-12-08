@@ -2,7 +2,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const start = $("liveStart"), end = $("liveEnd"), interrupt = $("liveInterrupt"),
-    finishTurn = $("liveFinishTurn"), replay = $("liveReplay"), phones = $("liveHeadphones"), state = $("liveStatus"),
+    finishTurn = $("liveFinishTurn"), replay = $("liveReplay"), hold=$("liveHold"), resume=$("liveResume"), phones = $("liveHeadphones"), state = $("liveStatus"),
     micDevice = $("liveMicDevice"), outputDevice = $("liveOutputDevice"),
     turnEnd = $("liveTurnEnd"), deviceHint = $("liveDeviceHint");
   const media = navigator.mediaDevices;
@@ -40,6 +40,8 @@
     interrupt.disabled = !["Thinking","Speaking","Transcribing","Replay"].includes(phase);
     replay.hidden = !run?.replayCache?.length;
     replay.disabled = phase!=="Listening"||!!run?.chunk;
+    hold.hidden = !run||!!run.held;hold.disabled=!!run?.transportDown;
+    resume.hidden = !run?.held;resume.disabled=!run?.holdReady||!!run?.resuming;
     finishTurn.hidden = !run?.chunk;
   }
   function voiceReady() { return (testVoices && character!=="tiger") || cast.find(x => x.id === character)?.approved === true; }
@@ -74,17 +76,42 @@
     s.nodes.clear();
     s.replaying=false;
     s.replayParts=[];s.replaySamples=0;
-    s.playhead = s.audio.currentTime; s.received = 0; s.finish = null; s.firstStart = null; s.firstStages = null;
+    s.playhead = s.audio?.currentTime||0; s.received = 0; s.finish = null; s.firstStart = null; s.firstStages = null;
   }
   function clearCapture(s) {
     s.chunk = null; s.pre = []; s.loud = 0; s.quiet = 0; s.lastVoice = null;
   }
+  function releaseCapture(s){
+    const {tap,mic,stream,audio}=s;
+    s.tap=s.mic=s.stream=s.audio=null;
+    if(tap){tap.port.onmessage=null;tap.disconnect();}
+    mic?.disconnect();
+    stream?.getTracks().forEach(track=>track.stop());
+    audio?.close().catch(()=>{});
+  }
+  function attachCapture(s,audio,stream){
+    const mic=audio.createMediaStreamSource(stream),tap=new AudioWorkletNode(audio,"vox-capture",{numberOfOutputs:0});
+    mic.connect(tap);
+    Object.assign(s,{audio,stream,mic,tap,playhead:audio.currentTime});
+    tap.port.onmessage=e=>onSpeech(s,e.data);
+    for(const track of stream.getTracks())track.addEventListener("ended",()=>{
+      if(s.stream===stream)trackEnd(s,"Microphone disconnected. Choose a device and start again.");
+    });
+    audio.addEventListener("statechange",()=>{
+      if(s.audio===audio&&(audio.state==="interrupted"||audio.state==="suspended")){
+        trackEnd(s,"Playback device interrupted. Check your audio and start again.");
+      }
+    });
+  }
+  function microphone(inputId){
+    const constraints={echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1};
+    if(inputId)constraints.deviceId={exact:inputId};
+    return media.getUserMedia({audio:constraints});
+  }
   function detach(s) {
-    run = null; s.replayCache=null; clearInterval(s.clockTimer);meter.value=0; s.gate++; clearAudio(s); clearCapture(s);
-    s.tap.port.onmessage = null;
-    s.mic.disconnect(); s.tap.disconnect();
-    s.stream.getTracks().forEach(track => track.stop());
-    s.audio.close().catch(() => {});
+    run=null;s.replayCache=null;
+    clearInterval(s.clockTimer);meter.value=0;s.gate++;clearAudio(s);clearCapture(s);
+    releaseCapture(s);s.unhold?.();
     emit("live", null);
     refresh();
   }
@@ -188,7 +215,7 @@
     return s.recovery;
   }
   function onSpeech(s, frame) {
-    if (s !== run || s.transportDown || s.replaying) return;
+    if (s !== run || s.transportDown || s.replaying || s.held) return;
     const phase = state.dataset.phase;
     let energy = 0; for (const sample of frame) energy += sample * sample;
     const rms = Math.sqrt(energy / frame.length) / 32768;
@@ -317,6 +344,7 @@
   async function pump(s) {
     while (s === run) {
       try {
+        if(s.held){await s.holdWait;continue;}
         if (s.recovery && !(await s.recovery)) break;
         const epoch = s.gate;
         const pollStart=performance.now();
@@ -336,6 +364,7 @@
         for (const event of data.events) await processEvent(s, event,pollMs);
         if (epoch === s.gate) s.cursor = data.cursor;
       } catch {
+        if(s.held)continue;
         if (!(await recover(s))) break;
       }
     }
@@ -359,30 +388,19 @@
       const live = await action("start", {...settings,speaker:chosen,text_only:false});
       token = live.session;
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
-      const constraints = {echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1};
-      if (inputId) constraints.deviceId = {exact:inputId};
-      stream = await media.getUserMedia({audio:constraints});
+      stream = await microphone(inputId);
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
       if (audio.sampleRate < 16000) throw Error("This device’s microphone sample rate is not supported.");
       await audio.audioWorklet.addModule("/capture.js");
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
-      const mic = audio.createMediaStreamSource(stream), tap = new AudioWorkletNode(audio,"vox-capture",{numberOfOutputs:0});
-      mic.connect(tap);
-      const s = {audio,stream,token,model:live.model,mic,tap,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
+      const s={token,model:live.model,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
         control:Promise.resolve(),floor:.004,loud:0,quiet:0,pre:[],chunk:null,lastVoice:null,turnVoice:null,
-        playhead:audio.currentTime,firstStart:null,received:0,finish:null,
-        replayCache:null,replayParts:[],replaySamples:0,replaying:false};
-      s.opened=performance.now(); s.lastMeter=-Infinity; stamp(s);
-      meter.value=0; $("micLevelState").textContent="Quiet";
+        firstStart:null,received:0,finish:null,replayCache:null,replayParts:[],replaySamples:0,replaying:false};
+      attachCapture(s,audio,stream);
+      s.opened=performance.now();s.lastMeter=-Infinity;stamp(s);
+      meter.value=0;$("micLevelState").textContent="Quiet";
       s.clockTimer=setInterval(()=>stamp(s),1000);
-      run = s; tap.port.onmessage = e => onSpeech(s,e.data);
-      for (const track of stream.getTracks()) track.addEventListener("ended", () =>
-        trackEnd(s, "Microphone disconnected. Choose a device and start again."));
-      audio.addEventListener("statechange", () => {
-        if (audio.state === "interrupted" || audio.state === "suspended") {
-          trackEnd(s, "Playback device interrupted. Check your audio and start again.");
-        }
-      });
+      run=s;
       emit("live", {session:token,model:live.model,text_only:false});
       show("Listening","Listening…"); pump(s); enumerateDevices();
     } catch (e) {
@@ -401,6 +419,49 @@
   };
   end.onclick = () => stopRun("Conversation ended. Mic off.");
   finishTurn.onclick = () => { if (run) flush(run); };
+  hold.onclick=async()=>{
+    const s=run;if(!s||s.held||s.transportDown)return;
+    s.held=true;s.block=true;s.gate++;s.replayCache=null;
+    s.holdReady=false;s.holdWait=new Promise(resolve=>{s.unhold=resolve;});
+    clearAudio(s);clearCapture(s);releaseCapture(s);
+    meter.value=0;$("micLevelState").textContent="Mic off";
+    show("On hold","On hold. Microphone off.");
+    try{
+      await control(s,async()=>{
+        const result=await action("hold",{session:s.token});
+        if(s!==run)return;
+        s.generation=result.turn;s.holdReady=true;
+        show("On hold","On hold. Microphone off. Resume within 90 seconds.");
+        resume.focus();
+      });
+    }catch{if(s===run)stopRun("Couldn’t hold the connection. Microphone off; start a new conversation.");}
+  };
+  resume.onclick=async()=>{
+    const s=run;if(!s?.held||!s.holdReady||s.resuming)return;
+    s.resuming=true;show("On hold","Resuming. Microphone off until ready.");
+    let audio,stream;
+    try{
+      audio=new AudioContext();await audio.resume();
+      const result=await control(s,()=>action("resume",{session:s.token}));
+      if(s!==run)throw Error("Conversation already ended.");
+      s.generation=result.turn;
+      if(s.outputId&&outputSupported())await audio.setSinkId(s.outputId);
+      await audio.audioWorklet.addModule("/capture.js");
+      if(s!==run)throw Error("Conversation already ended.");
+      stream=await microphone(s.inputId);
+      if(s!==run)throw Error("Conversation already ended.");
+      if(audio.sampleRate<16000)throw Error("This device’s microphone sample rate is not supported.");
+      attachCapture(s,audio,stream);
+      s.held=false;s.block=false;s.resuming=false;s.holdReady=false;s.unhold();
+      $("micLevelState").textContent="Quiet";
+      show("Listening","Resumed. Listening…");
+      hold.focus();
+    }catch(e){
+      stream?.getTracks().forEach(track=>track.stop());
+      audio?.close().catch(()=>{});
+      if(s===run)stopRun("Couldn’t resume. Microphone off. "+e.message);
+    }
+  };
   replay.onclick = () => {
     const s=run;
     if(!s||!s.replayCache?.length||s.chunk||state.dataset.phase!=="Listening")return;

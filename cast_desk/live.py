@@ -153,6 +153,7 @@ class LiveSession:
         self.seq=0
         self.turn=0
         self.done=False
+        self.held=False
         self.active=False
         self.stop=Event()
         self.heard=deque(maxlen=6)
@@ -208,6 +209,31 @@ class LiveSession:
             if self.done:raise Problem("Conversation is closed.")
             return {"turn":self._interrupt()}
 
+    def hold(self):
+        with self.cv:
+            if self.done or self.text_only:
+                raise Problem("Only an open voice conversation can be held.")
+            if not self.held:
+                self.held=True
+                self._interrupt()
+                self.last_use=time.monotonic()
+            return {"turn":self.turn,"held":True}
+
+    def resume(self):
+        with self.cv:
+            if self.done or self.text_only or not self.held:
+                raise Problem("This voice conversation is not on hold.")
+        # Never reopen the mic for a changed or unavailable pinned voice.
+        if isinstance(self.backend,LiveBackend):
+            if self.backend.preflight(self.character)!=self.pinned_voice:
+                raise VoiceNotReady("The cast voice changed while on hold. Start a new conversation.")
+        with self.cv:
+            if self.done or self.text_only or not self.held:
+                raise Problem("This voice conversation is no longer on hold.")
+            self.held=False
+            self.last_use=time.monotonic()
+            return {"turn":self.turn,"held":False}
+
     def submit(self, pcm):
         if self.text_only:
             raise Problem("This conversation is transcript-only.")
@@ -221,6 +247,7 @@ class LiveSession:
     def _submit(self, value):
         with self.cv:
             if self.done:raise Problem("Conversation is closed.")
+            if self.held:raise Problem("Resume the conversation before speaking or sending text.")
             if self.last_turn_mono is not None and time.monotonic()-self.last_turn_mono<.34:
                 raise Problem("Wait a moment before sending another utterance.")
             self.last_turn_mono=time.monotonic()
@@ -337,6 +364,7 @@ class LiveSession:
             if self.done:
                 raise Problem("Conversation is closed.")
             self.text_only=True
+            self.held=False
             return {"turn":self._interrupt(),"text_only":True}
 
     def diagnostics(self):

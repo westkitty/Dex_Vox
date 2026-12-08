@@ -86,6 +86,33 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    console.log("PASS: connection loss invalidated an in-flight reply; fresh speech played without replay.");
    return;
  }
+ if(process.env.DEX_HOLD_TEST){
+   await p.getByRole("button",{name:"Start conversation"}).click();
+   await p.getByText("Listening…",{exact:true}).waitFor();
+   const hold=p.getByRole("button",{name:"Hold conversation"});
+   const resume=p.getByRole("button",{name:"Resume microphone"});
+   const firstToken=(await p.waitForFunction(()=>proof.streams.length===1));
+   await firstToken.dispose();
+   await hold.click();
+   await p.getByText(/On hold. Microphone off. Resume within/).waitFor();
+   assert(await p.evaluate(()=>proof.streams[0].getTracks().every(t=>t.readyState==="ended")));
+   assert.equal(await p.evaluate(()=>proof.streams.length),1);
+   assert.equal(await resume.evaluate(e=>document.activeElement===e),true);
+   assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   await p.waitForTimeout(500);
+   assert.equal(await p.evaluate(()=>proof.streams.length),1);
+   await resume.click();
+   await p.getByText("Resumed. Listening…",{exact:true}).waitFor();
+   assert(await p.evaluate(()=>proof.streams.length===2&&proof.streams[1].getTracks().every(t=>t.readyState==="live")));
+   await hold.click();
+   await p.getByText(/On hold. Microphone off. Resume within/).waitFor();
+   await p.getByRole("button",{name:"End conversation"}).click();
+   assert(await p.evaluate(()=>proof.streams.every(stream=>stream.getTracks().every(t=>t.readyState==="ended"))));
+   assert(await resume.isHidden());
+   assert.deepEqual(issues,[]);
+   console.log("PASS: hold releases microphone, explicit resume reacquires, and ending on hold leaves all tracks stopped.");
+   return;
+ }
  if(process.env.DEX_REPLAY_TEST){
    const mutations=[];
    p.on("request",r=>{if(/\/api\/live\/(utterance|interrupt|heard)$/.test(r.url()))mutations.push(r.url());});

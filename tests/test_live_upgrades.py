@@ -65,6 +65,35 @@ class LiveUpgrades(unittest.TestCase):
             worker.join(2)
         self.assertFalse(desk.preparing)
 
+    def test_hold_blocks_new_input_and_keeps_acknowledged_context(self):
+        s=self.d.get(self.d.start("codec")["session"])
+        turn=s.submit(PCM)["turn"]
+        reply=self.wait(s,"drained")
+        self.assertTrue(s.ack(turn,reply["samples"])["heard"])
+        paused=s.hold()
+        self.assertTrue(paused["held"])
+        self.assertGreater(paused["turn"],turn)
+        self.assertEqual(s.hold(),paused)
+        with self.assertRaisesRegex(Problem,"Resume"):
+            s.submit(PCM)
+        with self.assertRaisesRegex(Problem,"Resume"):
+            s.submit_text("Not while held.")
+        self.assertEqual(len(s.heard),1)
+        self.assertEqual(s.resume(),{"turn":paused["turn"],"held":False})
+        self.assertEqual(len(s.heard),1)
+
+    def test_resume_refuses_a_changed_voice_without_leaving_hold(self):
+        from cast_desk.live import LiveSession, VoiceNotReady
+        studio=Mock()
+        studio.voice_binding.return_value={"profile":"new"}
+        backend=LiveBackend(studio,"test:latest","/fixture")
+        s=LiveSession("tiger",backend,pinned_voice={"profile":"old"})
+        self.addCleanup(s.close)
+        s.hold()
+        with self.assertRaises(VoiceNotReady):
+            s.resume()
+        self.assertTrue(s.held)
+
     def test_text_fallback_keeps_only_acknowledged_turns_on_same_character(self):
         sid=self.d.start("codec")["session"]
         s=self.d.get(sid);turn=s.submit(PCM)["turn"]

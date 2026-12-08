@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **13 verified**, **25 implemented with acceptance still open**, **42 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **14 verified**, **25 implemented with acceptance still open**, **41 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -49,7 +49,7 @@ Current source tally: **13 verified**, **25 implemented with acceptance still op
 | E20 | Versioned diagnostics | implemented | Build SHA and diagnostic schema in /api/health and live diagnostics. |
 | 41 | Character response length, initiative, cadence policies | pending | Scenario differences without identity drift |
 | 42 | Alternate replies | pending | Bounded branch of last turn; commit only chosen path |
-| 43 | Hold/resume conversation | pending | Release microphone on hold; explicit reacquisition; permitted context preserved |
+| 43 | Hold/resume conversation | verified | Chromium fixture proves immediate track stop, explicit reacquisition, focus and ending on hold. Unit tests preserve acknowledged context, reject new input while held, and refuse a changed voice on resume. Physical mic remains unverified. |
 | 44 | Replay last reply | verified | Brave fixture verifies replay of identical acknowledged audio buffers, no new inference or ACK, local interruption, and disposal on End. Hardware not certified. |
 | 45 | Editable recognition confirmation | pending | Correct transcript before generation; optional mode |
 | 46 | Character revision history | pending | Diff/rollback without changing voice approval |
