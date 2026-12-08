@@ -82,3 +82,16 @@ Use the same manual process as the Mid-Century Projector voice: make or refine t
 5. Use **Call diagnostics → Download timing report** after ending a call. It contains timing and outcome fields, not lines, recordings, or conversation tokens. For actual hardware acceptance, after choosing the approved voice, follow [VOICE-RELEASE.md](VOICE-RELEASE.md). For the recognizer rather than the whole call, use [ASR-COMPARISON.md](ASR-COMPARISON.md).
 
 The private profile tool exports or deletes one character's settings, notes and legacy text history. It does not touch the character's assigned voice, Recording Desk scenes, or DexDiffusion's independent artifacts. Preserve original recordings and approved model/profile assets outside the repository.
+
+## Mac Dock wrapper
+
+With Brave already installed, run `./scripts/install-dex-vox-dock.sh --dock`
+from the checkout (requires the already-installed `dockutil` for pinning).
+If Dex Vox is on another Mac, add `--ssh-host YOUR_EXISTING_SSH_ALIAS`. The
+alias must already connect without a prompt and its host key must be trusted.
+The wrapper verifies the local Voice Chamber endpoint, opens a clean Brave app
+window, and reconnects an existing loopback-only SSH route when needed. It does
+not install engines, save credentials, approve voices, or start recording. The
+remote Dex Vox service must already be running. The optional `--port` flag defaults to 4298 and must match the server port. The generated app stays in
+`~/Applications/Dex Vox.app`, outside of Git. Start Conversation still
+requires assigning a voice you have personally approved to the selected cast slot.
