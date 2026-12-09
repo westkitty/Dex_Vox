@@ -106,6 +106,7 @@ jobs:
           node tests/script_and_shelf_browser.cjs
           node tests/workspace_a11y_browser.cjs
           node tests/voice_audition_ab_browser.cjs
+          node tests/take_measure_scope_browser.cjs
           node tests/service_readiness_browser.cjs
           node tests/contextual_settings_browser.cjs
       - name: Verify installed model presets through local text conversation

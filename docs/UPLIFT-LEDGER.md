@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **47 verified**, **32 implemented with acceptance still open**, **1 pending**. Verified means the evidence named in that row, not that a physical microphone or listening test has passed.
+Current source tally: **48 verified**, **31 implemented with acceptance still open**, **1 pending**. Verified means the evidence named in that row, not that a physical microphone or listening test has passed.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -25,11 +25,11 @@ Current source tally: **47 verified**, **32 implemented with acceptance still op
 | U16 | Responsive layout | verified | Chromium: four ordinary widths, 200% and 400% reflow equivalents, and doubled text at 390 px across workspaces. Long titles and cast options fit. Native Brave toolbar zoom and physical devices remain unverified. |
 | U17 | Typography and spacing hierarchy | verified | Smaller mast, clearer diagnostics, unchanged Starsilk identity; Chromium normal widths, enlarged text and magnified reflow reviewed. |
 | U18 | Useful empty states | verified | No-voice cold path and service self-check preserved; Chromium desktop/narrow confirms first script line, missing-take guidance and first voice form. No recording or binding from any empty state. |
-| U19 | Structured actionable errors | implemented | Synthetic Chromium verifies actionable microphone-off guidance, cleanup on device removal while a permission grant is pending, and one explicit retry only after the abandoned session closes. Failed text draft also retained. Wider errors and physical devices still need review. |
+| U19 | Structured actionable errors | implemented | Chromium proves actionable permission denial at Start and Resume, cleanup of late grants, and explicit retry only after the abandoned session closes. A denied or ended Resume cannot reopen the mic. Wider errors and physical devices remain open. |
 | U20 | Accessibility | implemented | Desktop and narrow keyboard tests include Voice Chamber device guidance, unplug announcements without losing focus, and unavailable-voice transfer into the correct Shelf slot without auto-binding or capture. Platform VoiceOver and all-surface human review remain. |
 | E01 | Voice integrity monitor/history | verified | Explicit named cast checks use the existing exact-binding verifier. Private transition-only history; browser and store fixtures cover ready, stale, unavailable, unassigned and unreviewed without approval changes. |
 | E02 | Scripted conversation rehearsal runner | verified | Versioned local fixture CLI runs the actual session state machine for discard/correct, hold and no-history. No production profile, engine, microphone, or network access. |
-| E03 | Voice quality laboratory | implemented | Check selected audio measures duration, sample peak/RMS, full-scale sample count and quiet sections from exact source WAV without changes. Browser and numerical fixtures pass; listening/likeness judgment remains human. |
+| E03 | Voice quality laboratory | verified | Chromium desktop and phone measure exact synthetic WAVs for duration, peak, RMS, full-scale samples and quiet sections; stale take results clear and cannot repaint another selection. The original audio and other scene data stay unchanged. Owner sound and likeness judgments remain separate. |
 | E04 | Stage latency profiler | implemented | Live diagnostics captures worker wait, ASR, first model delta, first synthesis, first chunk, browser poll/decode/schedule and output estimate. Hardware benchmark pending. |
 | E05 | Adaptive silence detection | implemented | Experimental and opt-in, not default. Bounded synthetic traces and microphone fixture distinguish a 600 ms hesitation from turn end; physical latency and false-end rates remain unverified. |
 | E06 | Explicit acoustic calibration | implemented | User-started local microphone level check; no requests or retained raw audio and immediate track release on cancel/leave. Real device calibration remains open. |
