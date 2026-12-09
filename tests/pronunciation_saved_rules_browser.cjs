@@ -1,0 +1,161 @@
+"use strict";
+// Browser proof: exact reviewed-fixture WAV and owner-only playback, never a model or mic.
+const assert=require("node:assert/strict");
+const {spawn}=require("node:child_process");
+const {once}=require("node:events");
+const {createInterface}=require("node:readline");
+const {createHash}=require("node:crypto");
+const {chromium}=require("playwright");
+
+function gate(){
+  let release,entered;
+  const wait=new Promise(r=>{release=r;}),ready=new Promise(r=>{entered=r;});
+  return {wait,enter:entered,release,async seen(){
+    let timeout;
+    try{return await Promise.race([ready,new Promise((_,reject)=>{
+      timeout=setTimeout(()=>reject(Error("Expected pinned fixture response did not arrive.")),7500);
+    })]);}finally{clearTimeout(timeout);}
+  }};
+}
+
+async function check(browser,fixture,width){
+  const page=await browser.newPage({viewport:{width,height:850}});page.setDefaultTimeout(8500);
+  const errors=[],writes=[],actualRenders=[];
+  const old=gate(),oldDone=gate(),closed=gate(),closedDone=gate();
+  const path="/api/profile/pronunciation-rehearsal";
+  const line="The Qarath signal.", spokenOld="The Kah-rath signal.",spokenNew="The KAY-rath signal.";
+  page.on("pageerror",e=>errors.push(e.name));
+  page.on("request",r=>{
+    const route=new URL(r.url()).pathname;
+    if(r.method()==="POST"&&/\/(?:bind|approve|start|design|import)(?:\/|$)/.test(route))writes.push(route);
+  });
+  await page.route("**/*",async route=>{
+    const url=new URL(route.request().url());
+    if(url.origin!==fixture.url&&url.protocol!=="blob:")return route.abort();
+    if(url.pathname!==path)return route.continue();
+    const response=await route.fetch(),take=await response.json();
+    assert(response.ok());
+    assert.equal(take.voice,"Ready Voice");
+    assert.equal(take.written,line);
+    assert.equal(createHash("sha256").update(Buffer.from(take.wav,"base64")).digest("hex"),fixture.sha256);
+    actualRenders.push(take.spoken);
+    const current=actualRenders.length;
+    const hold=current===2?old:current===4?closed:null;
+    const done=current===2?oldDone:current===4?closedDone:null;
+    try{if(hold){hold.enter();await hold.wait;}await route.fulfill({response});}
+    catch(e){if(!hold)throw e;}
+    finally{done?.enter();}
+  });
+  await page.addInitScript(()=>{
+    window.micOpens=0;window.rehearsalStarts=0;
+    navigator.mediaDevices.getUserMedia=()=>{micOpens++;throw Error("No microphone in rehearsal.");};
+    document.addEventListener("play",event=>{
+      if(event.target.id==="rehearsalPlayer")rehearsalStarts++;
+    },true);
+  });
+  try{
+    await page.goto(fixture.url);
+    await page.locator("#talkView").waitFor();
+    await page.locator("#characterPicker summary").press("Enter");
+    await page.locator('button[data-speaker="codec"]').press("Enter");
+    await page.locator("#liveSettings > summary").press("Enter");
+    await page.getByText("Edit this character’s private profile",{exact:true}).press("Enter");
+    await page.waitForFunction(()=>document.querySelector("#profilePrompt").value.length>0);
+    const save=page.getByRole("button",{name:"Save character settings",exact:true});
+    const terms=page.locator("#profilePronunciations");
+    async function saveRule(rule){
+      await terms.fill("Qarath = "+rule);
+      const posted=page.waitForResponse(r=>r.ok()&&r.url().endsWith("/api/profile/update"));
+      await save.focus();await save.press("Enter");
+      await posted;
+      await page.getByText("Character settings saved. New calls use these changes.").waitFor();
+    }
+    await saveRule("Kah-rath");
+    const summary=page.locator("#pronunciationRehearsal > summary");
+    await summary.press("Enter");
+    const input=page.locator("#rehearsalLine"),render=page.getByRole("button",{name:"Render a rehearsal",exact:true});
+    const player=page.getByLabel("Pronunciation rehearsal playback");
+    const ready=page.getByText("Ready to listen · Ready Voice",{exact:true});
+    await input.fill(line);
+    const requested=()=>page.waitForResponse(r=>r.ok()&&r.url().endsWith(path));
+    const first=requested();
+    await render.focus();await render.press("Enter");await first;
+    await ready.waitFor();
+    assert.equal(await input.inputValue(),line);
+    assert(await player.evaluate(p=>p.paused));
+    assert.equal(await page.evaluate(()=>rehearsalStarts),0,"Rendering may not start playback.");
+    await player.scrollIntoViewIfNeeded();
+    const box=await player.boundingBox();
+    await page.mouse.click(box.x+16,box.y+box.height/2);
+    await page.waitForFunction(()=>{const p=document.querySelector("#rehearsalPlayer");return !p.paused&&p.currentTime>.05;});
+    assert.equal(await page.evaluate(()=>rehearsalStarts),1);
+
+    // A rejected save must not change the listening source or its validity.
+    const originalUrl=await player.getAttribute("src");
+    await terms.fill("Qarath = ");
+    const rejected=page.waitForResponse(r=>r.status()===400&&r.url().endsWith("/api/profile/update"));
+    await save.focus();await save.press("Enter");
+    const failure=await (await rejected).json();
+    await page.getByText(failure.error,{exact:true}).waitFor();
+    assert.equal(await player.getAttribute("src"),originalUrl);
+    assert(await player.isVisible() && await player.evaluate(p=>!p.paused));
+
+    // Confirmed rule save while a previous rehearsal is audible invalidates that clip.
+    await saveRule("KAY-rath");
+    assert(await player.evaluate(p=>p.paused&&!p.hasAttribute("src")),
+      `${width}px: obsolete ready rehearsal survived the saved rule change`);
+    assert(await player.isHidden());
+    await render.focus();await render.press("Enter");
+    await old.seen();
+    assert.deepEqual(actualRenders,[spokenOld,spokenNew]);
+    await saveRule("Kah-rath");
+    old.release();await oldDone.seen();
+    await page.waitForFunction(()=>!document.querySelector("#pronunciationRehearsal button").disabled);
+    assert(await player.isHidden(),"An older delayed receipt must not install obsolete audio after saving another rule.");
+    assert.deepEqual(actualRenders,[spokenOld,spokenNew],"A rule change cannot automatically queue a retry.");
+
+    const newest=requested();
+    await render.press("Enter");await newest;await ready.waitFor();
+    assert.deepEqual(actualRenders,[spokenOld,spokenNew,spokenOld]);
+    assert.equal(await input.inputValue(),line);
+    assert.equal(await page.evaluate(()=>rehearsalStarts),1,"Saving or rendering newer audio cannot auto-play it.");
+    await render.press("Enter");
+    await closed.seen();
+    await summary.press("Enter");
+    closed.release();await closedDone.seen();
+    await summary.press("Enter");
+    await page.waitForFunction(()=>!document.querySelector("#pronunciationRehearsal button").disabled);
+    assert(await player.isHidden(),"A response from the closed rehearsal must not reappear.");
+    assert(await player.evaluate(p=>p.paused&&!p.hasAttribute("src")));
+    assert.equal(await input.inputValue(),line);
+    assert.equal(await page.evaluate(()=>micOpens),0);
+    assert.deepEqual(writes,[]);
+    assert.deepEqual(errors,[]);
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    return {width,failedSaveKeptValidPlayback:true,oldAndNewSavedRulesUsed:true,obsoletePlayerRevoked:true,lateReceiptDiscarded:true,
+      manualPlayOnly:true,noMicAssignmentOrApproval:true};
+  }finally{old.release();closed.release();await page.close();}
+}
+
+(async()=>{
+  const child=spawn("python3",["tests/pronunciation_saved_rules_fixture.py"],{
+    stdio:["ignore","pipe","inherit"],env:{...process.env,PYTHONPATH:".:tests",PYTHONDONTWRITEBYTECODE:"1"},
+  });
+  const exited=once(child,"exit"),rows=createInterface({input:child.stdout});
+  let browser;
+  try{
+    const fixture=await Promise.race([once(rows,"line").then(([line])=>JSON.parse(line)),
+      exited.then(()=>{throw Error("Exact approved pronunciation fixture did not start.");})]);
+    const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
+    browser=await chromium.launch({executablePath:helper?await helper.executablePath():process.env.CHROMIUM,
+      args:[...(helper?.args??[]),"--no-sandbox","--mute-audio"]});
+    const result=[];
+    for(const width of [1120,390])result.push(await check(browser,fixture,width));
+    console.log(JSON.stringify({syntheticFixtureOnly:true,pronunciationRehearsal:result}));
+  }finally{
+    if(browser)await browser.close();
+    child.kill("SIGTERM");rows.close();
+    const [code,signal]=await exited;
+    assert(code===0&&signal===null,"Fixture did not confirm unchanged recording/store/binding.");
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});

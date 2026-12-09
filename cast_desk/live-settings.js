@@ -154,7 +154,8 @@
       const i=line.indexOf("=");if(i<1)throw Error("Use written = spoken for each pronunciation.");
       return {text:line.slice(0,i).trim(),spoken:line.slice(i+1).trim()};
     });
-    await api("profile/update",{speaker,settings:{prompt:prompt.value,pronunciation,no_history:defaultPrivate.checked}});
+    const saved=await api("profile/update",{speaker,settings:{prompt:prompt.value,pronunciation,no_history:defaultPrivate.checked}});
+    noteSavedRehearsalRules(speaker,saved?.pronunciation,true);
     await loadProfile({refreshSettings:true});await loadCharacterRevisions();
     msg.textContent="Character settings saved. New calls use these changes.";
   }));
@@ -188,8 +189,9 @@
     if(!receipt||restoringRevision||!confirm("Restore these instructions and pronunciations? Unsaved edits in the editor will be replaced. The voice and privacy settings will stay the same."))return;
     restoringRevision=true;historyRestore.disabled=true;
     try{
-      await api("profile/restore-character-revision",{speaker:who,revision_id:receipt.id,expected_current:receipt.expected_current});
+      const saved=await api("profile/restore-character-revision",{speaker:who,revision_id:receipt.id,expected_current:receipt.expected_current});
       if(character!==who)return;
+      noteSavedRehearsalRules(who,saved?.pronunciation,true);
       await loadProfile({refreshSettings:true});await loadCharacterRevisions();
       historyStatus.textContent="Restored. The new settings apply when you start a conversation.";
     }catch(e){
@@ -282,7 +284,8 @@
     portableApplying=true;portableApply.disabled=true;
     const epoch=portableEpoch;
     try{
-      await api("profile/apply-portable-settings",{speaker:who,document:receipt.document,expected_current:receipt.expected});
+      const saved=await api("profile/apply-portable-settings",{speaker:who,document:receipt.document,expected_current:receipt.expected});
+      noteSavedRehearsalRules(who,saved?.pronunciation,true);
       if(who!==character||portableEpoch!==epoch)return;
       resetPortable();await loadProfile({refreshSettings:true});await loadCharacterRevisions();
       portableStatus.textContent="Settings applied. New conversations use them.";
@@ -323,8 +326,20 @@
   const rehearsalPlayer=el("audio");rehearsalPlayer.id="rehearsalPlayer";rehearsalPlayer.hidden=true;
   rehearsalPlayer.controls=true;rehearsalPlayer.preload="none";rehearsalPlayer.setAttribute("aria-label","Pronunciation rehearsal playback");
   let rehearsalUrl=null,rehearsalEpoch=0,rehearsing=false;
+  let rehearsalRules=null,rehearsalNeedsNewClip=false;
+  function noteSavedRehearsalRules(speaker,rules,confirmedWrite=false){
+    if(speaker!==character||!Array.isArray(rules))return;
+    const snapshot=JSON.stringify(rules.map(rule=>[rule.text,rule.spoken]));
+    const previous=rehearsalRules?.speaker===speaker?rehearsalRules.snapshot:null;
+    rehearsalRules={speaker,snapshot};
+    if((previous!==null||confirmedWrite)&&previous!==snapshot&&(rehearsing||rehearsalUrl)){
+      clearRehearsal();
+      rehearsalNeedsNewClip=true;
+      syncRehearsal();
+    }
+  }
   function clearRehearsal(removeDraft=false){
-    rehearsalEpoch++;
+    rehearsalEpoch++;rehearsalNeedsNewClip=false;
     if(rehearsalUrl){
       rehearsalPlayer.pause();rehearsalPlayer.removeAttribute("src");rehearsalPlayer.load();
       URL.revokeObjectURL(rehearsalUrl);rehearsalUrl=null;
@@ -337,15 +352,19 @@
     const active=!!(session||textRun||textStarting||voiceStarting);
     if(active&&rehearsalUrl)clearRehearsal();
     rehearsalButton.disabled=active||rehearsing||!character||!rehearsalInput.value.trim();
+    if(rehearsalNeedsNewClip)rehearsalStatus.textContent=rehearsing
+      ?"Pronunciations changed. Waiting for the old render to finish; it won’t play."
+      :"Pronunciations changed. Render this line again.";
   }
+  const rehearsalVisible=()=>rehearsal.open&&details.open&&byId("liveSettings").open&&!byId("talkView").hidden;
   const rehearsalButton=button(rehearsal,"Render a rehearsal",async()=>{
     const speaker=character,line=rehearsalInput.value;
-    if(!speaker||!line.trim()||rehearsing||session||textRun||voiceStarting||textStarting)return;
+    if(!rehearsalVisible()||!speaker||!line.trim()||rehearsing||session||textRun||voiceStarting||textStarting)return;
     clearRehearsal();const epoch=rehearsalEpoch;
     rehearsing=true;syncRehearsal();rehearsalStatus.textContent="Rendering with the assigned voice…";
     try{
       const result=await api("profile/pronunciation-rehearsal",{speaker,text:line});
-      if(epoch!==rehearsalEpoch||speaker!==character)return;
+      if(epoch!==rehearsalEpoch||speaker!==character||!rehearsalVisible())return;
       if(typeof result.wav!=="string"||result.wav.length>5_592_408)throw Error("The audio was not confirmed.");
       const bytes=Uint8Array.from(atob(result.wav),char=>char.charCodeAt(0));
       rehearsalUrl=URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}));
@@ -353,7 +372,7 @@
       rehearsalText.hidden=false;rehearsalPlayer.src=rehearsalUrl;rehearsalPlayer.hidden=false;
       rehearsalStatus.textContent="Ready to listen · "+result.voice;
     }catch(error){
-      if(epoch===rehearsalEpoch)rehearsalStatus.textContent=error.message;
+      if(epoch===rehearsalEpoch&&rehearsalVisible())rehearsalStatus.textContent=error.message;
     }finally{rehearsing=false;syncRehearsal();}
   });
   rehearsalButton.disabled=true;
@@ -682,6 +701,7 @@
     const result=await api("profile/read",{speaker:who});
     if(version!==profileSerial||who!==character)return;
     const s=result.settings;
+    noteSavedRehearsalRules(who,s.pronunciation);
     if(refreshSettings){
       prompt.value=s.prompt||"";
       terms.value=s.pronunciation.map(x=>x.text+" = "+x.spoken).join("\n");
@@ -810,7 +830,7 @@
     }
   }
   window.addEventListener("vox:character",e=>{
-    resetPortable();clearRehearsal(true);bookmarkEpoch++;bookmarkTurn=null;bookmarkName.value="";bookmarkStatus.textContent="";bookmarkList.replaceChildren();character=e.detail;endText();loadBookmarks();loadCharacterRevisions();loadedRecaps=[];recap.replaceChildren();
+    resetPortable();clearRehearsal(true);rehearsalRules=null;bookmarkEpoch++;bookmarkTurn=null;bookmarkName.value="";bookmarkStatus.textContent="";bookmarkList.replaceChildren();character=e.detail;endText();loadBookmarks();loadCharacterRevisions();loadedRecaps=[];recap.replaceChildren();
     recapSearch.value="";renderEditor("");paintRecap();paintActivation();
     loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{msg.textContent=error.message;});
   });
