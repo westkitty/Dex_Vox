@@ -713,23 +713,31 @@
       return "Microphone off. The selected microphone could not open. Close other apps using it or choose another in Audio settings, then try again.";
     return "Microphone off. The browser could not open this microphone. Check your input in Audio settings and try again.";
   }
+  function focusLiveStatus(){
+    if(document.activeElement===state)return;
+    const previous=state.getAttribute("tabindex");
+    state.tabIndex=-1;
+    state.focus({preventScroll:true});
+    const restore=()=>{if(previous===null)state.removeAttribute("tabindex");else state.setAttribute("tabindex",previous);};
+    if(document.activeElement===state)state.addEventListener("blur",restore,{once:true});
+    else restore();
+  }
   start.onclick = async () => {
     if (busy || run || calibration || window.voxLive.isTextStarting?.()) return;
-    // Some browsers blur a focused button synchronously when refresh disables it.
-    const ownedFocus=focusView.hasAttribute("data-focus-mode")&&document.activeElement===start;
-    const oldStatusTabIndex=state.getAttribute("tabindex");
+    // Disabling Start may blur it synchronously. Move only the focus it owns,
+    // and do not reclaim focus after a person moves to another control.
+    const ownedFocus=document.activeElement===start;
+    const startedInFocus=focusView.hasAttribute("data-focus-mode");
     const revision = viewRevision;
-    const dialogOpen=()=>!!document.querySelector("dialog[open]");
-    const stillOwnsFocus=()=>{
+    const stillOwnsFocus=(allowInitialBlur=false)=>{
       const focused=document.activeElement;
-      return ownedFocus&&revision===viewRevision&&focusView.hasAttribute("data-focus-mode")&&!dialogOpen()&&
-        (!focused||focused===state||focused===start||focused===document.body||focused===document.documentElement);
+      return ownedFocus&&revision===viewRevision&&!focusView.hidden&&
+        focusView.hasAttribute("data-focus-mode")===startedInFocus&&!document.querySelector("dialog[open]")&&
+        (focused===state||focused===start||(allowInitialBlur&&
+          (!focused||focused===document.body||focused===document.documentElement)));
     };
     busy = true; emit("opening",true); refresh(); show("Connecting", "Opening a local conversation…");
-    if(stillOwnsFocus()){
-      state.tabIndex=-1;
-      state.focus({preventScroll:true});
-    }
+    if(stillOwnsFocus(true))focusLiveStatus();
     const chosen = character;
     let audio, stream, token, closing, selectionRevision, openingMicrophone=false, voiceRejected=false;
     const cancel=()=>disposePendingCapture(audio,stream);
@@ -817,14 +825,11 @@
         if(run.token===token&&stillOwnsFocus())end.focus({preventScroll:true});
       }
       else { start.disabled = !available || !supported() || !!calibration || !voiceReady(); paintInputCheck(); }
-      if(ownedFocus){
-        const restore=()=>{if(oldStatusTabIndex===null)state.removeAttribute("tabindex");else state.setAttribute("tabindex",oldStatusTabIndex);};
-        if(document.activeElement===state)state.addEventListener("blur",restore,{once:true});
-        else restore();
-      }
+      if(!run&&!startedInFocus&&stillOwnsFocus()&&!start.disabled&&!start.hidden)start.focus({preventScroll:true});
     }
   };
   end.onclick = () => {
+    const ownedFocus=document.activeElement===end;
     const waiting=run?.awaitingResumeMic===true;
     invalidateCapture();
     if(waiting)run.resumeDismissRevision=viewRevision;
@@ -832,6 +837,12 @@
       ?"Conversation ended. Microphone off. Dismiss the browser microphone prompt before starting again."
       :"Conversation ended. Mic off.");
     if(focusView.hasAttribute("data-focus-mode"))exitFocus.focus();
+    else if(ownedFocus&&!focusView.hidden&&!document.querySelector("dialog[open]")){
+      // The clicked End button is now hidden. A permission prompt or voice
+      // change can still keep Start disabled; the live status is the fallback.
+      if(!start.disabled&&!start.hidden)start.focus({preventScroll:true});
+      else focusLiveStatus();
+    }
   };
   finishTurn.onclick = () => { if (run) flush(run); };
   hold.onclick=async()=>{
