@@ -12,6 +12,8 @@ Use **Dex Vox** in the MacBook Dock. It opens the Voice Chamber in Brave and con
 - **Start conversation** uses the character's exact assigned voice. If the button is unavailable, select **Set up voice** for that character or open **Check local services**. A model showing **Available** has passed a local metadata check, not a live conversation test. If it doesn't support chat or runs remotely, select an installed local chat model under **Conversation model**.
 - **Recording Desk → Signature references** lets you listen to and save an exact imported take by name. It does not change the speaking voice.
 - **Live Talk → Compare two characters** gives two characters the same cue with the mic off. Choose which reply worked better, then see the names.
+- **Live Talk → Spoken roundtable** lets you hear two approved voices on separate turns. [Try a typed or recorded cue](docs/SPOKEN-ROUNDTABLE-ACCEPTANCE.md), then render and play it when you’re ready.
+- **Live Talk → Translation** handles one reviewed phrase at a time. The [call routing guide](docs/ONE-WAY-CALL-TRANSLATION.md) explains the separate send and receive modes.
 
 See [Dex Vox Cast / Recording Desk](CAST-DESK.md) for current workflows and [voice release checks](VOICE-RELEASE.md) for hardware verification. The installation below documents the earlier standalone pilot, not the existing Dock app.
 
