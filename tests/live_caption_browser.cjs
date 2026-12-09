@@ -1,0 +1,206 @@
+"use strict";
+const assert = require("node:assert/strict");
+const {spawn} = require("node:child_process");
+const {once} = require("node:events");
+const path = require("node:path");
+const readline = require("node:readline");
+const {chromium} = require("playwright");
+
+const DRAFT = "Tentative fixture only.";
+const FINAL = "Fresh final fixture.";
+const EDITED = "Only the owner-edited fixture reaches inference.";
+const STALE = "Stale caption response from the former capture.";
+
+function action(response, name) {
+  return response.ok() && new URL(response.url()).pathname === "/api/live/" + name;
+}
+function deferred() {
+  let resolve;
+  const promise = new Promise(r => { resolve = r; });
+  return {promise, resolve};
+}
+async function watch(page, url) {
+  const calls = [], frames = [], errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  page.on("request", request => {
+    const route = new URL(request.url()).pathname;
+    if (route.startsWith("/api/live/") && request.method() === "POST") {
+      calls.push({name:route.split("/").at(-1), body:request.postDataJSON()});
+    }
+  });
+  await page.route("**/api/live/poll", async route => {
+    const response = await route.fetch();
+    if (response.ok()) frames.push(...(await response.json()).events ?? []);
+    await route.fulfill({response});
+  });
+  await page.addInitScript(() => {
+    const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    window.fixtureStreams = [];
+    window.seenCaptions = [];
+    navigator.mediaDevices.getUserMedia = async (...args) => {
+      const stream = await capture(...args); fixtureStreams.push(stream); return stream;
+    };
+    addEventListener("DOMContentLoaded", () => {
+      const label = document.getElementById("liveCaptionText");
+      if (!label) return;
+      new MutationObserver(() => seenCaptions.push(label.textContent)).observe(label, {
+        subtree:true, childList:true, characterData:true,
+      });
+    });
+  });
+  await page.goto(url);
+  await page.locator("#liveSettings > summary").click();
+  await page.getByRole("button", {name:"Start conversation", exact:true}).waitFor();
+  return {calls, frames, errors};
+}
+
+async function end(page) {
+  const result = page.waitForResponse(response => action(response, "close"));
+  await page.getByRole("button", {name:"End conversation", exact:true}).click();
+  await result;
+  assert(await page.evaluate(() =>
+    fixtureStreams.length > 0 && fixtureStreams.every(s => s.getTracks().every(t => t.readyState === "ended"))),
+  "ending must release the actual Chromium capture track");
+}
+
+async function optionalAndExplicit(browser, url) {
+  const unavailable = await browser.newPage();
+  try {
+    await unavailable.route("**/api/cast", async route => {
+      const response = await route.fetch();
+      await route.fulfill({response, json:{...await response.json(), caption_preview_available:false}});
+    });
+    await watch(unavailable, url);
+    assert(await unavailable.locator("#liveCaptionPreview").isHidden());
+    assert.equal(await unavailable.evaluate(() => fixtureStreams.length), 0);
+  } finally { await unavailable.close(); }
+
+  const page = await browser.newPage({viewport:{width:390,height:720}});
+  try {
+    const trace = await watch(page, url);
+    const optIn = page.locator("#liveCaptionPreview");
+    await optIn.waitFor();
+    assert.equal(await optIn.isChecked(), false, "caption preview must default off");
+    assert.equal(await page.evaluate(() => fixtureStreams.length), 0);
+    await page.locator("#reviewSpeech").check();
+    await page.getByRole("button", {name:"Start conversation", exact:true}).click();
+    await page.locator("#speechReviewText").waitFor();
+    assert.equal(await page.locator("#speechReviewText").inputValue(), FINAL);
+    assert(await page.locator("#liveCaptionDraft").isHidden());
+    assert.equal(trace.calls.find(row => row.name === "start")?.body.caption_preview === true, false);
+    assert.equal(trace.calls.some(row => row.name.startsWith("caption-")), false);
+    assert.equal(trace.calls.some(row => row.name === "confirm-review"), false);
+    assert.equal(trace.frames.some(row => row.type === "audio"), false);
+    await end(page);
+    assert.deepEqual(trace.errors, []);
+  } finally { await page.close(); }
+}
+
+async function approvedFinalOnly(browser, url) {
+  const page = await browser.newPage({viewport:{width:390,height:720}});
+  try {
+    const trace = await watch(page, url);
+    await page.locator("#liveCaptionPreview").check();
+    await page.getByRole("button", {name:"Start conversation", exact:true}).click();
+    await page.locator("#liveCaptionDraft").waitFor();
+    await page.waitForFunction(text => document.querySelector("#liveCaptionText").textContent.trim() === text, DRAFT);
+    assert.equal(trace.calls.find(row => row.name === "start")?.body.caption_preview, true);
+    assert.equal(trace.calls.find(row => row.name === "start")?.body.no_history, true);
+    assert(await page.locator("#speechReview").isHidden(), "the tentative caption is not a confirmable draft");
+    assert.equal(trace.frames.some(row => row.type === "audio"), false);
+    assert.equal(trace.calls.some(row => row.name === "confirm-review" || row.name === "text"), false);
+    await page.waitForFunction(text => document.querySelector("#speechReviewText").value === text, FINAL);
+    assert(await page.locator("#speechReview").isVisible());
+    assert(await page.locator("#liveCaptionDraft").isHidden());
+    assert.equal((await page.locator("#liveCaptionText").textContent()).trim(), "");
+    assert.equal(trace.calls.some(row => row.name === "confirm-review"), false);
+    assert.equal(trace.frames.some(row => row.type === "audio"), false);
+    const ack = page.waitForResponse(response => action(response, "heard"));
+    await page.locator("#speechReviewText").fill(EDITED);
+    await page.getByRole("button", {name:"Send corrected message", exact:true}).click();
+    assert.equal((await (await ack).json()).heard, true);
+    const confirms = trace.calls.filter(row => row.name === "confirm-review");
+    assert.equal(confirms.length, 1);
+    assert.equal(confirms[0].body.text, EDITED);
+    assert.equal(trace.frames.find(row => row.type === "audio")?.samples, 12000,
+      "the actual fixture model must return the distinct audio marker for the exact edited text");
+    assert(!trace.frames.some(row => JSON.stringify(row).includes(DRAFT)),
+      "tentative captions must not appear in normal call events");
+    await end(page);
+    assert.deepEqual(trace.errors, []);
+  } finally { await page.close(); }
+}
+
+async function staleResponse(browser, url, stop) {
+  const page = await browser.newPage();
+  const intercepted = deferred(), late = deferred(), sent = deferred();
+  try {
+    const trace = await watch(page, url);
+    let blocked = false;
+    await page.route("**/api/live/caption-read", async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      if (!blocked && response.ok() && data.caption?.stage === "partial") {
+        blocked = true;
+        intercepted.resolve();
+        await late.promise;
+        try { await route.fulfill({response, json:{...data, caption:{...data.caption, text:STALE}}}); }
+        catch { /* Aborting the obsolete fetch is also an acceptable suppression. */ }
+        sent.resolve();
+      } else await route.fulfill({response});
+    });
+    await page.locator("#liveCaptionPreview").check();
+    await page.getByRole("button", {name:"Start conversation", exact:true}).click();
+    assert(await Promise.race([intercepted.promise.then(() => true), page.waitForTimeout(8000).then(() => false)]),
+      "the test must capture a real server partial before closing its scope");
+    if (stop === "hold") {
+      const held = page.waitForResponse(response => action(response, "hold"));
+      await page.getByRole("button", {name:"Hold conversation", exact:true}).click();
+      await held;
+      assert(await page.getByRole("button", {name:"Resume microphone", exact:true}).isVisible());
+    } else {
+      await end(page);
+    }
+    late.resolve();
+    assert(await Promise.race([sent.promise.then(() => true), page.waitForTimeout(3000).then(() => false)]));
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert(await page.locator("#liveCaptionDraft").isHidden());
+    assert.equal((await page.locator("#liveCaptionText").textContent()).trim(), "");
+    assert(!await page.evaluate(text => seenCaptions.some(value => value.includes(text)), STALE));
+    assert.equal(trace.calls.some(row => row.name === "confirm-review"), false);
+    assert.equal(trace.frames.some(row => row.type === "audio"), false);
+    if (stop === "hold") await end(page);
+    assert.deepEqual(trace.errors, []);
+  } finally { late.resolve(); await page.close(); }
+}
+
+(async () => {
+  const root = path.resolve(__dirname, "..");
+  const proc = spawn(process.env.PYTHON || "python3", ["tests/live_caption_fixture.py"], {
+    cwd:root, env:{...process.env, PYTHONPATH:root}, stdio:["ignore", "pipe", "inherit"],
+  });
+  const lines = readline.createInterface({input:proc.stdout});
+  const exits = once(proc, "exit");
+  let browser;
+  try {
+    const fixture = await Promise.race([once(lines,"line").then(([line]) => JSON.parse(line)),
+      exits.then(([code]) => { throw Error("Caption fixture exited before listening: " + code); })]);
+    const helper = process.env.CHROMIUM_HELPER && require(process.env.CHROMIUM_HELPER);
+    browser = await chromium.launch({
+      executablePath:helper ? await helper.executablePath() : process.env.CHROMIUM,
+      args:[...(helper?.args ?? []), "--no-sandbox", "--use-fake-device-for-media-stream",
+        "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
+        "--use-file-for-fake-audio-capture=" + fixture.wav],
+    });
+    await optionalAndExplicit(browser, fixture.url);
+    await approvedFinalOnly(browser, fixture.url);
+    await staleResponse(browser, fixture.url, "hold");
+    await staleResponse(browser, fixture.url, "end");
+    console.log("PASS: unavailable/default-off preview; ephemeral partial; fresh final review only; late caption suppressed on hold and end.");
+  } finally {
+    await browser?.close();
+    lines.close();
+    proc.kill("SIGTERM");
+    await exits;
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });
