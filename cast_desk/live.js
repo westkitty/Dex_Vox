@@ -288,15 +288,23 @@
     refresh();
     if(returnFocus&&!startInputCheck.disabled&&!focusView.hidden&&$("liveSettings").open)startInputCheck.focus();
   }
-  function abortInputCheck(detail="Microphone check canceled."){
+  function abortInputCheck(detail="Microphone check canceled.",pendingDetail=""){
     const check=calibration;
     if(!check||check.cancelled)return;
+    if(pendingDetail)check.cancelDetail=detail;
     finishInputCheck(check,check.awaitingPermission
-      ?"Check canceled. Close the browser permission prompt to retry."
+      ?pendingDetail||"Check canceled. Close the browser permission prompt to retry."
       :detail,document.activeElement===cancelInputCheck);
   }
   function clearInputCheckResult(){
     inputCheckResults.hidden=true;inputCheckScale.hidden=true;
+  }
+  function inputCheckRouteChanged(reason){
+    const hadResult=!inputCheckResults.hidden;
+    clearInputCheckResult();clearEchoEvidence("check");
+    const detail="Microphone off. "+reason+" Choose an input and run a new check.";
+    if(calibration)abortInputCheck(detail,reason+" Close the browser permission prompt to retry.");
+    else if(hadResult)inputCheckStatus.textContent=detail;
   }
   function reportInputCheck(check){
     const quiet=Math.sqrt(check.quietSum/QUIET_INPUT_SAMPLES),speech=Math.sqrt(check.speechSum/SPEECH_INPUT_SAMPLES);
@@ -347,7 +355,8 @@
       check.awaitingPermission=true;
       try{check.stream=await microphone(check.inputId);}finally{check.awaitingPermission=false;}
       if(check.cancelled){
-        finishInputCheck(check,"Microphone off. Check canceled.",check.returnFocus&&document.activeElement===document.body);
+        finishInputCheck(check,check.cancelDetail||"Microphone off. Check canceled.",
+          check.returnFocus&&document.activeElement===document.body);
         return;
       }
       clearTimeout(check.timer);
@@ -366,7 +375,7 @@
       showEchoEvidence(check.stream,"check");
       inputCheckStatus.textContent="Keep quiet for one second…";
     }catch(e){
-      if(calibration===check)finishInputCheck(check,check.cancelled?"Microphone off. Check canceled."
+      if(calibration===check)finishInputCheck(check,check.cancelled?(check.cancelDetail||"Microphone off. Check canceled.")
         :e.name==="NotAllowedError"?"Microphone access was denied. Allow it in the browser and try again."
         :"Microphone check could not start. Check your input and try again.",
         document.activeElement===cancelInputCheck||(check.returnFocus&&document.activeElement===document.body));
@@ -440,7 +449,10 @@
         named.forEach((device, i) => select.add(new Option(device.label || fallback + " " + (i + 1), device.deviceId)));
         if (before && named.some(d => d.deviceId === before)) select.value = before;
         if (before && !select.value) routingChanged = true;
-        if (before && !select.value && !s) departedDevices.add(select);
+        if (before && !select.value && !s) {
+          departedDevices.add(select);
+          if(select===micDevice)inputCheckRouteChanged("Selected microphone is unavailable.");
+        }
         if (s) {
           const id = kind === "audioinput" ? s.inputId : s.outputId;
           if (id && !named.some(d => d.deviceId === id)) removed = fallback;
@@ -930,12 +942,7 @@
     departedDevices.delete(select);
     paintDeviceHint();
     clearEchoEvidence();
-    if(select===micDevice){
-      const hadResult=!inputCheckResults.hidden;
-      clearInputCheckResult();
-      if(calibration)abortInputCheck("Microphone changed. Start a new check to measure this input.");
-      else if(hadResult)inputCheckStatus.textContent="Input changed. Check this microphone to get new levels.";
-    }
+    if(select===micDevice)inputCheckRouteChanged("Selected microphone changed.");
     if (run) stopRun("Audio selection changed. Start again to use it.");
     else cancelPendingStartForSelection?.();
   });

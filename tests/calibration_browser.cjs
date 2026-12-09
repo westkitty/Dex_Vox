@@ -16,7 +16,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       page.on("request",request=>requests.push([request.method(),new URL(request.url()).pathname]));
       await page.addInitScript(()=>{
         const media=navigator.mediaDevices,original=media.getUserMedia.bind(media);
-        window.proof={attempts:[],streams:[],pending:false,release:null,playback:0,worklets:[]};
+        window.proof={attempts:[],streams:[],pending:false,release:null,playback:0,worklets:[],devicePresent:true};
         media.getUserMedia=async constraints=>{
           proof.attempts.push(constraints);
           const open=async()=>{
@@ -27,7 +27,8 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
           if(proof.pending)await new Promise(resolve=>{proof.release=resolve;});
           return open();
         };
-        media.enumerateDevices=async()=>[{kind:"audioinput",deviceId:"test-calibration-mic",label:"Fixture microphone"}];
+        media.enumerateDevices=async()=>proof.devicePresent
+          ?[{kind:"audioinput",deviceId:"test-calibration-mic",label:"Fixture microphone"}]:[];
         const addModule=Worklet.prototype.addModule;
         Worklet.prototype.addModule=function(url,...args){proof.worklets.push(url);return addModule.call(this,url,...args);};
         const start=AudioBufferSourceNode.prototype.start;
@@ -65,7 +66,50 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       if(process.env.EVIDENCE_DIR)await page.screenshot({path:`${process.env.EVIDENCE_DIR}/input-check-${kind}.png`});
 
-      await page.evaluate(()=>{proof.pending=true;});
+      const input=page.locator("#liveMicDevice");
+      const changeDevice=present=>page.evaluate(value=>{
+        proof.devicePresent=value;
+        navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+      },present);
+      async function selectReturnedDevice(){
+        await changeDevice(true);
+        await input.locator('option[value="test-calibration-mic"]').waitFor({state:"attached"});
+        assert.equal(await input.inputValue(),"","a returned microphone is not silently selected");
+        await input.selectOption("test-calibration-mic");
+      }
+      const beforeRemoval=requests.length;
+      await changeDevice(false);
+      await page.waitForFunction(()=>document.getElementById("liveMicDevice").value==="");
+      assert(await page.locator("#inputCheckResults").isHidden(),"obsolete levels must not look like measurements of System default");
+      await waitStatus("Selected microphone is unavailable");
+      await selectReturnedDevice();
+
+      await page.evaluate(()=>{proof.pending=true;proof.release=null;});
+      await check.press("Enter");
+      await page.waitForFunction(()=>typeof proof.release==="function");
+      await changeDevice(false);
+      await waitStatus(/Selected microphone is unavailable.*Close the browser permission prompt/);
+      assert(await check.isDisabled()&&await page.locator("#liveStart").isDisabled());
+      await page.evaluate(()=>proof.release());
+      await waitStatus(/Selected microphone is unavailable.*Choose an input and run a new check/);
+      await page.waitForFunction(()=>proof.streams.length===2&&
+        proof.streams.every(s=>s.getTracks().every(t=>t.readyState==="ended")));
+      assert(await page.locator("#inputCheckResults").isHidden());
+      assert.deepEqual(await page.evaluate(()=>proof.worklets),["/capture.js"],"late stale capture never starts another worklet");
+      assert.deepEqual(requests.slice(beforeRemoval),[],"simulated input removal and late release never make a request");
+      await selectReturnedDevice();
+
+      await page.evaluate(()=>{proof.pending=false;});
+      await check.press("Enter");
+      await waitStatus("Keep quiet");
+      await changeDevice(false);
+      await waitStatus(/Selected microphone is unavailable.*Choose an input and run a new check/);
+      assert(await paused(),"removing an input during the measurement stops active capture");
+      assert(await page.locator("#inputCheckResults").isHidden());
+      assert.equal(await page.locator("#echoSettings").isVisible(),false);
+      await selectReturnedDevice();
+
+      await page.evaluate(()=>{proof.pending=true;proof.release=null;});
       await check.press("Enter");
       await page.waitForFunction(()=>typeof proof.release==="function");
       await cancel.press("Enter");
@@ -78,13 +122,16 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await page.evaluate(()=>{proof.pending=false;});
       await check.press("Enter");
       await waitStatus("Keep quiet");
+      assert.deepEqual(await page.evaluate(()=>[Object.entries(localStorage),Object.entries(sessionStorage)]),browserState);
+      assert.deepEqual(requests.slice(startIndex).filter(([method,path])=>method!=="GET"||
+        !["/capture.js"].includes(path)),[], "every calibration branch stays local");
+
       await page.getByRole("button",{name:"Recording Desk",exact:true}).press("Enter");
       assert(await paused(),"changing workspaces stops capture before rendering the desk");
       await page.getByRole("button",{name:"Live Talk",exact:true}).press("Enter");
       await waitStatus("Microphone check canceled.");
-      assert.equal(await page.evaluate(()=>proof.attempts.length),3);
+      assert.equal(await page.evaluate(()=>proof.attempts.length),5);
       assert.equal(await page.evaluate(()=>proof.playback),0);
-
       if(kind==="desktop"){
         await check.press("Enter");
         await waitStatus("Keep quiet");
@@ -102,7 +149,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       }
       assert.deepEqual(errors,[]);
       await page.close();
-      console.log(`PASS ${kind}: calibrated named input, no payload/request/storage/playback, immediate track teardown and no overlap with Live Talk.`);
+      console.log(`PASS ${kind}: calibrated named input, invalidated completed/active/pending routes; no audio payload, storage, playback, or overlap with Live Talk.`);
     }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
