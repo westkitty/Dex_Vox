@@ -36,7 +36,7 @@ async function loadScenes(sid){
   $("#scenes").disabled=!haveScenes;
   if(!haveScenes){
     resetSceneWording();
-    if(player.getAttribute("src")?.startsWith("/mix/"))stopAudio();
+    if(/^\/(?:mix|finished)\//.test(player.getAttribute("src")||""))stopAudio();
     current=null;
     $("#sheet").hidden=$("#lineEntry").hidden=true;
     $("#play").disabled=$("#fill").disabled=$("#export").hidden=true;
@@ -111,11 +111,24 @@ function updateFinishedLinks(){
   const {timing,finishing}=current;
   $("#finishedActions").hidden=!timing.complete||timing.total_samples>240*timing.sample_rate;
   const query="?rev="+finishing.revision+"&norm="+Number($("#normalizeFinished").checked);
+  const expected="/finished/"+current.id+"/wav"+query;
+  const source=player.getAttribute("src");
+  if(source?.startsWith("/finished/")&&(source!==expected||$("#finishedActions").hidden))stopAudio();
   for(const [id,ext] of [["finishedWav","wav"],["finishedJson","json"],["finishedSrt","srt"],["finishedVtt","vtt"]]){
     $("#"+id).href="/finished/"+current.id+"/"+ext+query;
   }
 }
 $("#normalizeFinished").onchange=updateFinishedLinks;
+const playFinished=node("button","Play finished mix");
+playFinished.type="button";
+$("#finishedWav").before(playFinished);
+playFinished.onclick=()=>{
+  const src=$("#finishedWav").getAttribute("href");
+  if(current&&src&&!$("#finishedActions").hidden){
+    const variant=$("#normalizeFinished").checked?" · Finished, normalized":" · Finished";
+    play(src,current.title+variant).catch(err);
+  }
+};
 
 async function loadInterrupted(id){
   const result=await request("/api/recovery/list",{scene_id:id},AbortSignal.timeout(4000));
@@ -302,7 +315,7 @@ function line(l){
   editButton("Duplicate script only","duplicate",current.lines.length>=24);
   editButton("Remove from scene","remove");
   wrap.append(edits);
-  if(selected)wrap.append(takeCheck(selected),checkWording(l,selected,current.id,current.edit_revision),finishingControls(l));
+  if(selected)wrap.append(takeCheck(selected),checkWording(l,selected,current.id,current.edit_revision),finishingControls(l,selected));
   if(draft)edits.open=true;
   syncDraft();
   return wrap;
@@ -449,10 +462,14 @@ checkScene.onclick=async()=>{
     if(wordingTask===controller){wordingTask=null;checkScene.disabled=false;cancelScene.hidden=true;}
   }
 };
-function finishingControls(line){
+function finishingControls(line,take){
   const box=node("details");box.className="secondary take-finish";
   const summary=node("summary","Finish selected take");
-  const explanation=node("p","Milliseconds. Trim first, then apply fades. The source WAV is never edited.");
+  const explanation=node("p","Remove time from the start or end, then fade what remains. The source WAV is never edited.");
+  const duration=node("p");duration.setAttribute("role","status");duration.className="hint";
+  duration.id="finish-duration-"+line.id;
+  const samplesPerMs=current.timing.sample_rate/1000;
+  const format=(samples)=>Number((samples/samplesPerMs).toFixed(3))+" ms ("+samples+" samples)";
   explanation.className="hint";
   const previous=current.finishing.settings[line.id]??null;
   const fields={};
@@ -460,17 +477,34 @@ function finishingControls(line){
   for(const [key,name] of [["trim_start","Trim start"],["trim_end","Trim end"],["fade_in","Fade in"],["fade_out","Fade out"]]){
     const label=node("label",name+" (ms) ");
     const input=node("input");input.type="number";input.min="0";input.max="90000";
-    input.step="any";input.required=true;input.value=(previous?.[key]??0)/24;
+    input.step="any";input.required=true;input.value=(previous?.[key]??0)/samplesPerMs;
+    input.setAttribute("aria-describedby",duration.id);
     fields[key]=input;label.append(input);box.append(label);
   }
   const actions=node("div");actions.className="actions";
   const save=node("button","Save finishing");save.type="button";
   const reset=node("button","Reset finishing");reset.type="button";reset.disabled=!previous;
+  function proposal(){
+    if(Object.values(fields).some(input=>!input.validity.valid||!Number.isFinite(input.valueAsNumber)))
+      return {error:"Enter a nonnegative number in each field."};
+    const settings=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,Math.round(v.valueAsNumber*samplesPerMs)]));
+    const kept=take.n-settings.trim_start-settings.trim_end;
+    if(kept<1)return {error:"Trim less to keep at least one sample."};
+    if(settings.fade_in+settings.fade_out>=kept)return {error:"Shorten the fades to leave at least one unfaded sample."};
+    return {settings,kept};
+  }
+  function update(){
+    const state=proposal();
+    duration.textContent=state.error||"Keeps "+format(state.kept)+" of "+format(take.n)+".";
+    save.disabled=!!state.error;
+  }
+  for(const field of Object.values(fields))field.addEventListener("input",update);
   const focusId=line.id;
   async function persist(clear){
     if(busy)return;
-    for(const input of Object.values(fields))if(!clear&&!input.reportValidity())return;
-    const settings=clear?null:Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,Math.round(v.valueAsNumber*24)]));
+    const draft=proposal();
+    if(!clear&&draft.error){update();return;}
+    const settings=clear?null:draft.settings;
     const id=current.id;
     busy=true;save.disabled=reset.disabled=true;
     try{
@@ -485,11 +519,11 @@ function finishingControls(line){
     }catch(error){
       if(error.message.includes("Refresh before saving"))await show(id);
       err(error);
-    }finally{busy=false;save.disabled=false;reset.disabled=!previous;}
+    }finally{busy=false;update();reset.disabled=!previous;}
   }
   save.onclick=()=>persist(false).catch(err);
   reset.onclick=()=>persist(true).catch(err);
-  actions.append(save,reset);box.append(actions);return box;
+  actions.append(save,reset);box.append(duration,actions);update();return box;
 }
 $("#scenes").onchange=()=>{if(busy){$("#scenes").value=current.id;return;}resetSceneWording();show($("#scenes").value).catch(err);};
 function showNewSceneForm(open){
