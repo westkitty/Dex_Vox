@@ -97,6 +97,7 @@ const {setTimeout:after}=require("node:timers/promises");
     assert(await review.isDisabled());
     assert.equal(await panel.getByText("Recognized:",{exact:false}).count(),0);
     switching.release();await bounded(switching.done,"take selection delivery did not finish");
+    await panel.locator(".line-meta").filter({hasText:"SHA "+digests[1].slice(0,12)}).waitFor();
     await summary.press("Enter");
     olderTake.release();await bounded(olderTake.done,"previous take review did not drain");
     assert.equal(await panel.getByText("Recognized:",{exact:false}).count(),0,"new take must start with no earlier result");
@@ -106,7 +107,7 @@ const {setTimeout:after}=require("node:timers/promises");
     assert.equal(checks.at(-1).sha256,digests[1]);
 
     await takePicker.selectOption(original);
-    await page.getByText("Previous take restored.",{exact:true}).waitFor();
+    await panel.locator(".line-meta").filter({hasText:"SHA "+digests[0].slice(0,12)}).waitFor();
     await page.waitForFunction(text=>document.querySelector("#lines textarea").value===text,before);
     await summary.press("Enter");
     await review.press("Enter");
