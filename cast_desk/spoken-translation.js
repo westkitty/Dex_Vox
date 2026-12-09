@@ -361,7 +361,17 @@
   window.addEventListener("vox:audio-routing",routeChanged);
   navigator.mediaDevices?.addEventListener("devicechange",()=>{
     if(turn?.receive||(!turn&&wantsReceive()))routeChanged();
-    else if(turn&&dialog.open)invalidateOutput();
+    else if(turn&&dialog.open){
+      // The Live Talk selector refresh is asynchronous. Until it finishes,
+      // an unchanged selector is not proof that the capture route survived.
+      if(phase==="opening"||phase==="recording"){
+        abandon(phase==="opening"?
+          "Audio devices changed during recording setup. Check your devices and start a new turn. Nothing was sent.":
+          "Audio devices changed during recording. The recording was discarded. Check your devices and start a new turn.");
+        return;
+      }
+      invalidateOutput();
+    }
   });
   window.addEventListener("pagehide",leave);
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&dialog.open)leave();});

@@ -313,7 +313,23 @@ function wav(){
     await button("Record one turn").press("Enter");
     await status.filter({hasText:"selected microphone"}).waitFor();
     await page.waitForFunction(()=>spokenProof.tracks.length===7&&spokenProof.tracks.every(t=>t.readyState==="ended"));
-    await page.evaluate(()=>{spokenProof.inputMismatch=false;});
+    await page.evaluate(()=>{spokenProof.inputMismatch=false;spokenProof.hold=true;spokenProof.grant=null;});
+    await choose("en-es");
+    await button("Record one turn").press("Enter");
+    await page.waitForFunction(()=>typeof spokenProof.grant==="function");
+    // A topology notification can precede the asynchronous device list refresh.
+    await page.evaluate(()=>navigator.mediaDevices.dispatchEvent(new Event("devicechange")));
+    await status.filter({hasText:"Audio devices changed during recording setup"}).waitFor({timeout:2500});
+    await page.evaluate(()=>spokenProof.grant());
+    await page.waitForFunction(()=>spokenProof.tracks.length===8&&spokenProof.tracks.every(track=>track.readyState==="ended"));
+    await page.evaluate(()=>{spokenProof.hold=false;});
+    await choose("en-es");
+    await button("Record one turn").waitFor();
+    await button("Record one turn").press("Enter");
+    await button("Stop recording").waitFor();
+    await page.evaluate(()=>navigator.mediaDevices.dispatchEvent(new Event("devicechange")));
+    await status.filter({hasText:"Audio devices changed during recording."}).waitFor({timeout:2500});
+    await page.waitForFunction(()=>spokenProof.tracks.length===9&&spokenProof.tracks.every(track=>track.readyState==="ended"));
     await choose("en-es");
     await button("Record one turn").waitFor();
     await page.evaluate(()=>{
@@ -321,7 +337,7 @@ function wav(){
       navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
     });
     await status.filter({hasText:/Audio device selection changed|disconnected|needs review/}).waitFor();
-    assert.equal(await page.evaluate(()=>spokenProof.opened),7,"automatically reset routing invalidates setup before a mic can open");
+    assert.equal(await page.evaluate(()=>spokenProof.opened),9,"automatically reset routing invalidates setup before a mic can open");
     await button("Close").click();
     assert(await modal.isHidden());
     await button("Translate spoken turn").click();
@@ -334,7 +350,7 @@ function wav(){
       await status.filter({hasText:/disconnected|review.*audio|confirm.*default/i}).waitFor();
     }
     assert.equal(calls.filter(c=>c[0]==="prepare").length,prepares);
-    assert.equal(await page.evaluate(()=>spokenProof.opened),7);
+    assert.equal(await page.evaluate(()=>spokenProof.opened),9);
     await button("Close").click();
     if(!await page.locator("#liveSettings").evaluate(el=>el.open))await page.locator("#liveSettings > summary").click();
     const useDefault=page.getByRole("button",{name:"Use System default for disconnected devices"});

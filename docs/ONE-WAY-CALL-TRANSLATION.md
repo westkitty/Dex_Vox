@@ -4,6 +4,12 @@ Dex Vox can send one edited English-to-Spanish translation to a separately chose
 
 ## Test while no one else can hear
 
+Keep Dex Vox and Zoom in separate windows that are visible side by side.
+Start with the Zoom desktop app. For Zoom Web, use a separate Brave window,
+not a neighboring tab: hiding the Dex Vox tab closes the translation dialog,
+discards the current phrase, and clears call-input approval. Switching tabs
+is not an audio-device failure.
+
 1. In Dex Vox **Live Talk → Audio settings**, select a named physical microphone and named headphones. Do not choose **System default**, BlackHole, an aggregate device, or a multi-output device for either role.
 2. In the meeting app’s audio settings, select **BlackHole 2ch** for the microphone and your **physical headphones** for the speaker. Do not send meeting playback into BlackHole; it would feed back to the microphone. Do not change your Mac’s default audio devices. Keep the actual meeting muted while setting up.
 3. In Dex Vox, choose **Translate spoken turn → English to Spanish**, confirm an approved Spanish output voice, record a short English phrase, and review both the recognized text and the translation.
@@ -18,6 +24,10 @@ The pilot recognizes a narrow set of named physical devices such as the built-in
 - In Dex Vox, select **Spanish to English**, choose named physical headphones in **Audio settings**, and use **Translate one phrase from a call**. Select the exact BlackHole input yourself and confirm everyone whose audio may be captured agrees. No recording starts on setup.
 - With the call participants’ agreement, press **Record** for the specific short phrase, stop recording, choose **Transcribe**, and review. Render and play the English translation through your physical headphones. It is never sent back into the call by this mode.
 - Leave or stop the capture dialog to revoke the input. Switch the call app’s speaker back to your headphones to hear the meeting normally. The app cannot confirm which other application is feeding BlackHole or that anyone has consented.
+
+If audio devices change while the microphone is opening or recording, check
+the route and start a fresh turn. Dex Vox discards the interrupted recording
+rather than guessing which device captured it.
 
 ## Acceptance boundary
 
