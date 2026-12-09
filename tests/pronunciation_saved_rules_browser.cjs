@@ -21,7 +21,7 @@ function gate(){
 async function check(browser,fixture,width,closeScope){
   const page=await browser.newPage({viewport:{width,height:850}});page.setDefaultTimeout(8500);
   const errors=[],writes=[],actualRenders=[];
-  const old=gate(),oldDone=gate(),closed=gate(),closedDone=gate();
+  const old=gate(),oldDone=gate(),closed=gate(),closedDone=gate(),stalled=gate(),stalledDone=gate();
   const path="/api/profile/pronunciation-rehearsal";
   const line="The Qarath signal.", spokenOld="The Kah-rath signal.",spokenNew="The KAY-rath signal.";
   page.on("pageerror",e=>errors.push(e.name));
@@ -33,21 +33,31 @@ async function check(browser,fixture,width,closeScope){
     const url=new URL(route.request().url());
     if(url.origin!==fixture.url&&url.protocol!=="blob:")return route.abort();
     if(url.pathname!==path)return route.continue();
-    const response=await route.fetch(),take=await response.json();
+    const response=await route.fetch({timeout:7000}),take=await response.json();
     assert(response.ok());
     assert.equal(take.voice,"Ready Voice");
     assert.equal(take.written,line);
     assert.equal(createHash("sha256").update(Buffer.from(take.wav,"base64")).digest("hex"),fixture.sha256);
     actualRenders.push(take.spoken);
     const current=actualRenders.length;
-    const hold=current===2?old:current===4?closed:null;
-    const done=current===2?oldDone:current===4?closedDone:null;
+    const hold=current===2?old:current===4?closed:current===6?stalled:null;
+    const done=current===2?oldDone:current===4?closedDone:current===6?stalledDone:null;
     try{if(hold){hold.enter();await hold.wait;}await route.fulfill({response});}
     catch(e){if(!hold)throw e;}
     finally{done?.enter();}
   });
   await page.addInitScript(()=>{
     window.micOpens=0;window.rehearsalStarts=0;
+    // Compress only the rehearsal receipt bound for this one synthetic render.
+    const timeout=AbortSignal.timeout.bind(AbortSignal);
+    window.shortenRehearsalDeadline=false;window.observedRehearsalDeadline=0;
+    AbortSignal.timeout=ms=>{
+      if(window.shortenRehearsalDeadline&&ms>=180000&&ms<=210000){
+        window.shortenRehearsalDeadline=false;window.observedRehearsalDeadline=ms;
+        return timeout(1250);
+      }
+      return timeout(ms);
+    };
     navigator.mediaDevices.getUserMedia=()=>{micOpens++;throw Error("No microphone in rehearsal.");};
     document.addEventListener("play",event=>{
       if(event.target.id==="rehearsalPlayer")rehearsalStarts++;
@@ -146,13 +156,32 @@ async function check(browser,fixture,width,closeScope){
     assert(await player.evaluate(p=>p.paused&&p.hasAttribute("src")),
       "A newer explicitly requested rehearsal must survive the previous closure.");
     assert.equal(await page.evaluate(()=>rehearsalStarts),1,"New rendering may not automatically play audio.");
+    await page.evaluate(()=>{shortenRehearsalDeadline=true;});
+    await render.press("Enter");
+    await stalled.seen();
+    // The exact host render returned; hold just its browser delivery until
+    // after the bounded wait and next manually requested result finishes.
+    await page.waitForFunction(()=>!document.querySelector("#pronunciationRehearsal button").disabled,
+      undefined,{timeout:4500});
+    assert(await page.evaluate(()=>observedRehearsalDeadline>=180000));
+    await page.getByText("Didn’t receive the rehearsal audio in time. No retry was sent. Check DexDiffusion Job Center before rendering again.",
+      {exact:true}).waitFor();
+    assert(await player.isHidden()&&await player.evaluate(p=>!p.hasAttribute("src")));
+    assert.equal(actualRenders.length,6,"Browser deadline must not start a replacement job.");
+    const next=requested();
+    await render.press("Enter");await next;await ready.waitFor();
+    const currentUrl=await player.getAttribute("src");
+    stalled.release();await stalledDone.seen();
+    assert.equal(await player.getAttribute("src"),currentUrl,"late receipt cannot overwrite the explicit new clip");
+    assert.equal(actualRenders.length,7);
+    assert.equal(await page.evaluate(()=>rehearsalStarts),1,"Neither late audio nor explicit re-render auto-plays.");
     assert.equal(await page.evaluate(()=>micOpens),0);
     assert.deepEqual(writes,[]);
     assert.deepEqual(errors,[]);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     return {width,closeScope,newerExplicitRequestSurvived:true,failedSaveKeptValidPlayback:true,oldAndNewSavedRulesUsed:true,obsoletePlayerRevoked:true,lateReceiptDiscarded:true,
-      manualPlayOnly:true,noMicAssignmentOrApproval:true};
-  }finally{old.release();closed.release();await page.close();}
+      receiptDeadlineReleasesControls:true,lateCannotReplaceFreshClip:true,manualPlayOnly:true,noMicAssignmentOrApproval:true};
+  }finally{old.release();closed.release();stalled.release();await page.close();}
 }
 
 (async()=>{

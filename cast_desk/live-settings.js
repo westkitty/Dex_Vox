@@ -422,8 +422,11 @@
     if(!rehearsalVisible()||!speaker||!line.trim()||rehearsing||session||textRun||voiceStarting||textStarting)return;
     clearRehearsal();const epoch=rehearsalEpoch;
     rehearsing=true;syncRehearsal();rehearsalStatus.textContent="Rendering with the assigned voice…";
+    // Shelf polls for up to 120 seconds, plus bounded verification, submission
+    // and download calls. This retires the browser wait, not the host job.
+    const receipt=AbortSignal.timeout(190000);
     try{
-      const result=await api("profile/pronunciation-rehearsal",{speaker,text:line});
+      const result=await api("profile/pronunciation-rehearsal",{speaker,text:line},receipt);
       drainRehearsalClosures();
       if(epoch!==rehearsalEpoch||speaker!==character||!rehearsalVisible())return;
       if(typeof result.wav!=="string"||result.wav.length>5_592_408)throw Error("The audio was not confirmed.");
@@ -434,7 +437,9 @@
       rehearsalStatus.textContent="Ready to listen · "+result.voice;
     }catch(error){
       drainRehearsalClosures();
-      if(epoch===rehearsalEpoch&&rehearsalVisible())rehearsalStatus.textContent=error.message;
+      if(epoch===rehearsalEpoch&&rehearsalVisible())rehearsalStatus.textContent=receipt.aborted
+        ?"Didn’t receive the rehearsal audio in time. No retry was sent. Check DexDiffusion Job Center before rendering again."
+        :error.message;
     }finally{rehearsing=false;syncRehearsal();}
   });
   rehearsalButton.disabled=true;
