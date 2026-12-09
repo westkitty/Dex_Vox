@@ -158,10 +158,42 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
     await start.press("Enter");await end.waitFor();
     assert.equal(requests.filter(([path])=>path==="/api/live/start").length,startsWhilePrompt+1,"a fresh call needs a separate explicit Start");
     await Promise.all([page.waitForResponse(response=>response.url().endsWith("/api/live/close")&&response.ok()),end.press("Enter")]);
+    const beforeHostLoss=await page.evaluate(()=>proof.attempts.length);
+    const priorSessionRequests=requests.length;
+    for(const failure of [
+      route=>route.abort("connectionrefused"),
+      route=>route.fulfill({status:502,contentType:"text/html",body:"<h1>private fixture gateway response</h1>"}),
+      route=>route.fulfill({status:200,json:{unexpected:"private fixture receipt"}}),
+      route=>route.fulfill({status:200,json:{session:"private fixture invalid receipt"}}),
+    ]){
+      await page.route("**/api/live/start",failure,{times:1});
+      await start.press("Enter");
+      await page.waitForFunction(()=>!document.getElementById("liveStart").disabled);
+      assert.match(await status.textContent(),/Couldn’t reach or verify the local conversation service.*Microphone off.*Check local services.*start again/i);
+      assert.doesNotMatch(await status.textContent(),/Failed to fetch|JSON|private fixture/);
+      assert(await end.isHidden());
+      assert.equal(await page.evaluate(()=>proof.attempts.length),beforeHostLoss);
+    }
+    assert.deepEqual(requests.slice(priorSessionRequests).map(([path])=>path),Array(4).fill("/api/live/start"),
+      "unverified Start responses never auto-retry or start microphone transport");
+
+    await page.route("**/api/live/start",route=>route.fulfill({
+      status:400,json:{error:"Choose an installed local Ollama model."},
+    }),{times:1});
+    await start.press("Enter");
+    await status.filter({hasText:"Choose an installed local Ollama model."}).waitFor();
+    assert.equal(await page.evaluate(()=>proof.attempts.length),beforeHostLoss);
+    await page.waitForFunction(()=>!document.getElementById("liveStart").disabled);
+
+    await start.press("Enter");await end.waitFor();
+    assert.equal(await page.evaluate(()=>proof.attempts.length),beforeHostLoss+1,
+      "only an explicit retry after a verified service response opens the microphone");
+    await Promise.all([page.waitForResponse(response=>response.url().endsWith("/api/live/close")&&response.ok()),end.press("Enter")]);
+    assert(await page.evaluate(()=>proof.streams.every(stream=>stream.getTracks().every(track=>track.readyState==="ended"))));
     assert(!requests.some(([,body])=>body.includes("test-original-microphone")||body.includes("test-replacement-microphone")),
       "device IDs remain local to the browser");
     assert(await page.evaluate(()=>![...Object.values(localStorage),...Object.values(sessionStorage)].some(s=>s.includes("test-original-microphone")||s.includes("test-replacement-microphone"))));
     assert.deepEqual(errors,[]);
-    console.log("PASS: manual and automatic device changes close the late grant; Start/Resume failures are actionable; old permissions and host closes drain before retry.");
+    console.log("PASS: manual and automatic device changes close the late grant; Start/Resume failures are actionable; old permissions and host closes drain before retry; transport loss or malformed Start never opens the microphone.");
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

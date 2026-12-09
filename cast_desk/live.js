@@ -155,15 +155,24 @@
   }
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const emit = (name, detail) => window.dispatchEvent(new CustomEvent("vox:" + name, {detail}));
+  const unreachableStart = () => Error("Couldn’t reach or verify the local conversation service. Microphone off. Use Check local services, then start again.");
   const action = (name, args, keepalive = false) => fetch("/api/live/" + name, {
     method:"POST", keepalive,
     signal:keepalive ? undefined : AbortSignal.timeout(name === "poll" ? 16000 : name === "start" ? 25000 : 8000),
     headers: {"Content-Type":"application/json","X-Dex-Vox":"desk"}, body:JSON.stringify(args)
   }).then(async res => {
-    const body = await res.json();
-    if (!res.ok) throw Object.assign(Error(body.error || "Live connection unavailable."),{code:body.code});
+    let body;
+    try { body = await res.json(); }
+    catch (error) { throw name==="start"?unreachableStart():error; }
+    if (!res.ok) {
+      if(name==="start"&&(res.status>=500||typeof body?.error!=="string"||!body.error.trim()))throw unreachableStart();
+      throw Object.assign(Error(body.error || "Live connection unavailable."),{code:body.code});
+    }
+    // The local API returns uuid4().hex. Require a usable session token
+    // before requesting the microphone, not just an HTTP success status.
+    if(name==="start"&&(typeof body?.session!=="string"||!/^[a-f0-9]{32}$/.test(body.session)))throw unreachableStart();
     return body;
-  });
+  }, error => { throw name==="start"?unreachableStart():error; });
   const valid = (s, epoch, turn = s.generation) => s === run && epoch === s.gate && turn === s.generation;
   function show(phase, detail = "") {
     state.dataset.phase = phase;
