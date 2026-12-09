@@ -16,6 +16,10 @@ class TextFixture(LiveBackend):
                               enumerate(("test:latest","second:latest","third:latest"),1)]}
         if path=="/api/show":
             return {"capabilities":["completion"]}
+        if path=="/api/ps":
+            # This browser fixture deliberately represents a cold model.
+            assert data is None
+            return {"models":[]}
         raise AssertionError("Unexpected fixture model operation.")
     def warm(self,selected):
         time.sleep(.5)

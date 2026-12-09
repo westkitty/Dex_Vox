@@ -16,6 +16,7 @@ const assert=require("node:assert/strict");
       const model=r.request().postDataJSON().model;
       prepared.push(model);
       const response=await r.fetch();
+      assert(response.ok(),"preparation must finish successfully before text chat");
       finished.push(model);
       await r.fulfill({response});
     });
