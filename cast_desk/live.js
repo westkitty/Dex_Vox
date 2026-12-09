@@ -180,7 +180,7 @@
     finishTurn.hidden = !run?.chunk;
   }
   function voiceReady() { return (testVoices && character!=="tiger") || cast.find(x => x.id === character)?.approved === true; }
-  function refresh() {
+  function refresh(keepStatus=false) {
     const c = cast.find(x => x.id === character);
     $("talkView").dataset.character=character||"";
     transport.toggleAttribute("data-active",!!run);
@@ -197,6 +197,7 @@
     $("openLiveText").textContent = run ? "Switch to text (mic off)" : "Chat by text";
     start.disabled = !available || !supported() || busy || !!calibration || !voiceReady();
     paintInputCheck();
+    if (keepStatus) return;
     if (!run && !busy && calibration)show("Input check",
       calibration.cancelled?"Waiting for the microphone permission request to finish."
         :calibration.stream?"Checking microphone levels in this tab. No audio is sent."
@@ -387,9 +388,11 @@
     detach(s);
     // Serialize close behind an already-sent control, without ever restarting it.
     const settled = immediately ? Promise.resolve() : s.control.catch(() => {});
-    settled.then(() => action("close", {session:s.token}, true))
-      .then(result => { if (result?.receipt) emit("receipt", result.receipt); })
-      .catch(() => {});
+    const closingResume=s.resuming===true;
+    const closed=settled.then(() => action("close", {session:s.token}, !closingResume||immediately))
+      .then(result => { if (result?.receipt) emit("receipt", result.receipt); return true; })
+      .catch(() => false);
+    if(closingResume)s.resumeClose=closed;
     if (detail) show("Mic off", detail);
   }
   async function toTranscript() {
@@ -786,8 +789,12 @@
     }
   };
   end.onclick = () => {
+    const waiting=run?.awaitingResumeMic===true;
     invalidateCapture();
-    stopRun("Conversation ended. Mic off.");
+    if(waiting)run.resumeDismissRevision=viewRevision;
+    stopRun(waiting
+      ?"Conversation ended. Microphone off. Dismiss the browser microphone prompt before starting again."
+      :"Conversation ended. Mic off.");
     if(focusView.hasAttribute("data-focus-mode"))exitFocus.focus();
   };
   finishTurn.onclick = () => { if (run) flush(run); };
@@ -810,8 +817,13 @@
     }catch{if(s===run)stopRun("Couldn’t hold the connection. Microphone off; start a new conversation.");}
   };
   resume.onclick=async()=>{
-    const s=run;if(!s?.held||!s.holdReady||s.resuming)return;
-    s.resuming=true;show("On hold","Resuming. Microphone off until ready.");
+    const s=run;if(!s?.held||!s.holdReady||s.resuming||busy)return;
+    const revision=viewRevision;
+    s.resuming=true;
+    // A permission prompt can outlive this session. Keep a second Start (and
+    // other microphone actions) locked until the old grant and host close drain.
+    busy=true;emit("opening",true);
+    show("On hold","Resuming. Microphone off until ready.");
     let audio,stream;
     const cancel=()=>disposePendingCapture(audio,stream);
     cancelPendingCapture=cancel;
@@ -823,7 +835,9 @@
       if(s.outputId&&outputSupported())await audio.setSinkId(s.outputId);
       await audio.audioWorklet.addModule("/capture.js");
       if(s!==run)throw Error("Conversation already ended.");
+      s.awaitingResumeMic=true;
       stream=await microphone(s.inputId);
+      s.awaitingResumeMic=false;
       if(s!==run)throw Error("Conversation already ended.");
       if(audio.sampleRate<16000)throw Error("This device’s microphone sample rate is not supported.");
       attachCapture(s,audio,stream);
@@ -833,9 +847,21 @@
       hold.focus();
     }catch(e){
       cancel();
-      if(s===run)stopRun("Couldn’t resume. Microphone off. "+e.message);
+      if(s===run)stopRun(s.awaitingResumeMic
+        ?"Couldn’t resume. "+startMicError(e)+" Start a new conversation when ready."
+        :"Couldn’t resume. Microphone off. Check local services, then start a new conversation.");
     }finally{
+      s.awaitingResumeMic=false;
       if(cancelPendingCapture===cancel)cancelPendingCapture=null;
+      const closed=await s.resumeClose;
+      busy=false;emit("opening",false);
+      const sameView=revision===viewRevision||s.resumeDismissRevision===viewRevision;
+      refresh(sameView);
+      if(!run&&sameView){
+        if(closed===false)show("Mic off","Microphone off. The paired host couldn’t confirm the close. Check local services before starting a new conversation.");
+        else if(s.resumeDismissRevision===viewRevision)
+          show("Mic off","Conversation ended. Microphone off. You can start a new conversation.");
+      }
     }
   };
   reviewForm.onsubmit=async event=>{
