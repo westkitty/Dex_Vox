@@ -18,7 +18,7 @@ function gate(){
   }};
 }
 
-async function check(browser,fixture,width){
+async function check(browser,fixture,width,closeScope){
   const page=await browser.newPage({viewport:{width,height:850}});page.setDefaultTimeout(8500);
   const errors=[],writes=[],actualRenders=[];
   const old=gate(),oldDone=gate(),closed=gate(),closedDone=gate();
@@ -121,18 +121,36 @@ async function check(browser,fixture,width){
     assert.equal(await page.evaluate(()=>rehearsalStarts),1,"Saving or rendering newer audio cannot auto-play it.");
     await render.press("Enter");
     await closed.seen();
-    await summary.press("Enter");
+    // Native details may coalesce toggle notifications from these two real
+    // activations; a previously closed render must not outlive either scope.
+    const affected=closeScope==="rehearsal"?summary:closeScope==="profile"
+      ? page.getByText("Edit this character’s private profile",{exact:true})
+      : page.locator("#liveSettings > summary");
+    const toggled=await affected.evaluate(control=>{
+      const detail=control.parentElement;
+      control.click();
+      const closed=!detail.open;
+      control.click();
+      return {closed,reopened:detail.open};
+    });
+    assert.deepEqual(toggled,{closed:true,reopened:true});
     closed.release();await closedDone.seen();
-    await summary.press("Enter");
     await page.waitForFunction(()=>!document.querySelector("#pronunciationRehearsal button").disabled);
     assert(await player.isHidden(),"A response from the closed rehearsal must not reappear.");
     assert(await player.evaluate(p=>p.paused&&!p.hasAttribute("src")));
     assert.equal(await input.inputValue(),line);
+    assert.equal(actualRenders.length,4,"Reopening must not automatically retry a dismissed render.");
+    const explicitLatest=requested();
+    await render.press("Enter");await explicitLatest;await ready.waitFor();
+    assert.deepEqual(actualRenders,[spokenOld,spokenNew,spokenOld,spokenOld,spokenOld]);
+    assert(await player.evaluate(p=>p.paused&&p.hasAttribute("src")),
+      "A newer explicitly requested rehearsal must survive the previous closure.");
+    assert.equal(await page.evaluate(()=>rehearsalStarts),1,"New rendering may not automatically play audio.");
     assert.equal(await page.evaluate(()=>micOpens),0);
     assert.deepEqual(writes,[]);
     assert.deepEqual(errors,[]);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
-    return {width,failedSaveKeptValidPlayback:true,oldAndNewSavedRulesUsed:true,obsoletePlayerRevoked:true,lateReceiptDiscarded:true,
+    return {width,closeScope,newerExplicitRequestSurvived:true,failedSaveKeptValidPlayback:true,oldAndNewSavedRulesUsed:true,obsoletePlayerRevoked:true,lateReceiptDiscarded:true,
       manualPlayOnly:true,noMicAssignmentOrApproval:true};
   }finally{old.release();closed.release();await page.close();}
 }
@@ -150,7 +168,9 @@ async function check(browser,fixture,width){
     browser=await chromium.launch({executablePath:helper?await helper.executablePath():process.env.CHROMIUM,
       args:[...(helper?.args??[]),"--no-sandbox","--mute-audio"]});
     const result=[];
-    for(const width of [1120,390])result.push(await check(browser,fixture,width));
+    for(const [width,scope] of [[1120,"rehearsal"],[390,"profile"],[720,"settings"]]){
+      result.push(await check(browser,fixture,width,scope));
+    }
     console.log(JSON.stringify({syntheticFixtureOnly:true,pronunciationRehearsal:result}));
   }finally{
     if(browser)await browser.close();

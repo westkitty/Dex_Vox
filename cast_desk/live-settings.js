@@ -356,14 +356,28 @@
       ?"Pronunciations changed. Waiting for the old render to finish; it won’t play."
       :"Pronunciations changed. Render this line again.";
   }
-  const rehearsalVisible=()=>rehearsal.open&&details.open&&byId("liveSettings").open&&!byId("talkView").hidden;
+  const rehearsalSettings=byId("liveSettings");
+  const retireClosedRehearsal=records=>{
+    // Opening sets a boolean attribute that was absent; closing removes an
+    // attribute that was present. Unlike `toggle`, these records preserve
+    // the close even when the same disclosure reopens before delivery.
+    if(records.some(record=>record.oldValue!==null))clearRehearsal();
+  };
+  const rehearsalScopes=new MutationObserver(retireClosedRehearsal);
+  for(const container of [rehearsal,details,rehearsalSettings]){
+    rehearsalScopes.observe(container,{attributes:true,attributeFilter:["open"],attributeOldValue:true});
+  }
+  const drainRehearsalClosures=()=>retireClosedRehearsal(rehearsalScopes.takeRecords());
+  const rehearsalVisible=()=>rehearsal.open&&details.open&&rehearsalSettings.open&&!byId("talkView").hidden;
   const rehearsalButton=button(rehearsal,"Render a rehearsal",async()=>{
+    drainRehearsalClosures();
     const speaker=character,line=rehearsalInput.value;
     if(!rehearsalVisible()||!speaker||!line.trim()||rehearsing||session||textRun||voiceStarting||textStarting)return;
     clearRehearsal();const epoch=rehearsalEpoch;
     rehearsing=true;syncRehearsal();rehearsalStatus.textContent="Rendering with the assigned voice…";
     try{
       const result=await api("profile/pronunciation-rehearsal",{speaker,text:line});
+      drainRehearsalClosures();
       if(epoch!==rehearsalEpoch||speaker!==character||!rehearsalVisible())return;
       if(typeof result.wav!=="string"||result.wav.length>5_592_408)throw Error("The audio was not confirmed.");
       const bytes=Uint8Array.from(atob(result.wav),char=>char.charCodeAt(0));
@@ -372,14 +386,13 @@
       rehearsalText.hidden=false;rehearsalPlayer.src=rehearsalUrl;rehearsalPlayer.hidden=false;
       rehearsalStatus.textContent="Ready to listen · "+result.voice;
     }catch(error){
+      drainRehearsalClosures();
       if(epoch===rehearsalEpoch&&rehearsalVisible())rehearsalStatus.textContent=error.message;
     }finally{rehearsing=false;syncRehearsal();}
   });
   rehearsalButton.disabled=true;
   rehearsal.append(rehearsalStatus,rehearsalText,rehearsalPlayer);
   rehearsalInput.oninput=()=>{clearRehearsal();syncRehearsal();};
-  const clearWhenClosed=e=>{if(!e.currentTarget.open)clearRehearsal();};
-  for(const container of [rehearsal,details,byId("liveSettings")])container.addEventListener("toggle",clearWhenClosed);
   window.addEventListener("vox:away",()=>clearRehearsal(true));
   window.addEventListener("pagehide",()=>clearRehearsal(true));
   const recapSearch=field(details,"Find a saved recap","input","recapSearch");recapSearch.type="search";
