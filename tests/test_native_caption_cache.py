@@ -11,6 +11,7 @@ from unittest.mock import Mock, patch
 from cast_desk.native_caption_cache import CacheModelLease, CaptionCacheError, model_sources
 from cast_desk.native_caption_host import CONFIG_PIN, ENABLE, WEIGHTS_PIN, configured_native_caption_host
 from cast_desk.studio import Problem
+from scripts.native_caption_integration_lab import inspect_model
 
 
 class NativeCaptionCacheTests(unittest.TestCase):
@@ -60,6 +61,70 @@ class NativeCaptionCacheTests(unittest.TestCase):
         lease.close()
         self.assertEqual(list(self.temp.iterdir()),[])
 
+    def _shared_weights(self):
+        entry=self.sources["weights.npz"]
+        shared=self.blobs.parent.parent/"blobs"/entry.name[:2]/entry.name
+        shared.parent.mkdir(parents=True)
+        entry.rename(shared)
+        os.chmod(shared,0o444)
+        entry.symlink_to("../../blobs/"+entry.name[:2]+"/"+entry.name)
+        return entry,shared
+
+    def test_exact_installed_two_hop_graph_is_private_and_pin_verified(self):
+        entry,shared=self._shared_weights()
+        report=inspect_model(self.model,config_sha256=self.pins["config.json"],
+                             weights_sha256=self.pins["weights.npz"])
+        self.assertEqual(report["outcome"],"requires_regular_staging")
+        self.assertEqual(report["assets"]["weights.npz"],{"shape":"shared_snapshot_link","pin_verified":True})
+        self.assertNotIn(shared.name,str(report))
+        self.assertNotEqual(shared.name,self.pins["weights.npz"],"Object identity differs from content digest")
+        self.assertEqual(model_sources(self.model)[0]["weights.npz"],shared)
+        lease=self.stage()
+        lease.close()
+        self.assertTrue(entry.is_symlink())
+        self.assertEqual(stat.S_IMODE(shared.stat().st_mode),0o444)
+        self.assertEqual(list(self.temp.iterdir()),[])
+
+    def test_foreign_link_owner_or_terminal_cannot_be_admitted(self):
+        _,shared=self._shared_weights()
+        with patch("cast_desk.native_caption_cache.os.getuid",return_value=shared.stat().st_uid+1):
+            with self.assertRaisesRegex(CaptionCacheError,"link owner"):
+                self.stage()
+            self.assertEqual(inspect_model(self.model)["outcome"],"unsupported_layout")
+        # Exercise terminal owner independently without requiring chown.
+        original=Path.lstat
+        fake=Mock(wraps=shared.lstat())
+        fake.st_mode=shared.lstat().st_mode
+        fake.st_uid=shared.lstat().st_uid+1
+        with patch.object(Path,"lstat",lambda path:fake if path==shared else original(path)):
+            with self.assertRaisesRegex(CaptionCacheError,"blob owner"):
+                self.stage()
+        self.clone.assert_not_called()
+
+    def test_shard_and_filename_mismatch_or_race_fail_closed(self):
+        entry,shared=self._shared_weights()
+        exact="../../blobs/"+entry.name[:2]+"/"+entry.name
+        for target in ("../../blobs/ab/"+entry.name, "../../blobs/"+entry.name[:2]+"/"+("a"*64),
+                       str(shared), "../../blobs/"+entry.name):
+            with self.subTest(target=target):
+                entry.unlink()
+                entry.symlink_to(target)
+                with self.assertRaises(CaptionCacheError):
+                    self.stage()
+        entry.unlink()
+        entry.symlink_to(exact)
+
+        def replace_repolink(source,destination,name):
+            self.write_double(source,destination,name)
+            if name=="weights.npz":
+                entry.unlink()
+                entry.symlink_to(exact)
+
+        self.clone.side_effect=replace_repolink
+        with self.assertRaisesRegex(CaptionCacheError,"cache changed"):
+            self.stage()
+        self.assertEqual(list(self.temp.iterdir()),[])
+
     def test_foreign_link_alias_alternate_safetensors_and_chained_blob_rejected(self):
         link=self.model/"weights.npz"
         blob=self.sources["weights.npz"]
@@ -105,6 +170,7 @@ class NativeCaptionCacheTests(unittest.TestCase):
         self.assertEqual(list(self.temp.iterdir()),[])
 
     def test_host_passive_default_then_stage_on_open_remove_after_close(self):
+        self._shared_weights()
         env={ENABLE:"1",CONFIG_PIN:self.pins["config.json"],WEIGHTS_PIN:self.pins["weights.npz"]}
         base="cast_desk.native_caption_host."
         with patch(base+"platform.system",return_value="Darwin"), \

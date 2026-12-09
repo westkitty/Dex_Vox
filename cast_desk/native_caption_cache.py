@@ -3,6 +3,7 @@
 The resident worker never sees the canonical symlinks and its existing sandbox
 and independent model checks remain unchanged.
 """
+from dataclasses import dataclass
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ from tempfile import TemporaryDirectory
 LIMITS = {"config.json": 64 * 1024, "weights.npz": 1024 ** 3}
 _HEX = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})\Z")
 _CACHE_LINK = re.compile(r"\.\./\.\./blobs/([a-f0-9]{40}|[a-f0-9]{64})\Z")
+_SHARED_LINK = re.compile(r"\.\./\.\./blobs/([a-f0-9]{2})/([a-f0-9]{64})\Z")
 _DIGEST = re.compile(r"[a-f0-9]{64}\Z")
 _FILE_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 _LOCKED_FLAGS = sum(getattr(stat, flag, 0) for flag in (
@@ -29,29 +31,78 @@ def _bounded_regular(info, maximum):
     return stat.S_ISREG(info.st_mode) and 0 < info.st_size <= maximum
 
 
-def model_sources(root):
-    """Passive shape only, accepting no link outside the selected cache repo."""
-    if (not root.is_absolute() or root.resolve(strict=True) != root or not root.is_dir()
-            or os.path.lexists(root/"weights.safetensors")):
-        raise CaptionCacheError("Unsupported local caption model layout.")
-    sources={}
-    linked=False
-    for name, maximum in LIMITS.items():
-        source=root/name
+def _stamp(info):
+    return (info.st_dev,info.st_ino,info.st_mode,info.st_uid,info.st_nlink,info.st_size,
+            info.st_mtime_ns,info.st_ctime_ns,getattr(info,"st_flags",0))
+
+
+@dataclass(frozen=True)
+class ModelAsset:
+    path: Path
+    shape: str
+    terminal: tuple
+    links: tuple
+
+
+def _owner_link(path,info):
+    if info.st_uid!=os.getuid() or path.parent.resolve(strict=True)!=path.parent:
+        raise CaptionCacheError("Unsupported local caption cache link owner or parent.")
+    target=os.readlink(path)
+    stamp=_stamp(info)
+    if _stamp(path.lstat())!=stamp:
+        raise CaptionCacheError("The local caption cache changed.")
+    return target,(path,stamp)
+
+
+def resolve_model_asset(root,name,maximum):
+    source=root/name
+    info=source.lstat()
+    shape="regular"
+    links=[]
+    if stat.S_ISLNK(info.st_mode):
+        shape="snapshot_link"
+        target,owner_stamp=_owner_link(source,info)
+        links.append(owner_stamp)
+        target=_CACHE_LINK.fullmatch(target)
+        if root.parent.name!="snapshots" or not _HEX.fullmatch(root.name) or target is None:
+            raise CaptionCacheError("Unsupported local caption cache link.")
+        object_id=target[1]
+        repo=root.parent.parent
+        source=repo/"blobs"/object_id
+        if source.parent.resolve(strict=True)!=source.parent:
+            raise CaptionCacheError("Unsupported local caption cache blob parent.")
         info=source.lstat()
         if stat.S_ISLNK(info.st_mode):
-            linked=True
-            target=_CACHE_LINK.fullmatch(os.readlink(source))
-            if root.parent.name!="snapshots" or not _HEX.fullmatch(root.name) or target is None:
-                raise CaptionCacheError("Unsupported local caption cache link.")
-            source=root.parent.parent/"blobs"/target[1]
-            if source.resolve(strict=True)!=source:
-                raise CaptionCacheError("Unsupported local caption cache blob.")
+            # Only the installed repo-blob → shared sibling sharded store
+            # graph is allowed. The object ID is not the content checksum.
+            shared,owner_stamp=_owner_link(source,info)
+            links.append(owner_stamp)
+            target=_SHARED_LINK.fullmatch(shared)
+            if target is None or target[2]!=object_id or target[1]!=object_id[:2]:
+                raise CaptionCacheError("Unsupported shared caption cache link.")
+            source=repo.parent/"blobs"/target[1]/object_id
+            if source.parent.resolve(strict=True)!=source.parent:
+                raise CaptionCacheError("Unsupported shared caption cache parent.")
             info=source.lstat()
-        if not _bounded_regular(info,maximum):
-            raise CaptionCacheError("Unsupported local caption model file.")
-        sources[name]=source
-    return sources,linked
+            shape="shared_snapshot_link"
+        if info.st_uid!=os.getuid():
+            raise CaptionCacheError("Unsupported local caption cache blob owner.")
+    if not _bounded_regular(info,maximum):
+        raise CaptionCacheError("Unsupported local caption model file.")
+    return ModelAsset(source,shape,_stamp(info),tuple(links))
+
+
+def _model_assets(root):
+    if (not root.is_absolute() or root.resolve(strict=True)!=root or not root.is_dir()
+            or os.path.lexists(root/"weights.safetensors")):
+        raise CaptionCacheError("Unsupported local caption model layout.")
+    return {name:resolve_model_asset(root,name,maximum) for name,maximum in LIMITS.items()}
+
+
+def model_sources(root):
+    """Passive layout read, sharing the same bounded graph as lease admission."""
+    assets=_model_assets(root)
+    return {name:asset.path for name,asset in assets.items()},any(asset.links for asset in assets.values())
 
 
 def _clone_apfs(source_fd, directory_fd, name):
@@ -100,8 +151,8 @@ class CacheModelLease:
         if set(pins)!=set(LIMITS) or not all(_DIGEST.fullmatch(pin) for pin in pins.values()):
             raise CaptionCacheError("Both local caption model digests are required.")
         _check_stop(stop)
-        sources,linked=model_sources(root)
-        if not linked:
+        assets=_model_assets(root)
+        if not any(asset.links for asset in assets.values()):
             raise CaptionCacheError("Temporary staging is only for verified cache links.")
         # Pass an explicit directory so tempfile does not probe candidates by
         # creating files outside the directory being leased.
@@ -118,12 +169,18 @@ class CacheModelLease:
                     raise CaptionCacheError("Private caption scratch is not owner-only.")
                 for name,maximum in LIMITS.items():
                     _check_stop(stop)
-                    with os.fdopen(os.open(sources[name],_FILE_FLAGS),"rb") as source:
+                    asset=assets[name]
+                    with os.fdopen(os.open(asset.path,_FILE_FLAGS),"rb") as source:
                         info=os.fstat(source.fileno())
-                        if not _bounded_regular(info,maximum) or getattr(info,"st_flags",0) & _LOCKED_FLAGS:
+                        if (not _bounded_regular(info,maximum) or _stamp(info)!=asset.terminal
+                                or getattr(info,"st_flags",0) & _LOCKED_FLAGS):
                             raise CaptionCacheError("The local caption cache changed.")
                         cloner(source.fileno(),directory_fd,name)
+                        if _stamp(os.fstat(source.fileno()))!=asset.terminal:
+                            raise CaptionCacheError("The local caption cache changed.")
                     _hash_clone(directory_fd,name,maximum,pins[name],stop)
+                if _model_assets(root)!=assets:
+                    raise CaptionCacheError("The local caption cache changed.")
                 _check_stop(stop)
             finally:
                 os.close(directory_fd)

@@ -19,7 +19,7 @@ class NativeCaptionAcceptanceLabTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             root=Path(folder).resolve()
             repo=root/"private-fixture-cache"
-            model=repo/"snapshots"/"owned-fixture-revision"
+            model=repo/"snapshots"/("a"*40)
             model.mkdir(parents=True)
             blobs=repo/"blobs"
             blobs.mkdir()

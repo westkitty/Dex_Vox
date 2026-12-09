@@ -24,7 +24,9 @@ import base64
 
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.incremental_asr import FRAME_BYTES
-from cast_desk.native_caption_cache import CacheModelWorker, model_sources
+from cast_desk.native_caption_cache import (
+    CacheModelWorker, CaptionCacheError, model_sources, resolve_model_asset,
+)
 from cast_desk.native_caption_host import CONFIG_PIN, ENABLE, WEIGHTS_PIN
 from cast_desk.server import App, Handler
 from cast_desk.studio import Studio
@@ -33,7 +35,6 @@ from scripts import mlx_hardware_acceptance as pinned
 
 _HEADER = "X-Dex-Caption-Integration-Lab"
 _DIGEST = re.compile(r"[a-f0-9]{64}\Z")
-_BLOB = re.compile(r"(?:[a-f0-9]{40}|[a-f0-9]{64})\Z")
 _LIMITS = {"config.json":64 * 1024, "weights.npz":1024 ** 3}
 
 
@@ -42,39 +43,20 @@ class AcceptanceError(RuntimeError):
 
 
 def _inspect_asset(root, name, maximum, digest):
-    path = root/name
     try:
-        info = path.lstat()
+        asset=resolve_model_asset(root,name,maximum)
     except FileNotFoundError:
         return {"shape":"missing","pin_verified":False}
-    if stat.S_ISLNK(info.st_mode):
-        shape="snapshot_link"
-        pieces=Path(os.readlink(path)).parts
-        # Report eligibility only; never configure the native product to follow
-        # a symlink. Restrict inspection to the expected sibling cache blob.
-        if (root.parent.name!="snapshots" or len(pieces)!=4 or pieces[:3]!=("..","..","blobs")
-                or not _BLOB.fullmatch(pieces[-1])):
-            return {"shape":"unsupported_link","pin_verified":False}
-        path=root.parent.parent/"blobs"/pieces[-1]
+    except (OSError,RuntimeError):
+        return {"shape":"unsupported_layout","pin_verified":False}
+    result={"shape":asset.shape,"pin_verified":False}
+    if digest is not None:
         try:
-            if path.resolve(strict=True)!=path:
-                return {"shape":"unsupported_link","pin_verified":False}
-            info=path.lstat()
-        except FileNotFoundError:
-            return {"shape":"missing_blob","pin_verified":False}
-    elif stat.S_ISREG(info.st_mode):
-        shape="regular"
-    else:
-        return {"shape":"unsupported_file","pin_verified":False}
-    if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= maximum:
-        return {"shape":"unsupported_file","pin_verified":False}
-    if digest is None:
-        return {"shape":shape,"pin_verified":False}
-    try:
-        pinned._scan(path,digest,maximum)
-    except (OSError, ValueError):
-        return {"shape":shape,"pin_verified":False}
-    return {"shape":shape,"pin_verified":True}
+            pinned._scan(asset.path,digest,maximum)
+            result["pin_verified"]=resolve_model_asset(root,name,maximum)==asset
+        except (OSError,ValueError,CaptionCacheError):
+            pass
+    return result
 
 
 def inspect_model(path, *, config_sha256=None, weights_sha256=None):
@@ -90,9 +72,9 @@ def inspect_model(path, *, config_sha256=None, weights_sha256=None):
     assets={name:_inspect_asset(model,name,limit,pins[name]) for name,limit in _LIMITS.items()}
     shape={row["shape"] for row in assets.values()}
     alternative=os.path.lexists(model/"weights.safetensors")
-    if alternative or not shape <= {"regular","snapshot_link"}:
+    if alternative or not shape <= {"regular","snapshot_link","shared_snapshot_link"}:
         outcome="unsupported_layout"
-    elif "snapshot_link" in shape:
+    elif shape & {"snapshot_link","shared_snapshot_link"}:
         outcome="requires_regular_staging"
     elif not all(row["pin_verified"] for row in assets.values()):
         outcome="regular_layout_pins_unverified"
