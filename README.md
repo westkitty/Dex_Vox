@@ -6,9 +6,9 @@ Tiger was the original pilot character. The public code includes no approved Tig
 
 ## Open the current Dex Vox app
 
-Use **Dex Vox** in the MacBook Dock. It opens the Voice Chamber in Brave and connects to the existing Apple Silicon host over SSH. If the Dock icon is missing but the app is installed, open `~/Applications/Dex Vox.app` in Finder. Do not build the older pilot below to fix the current installation.
+Use **Dex Vox** in the MacBook Dock. It opens the Voice Chamber in a standalone Brave app window, not as a browser tab. In the paired installation, the app connects over SSH: the model, recognition, and synthesis run on the existing Apple Silicon host, not on the MacBook. If the Dock icon is missing but Dex Vox is installed, open `~/Applications/Dex Vox.app` in Finder. Do not build the older pilot below to fix the current installation.
 
-- **Chat by text** uses the selected local model. It does not need a voice, a microphone, or a new model download.
+- **Chat by text** uses the selected model on the paired host. It does not need a voice, a microphone, or a new model download. If the model check fails, your message stays in **Recover failed message**. The app never resends it automatically or changes to another model.
 - **Start conversation** uses the character's exact assigned voice. If the button is unavailable, select **Set up voice** for that character or open **Check local services**. A model showing **Available** has passed a local metadata check, not a live conversation test. If it doesn't support chat or runs remotely, select an installed local chat model under **Conversation model**.
 - **Recording Desk → Signature references** lets you listen to and save an exact imported take by name. It does not change the speaking voice.
 - **Live Talk → Compare two characters** gives two characters the same cue with the mic off. Choose which reply worked better, then see the names.
