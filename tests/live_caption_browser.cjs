@@ -20,6 +20,7 @@ function deferred() {
   return {promise, resolve};
 }
 async function watch(page, url) {
+  page.setDefaultTimeout(12000);
   const calls = [], frames = [], errors = [];
   page.on("pageerror", error => errors.push(error.message));
   page.on("request", request => {
@@ -100,6 +101,7 @@ async function approvedFinalOnly(browser, url) {
   const page = await browser.newPage({viewport:{width:390,height:720}});
   try {
     const trace = await watch(page, url);
+    await page.locator("#liveNoHistory").check();
     await page.locator("#liveCaptionPreview").check();
     await page.getByRole("button", {name:"Start conversation", exact:true}).click();
     await page.locator("#liveCaptionDraft").waitFor();
@@ -149,6 +151,7 @@ async function staleResponse(browser, url, stop) {
         sent.resolve();
       } else await route.fulfill({response});
     });
+    await page.locator("#liveNoHistory").check();
     await page.locator("#liveCaptionPreview").check();
     await page.getByRole("button", {name:"Start conversation", exact:true}).click();
     assert(await Promise.race([intercepted.promise.then(() => true), page.waitForTimeout(8000).then(() => false)]),
