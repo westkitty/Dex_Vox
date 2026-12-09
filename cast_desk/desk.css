@@ -16,7 +16,7 @@ button:hover:not(:disabled){background:#30313a;border-color:var(--gold)}button:d
 .workspace-nav button{padding:4px .62rem;line-height:1.15;border-color:transparent;background:transparent;color:var(--muted);font-size:.95rem;overflow-wrap:anywhere}
 .workspace-nav button[aria-pressed=true]{border-bottom:2px solid var(--gold);background:var(--raised);color:var(--ink);font-weight:700}
 main{max-width:1170px;margin:auto;padding:1.6rem 2rem 6rem}#notice{color:var(--gold);margin-bottom:1rem}#notice:empty{margin:0}.intro{margin-bottom:1.65rem}.intro h2{font-size:3.3rem}.intro p{color:var(--muted);margin-top:.5rem;max-inline-size:64ch;text-wrap:pretty}#liveStatus{color:var(--muted);margin:.75rem 0 1.15rem;min-height:2em;line-height:1.4}
-.chamber{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(18rem,1fr);border:1px solid var(--line);border-radius:var(--radius);background:var(--stone);min-height:357px}
+.chamber{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(18rem,1fr);border:1px solid var(--line);border-radius:var(--radius);background:var(--stone);padding:8px;min-height:357px}
 .channel-work,.chamber-side{min-inline-size:0;overflow-wrap:anywhere}
 .channel-work>:is(#speechReview,#textConversation){margin-inline:1.4rem}
 .chamber-side{background:#1e2027;border-inline-start:1px solid var(--line);border-start-end-radius:calc(var(--radius) - 1px);border-end-end-radius:calc(var(--radius) - 1px)}
