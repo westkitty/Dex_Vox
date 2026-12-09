@@ -241,6 +241,7 @@ function line(l){
   const draft=scriptDrafts.get(key);
   const input=node("textarea");input.value=draft?.text?.value??l.text;input.maxLength=700;input.setAttribute("aria-label","Dialogue for line "+(l.ord+1));
   const selected=l.takes.find(t=>t.id===l.active&&t.playable);
+  const measurement=selected?takeCheck(selected,current.id):null;
   const info=node("p",sec(l.start_sample)+" start · "+(selected?sec(selected.n)+" · "+selected.source+" · SHA "+selected.sha.slice(0,12):(l.active?"This take cannot play. Import a WAV or render a replacement with an approved voice.":"No take yet. Import a WAV or render with an approved voice.")));
   info.className="line-meta";wrap.append(input,info);
   const row=node("div");row.className="actions";wrap.append(row);
@@ -260,7 +261,17 @@ function line(l){
   if(l.takes.filter(t=>t.playable).length>1){
     const sel=node("select");sel.setAttribute("aria-label","Select take for line "+(l.ord+1));
     l.takes.forEach((t,i)=>{if(t.playable)option(sel,t.id,"Take "+(i+1)+" · "+t.source);});sel.value=l.active;
-    sel.onchange=async()=>{try{if(busy){sel.value=l.active;return;}await request("/api/select",{line_id:l.id,take_id:sel.value});await show();notice("Previous take restored.");}catch(e){err(e);}};row.append(sel);
+    sel.onchange=async()=>{
+      if(busy){sel.value=l.active;return;}
+      measurement?.clearForSelection("Changing the selected take…");
+      try{
+        await request("/api/select",{line_id:l.id,take_id:sel.value});
+        await show();notice("Previous take restored.");
+      }catch(e){
+        measurement?.clearForSelection("Refresh the scene before measuring this selection.");
+        err(e);
+      }
+    };row.append(sel);
   }
   const file=node("input");file.type="file";file.accept=".wav,audio/wav";file.className="file";file.hidden=true;row.append(file);
   button("Import WAV",async()=>file.click());
@@ -315,27 +326,42 @@ function line(l){
   editButton("Duplicate script only","duplicate",current.lines.length>=24);
   editButton("Remove from scene","remove");
   wrap.append(edits);
-  if(selected)wrap.append(takeCheck(selected),checkWording(l,selected,current.id,current.edit_revision),finishingControls(l,selected));
+  if(selected)wrap.append(measurement.panel,checkWording(l,selected,current.id,current.edit_revision),finishingControls(l,selected));
   if(draft)edits.open=true;
   syncDraft();
   return wrap;
 }
-function takeCheck(take){
+function takeCheck(take,scene){
   const panel=node("details");panel.className="secondary";
   panel.append(node("summary","Check selected audio"));
-  const status=node("p","Measures the original take. No audio is changed.");
+  const neutral="Measures the original take. No audio is changed.";
+  const status=node("p",neutral);
   status.className="hint";status.setAttribute("role","status");
   const result=node("dl");result.className="service-readout";result.hidden=true;
   const notes=node("p","Full-scale samples can indicate clipping. RMS is signal level, not perceived loudness. Listen to judge the performance.");
   notes.className="hint";notes.hidden=true;
   const check=node("button","Measure this take");check.type="button";
+  let active=null,selectionMessage="";
+  const inView=()=>panel.isConnected&&panel.open&&!$("#sceneView").hidden
+    &&$("#scenes").value===scene&&!selectionMessage;
+  function reset(){
+    active?.abort();active=null;
+    result.replaceChildren();result.hidden=true;notes.hidden=true;
+    status.textContent=selectionMessage||neutral;check.disabled=!!selectionMessage;
+  }
+  function clearForSelection(message){selectionMessage=message;reset();}
+  panel.addEventListener("toggle",()=>{if(!panel.open)reset();});
   check.onclick=async()=>{
-    check.disabled=true;result.hidden=true;notes.hidden=true;
+    if(!inView()||active)return;
+    const controller=active=new AbortController();
+    const currentMeasurement=()=>active===controller&&inView();
+    check.disabled=true;result.replaceChildren();result.hidden=true;notes.hidden=true;
     status.textContent="Measuring duration, levels and quiet sections…";
     try{
-      const m=await request("/api/take/measure",{take_id:take.id,sha256:take.sha},AbortSignal.timeout(8000));
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(8000)]);
+      const m=await request("/api/take/measure",{take_id:take.id,sha256:take.sha},signal);
+      if(!currentMeasurement())return;
       if(m.sha256!==take.sha||m.schema!==1)throw Error("The take could not be confirmed. Refresh the scene.");
-      if(!panel.isConnected)return;
       const ms=samples=>Math.round(samples*1000/m.sample_rate)+" ms";
       const level=x=>x==null?"Silent":x.toFixed(2)+" dBFS";
       const entries=[
@@ -348,11 +374,17 @@ function takeCheck(take){
       result.replaceChildren(...entries.flatMap(([name,value])=>[node("dt",name),node("dd",value)]));
       result.hidden=false;notes.hidden=false;
       status.textContent="Measured original take "+take.sha.slice(0,12)+" · Quiet at or below "+m.silence_threshold_dbfs+" dBFS RMS in 10 ms windows.";
-    }catch(error){if(panel.isConnected)status.textContent=error.message;}
-    finally{check.disabled=false;}
+    }catch(error){if(currentMeasurement())status.textContent=error.message;}
+    finally{
+      if(active===controller){
+        active=null;
+        if(!inView())reset();
+        else check.disabled=false;
+      }
+    }
   };
   panel.append(check,status,result,notes);
-  return panel;
+  return {panel,clearForSelection};
 }
 function checkWording(line,take,scene,revision){
   const panel=node("details");panel.className="secondary";
