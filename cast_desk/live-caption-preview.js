@@ -17,16 +17,16 @@
     constructor({request,session,currentTurn,current,display}) {
       Object.assign(this,{request,session,currentTurn,current,display});
       this.scope=null;
+      this.retiring=null;
     }
     valid(scope){return this.scope===scope&&this.current();}
     begin(settled) {
       if(this.scope)return this.scope;
       const scope={sequence:0,offset:0,wanted:0,requested:0,frames:null,sealed:false,running:null,timer:null,fault:false};
       this.scope=scope;
-      scope.ready=Promise.resolve(settled).then(async()=>{
+      scope.ready=Promise.all([settled,this.retiring]).then(async()=>{
         if(!this.valid(scope))return null;
         const turn=this.currentTurn(), r=await this.request("caption-begin",{session:this.session,turn});
-        if(!this.valid(scope))return null;
         if(r?.turn!==turn||!token(r.capture)||r.offset!==0||r.frame_bytes!==640||
            r.max_batch_frames!==15||r.max_prefix_frames!==175)throw Error("Invalid live caption receipt.");
         return {session:this.session,turn,capture:r.capture};
@@ -111,6 +111,19 @@
         const next=await fresh.ready;
         return this.valid(fresh)?next:null;
       } catch { return null; }
+    }
+    mute() {
+      const scope=this.scope;
+      // The completed turn already owns its receipt and PCM. Mute only
+      // discards input that has not crossed the end-of-turn boundary.
+      if(!scope||scope.sealed)return;
+      this.clear();
+      const retirement=scope.ready.then(receipt=>{
+        if(receipt&&this.current())return this.request("caption-cancel",receipt);
+      }).catch(()=>{}).finally(()=>{
+        if(this.retiring===retirement)this.retiring=null;
+      });
+      this.retiring=retirement;
     }
     clear() {
       const scope=this.scope;

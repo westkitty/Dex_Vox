@@ -48,9 +48,14 @@ async function watch(page, url) {
         const descriptor=Object.getOwnPropertyDescriptor(MessagePort.prototype,"onmessage");
         Object.defineProperty(this.port,"onmessage",{
           get:()=>descriptor.get.call(this.port),
-          set:handler=>descriptor.set.call(this.port,typeof handler==="function"
-            ?event=>{if(!window.fixturePauseFrames)handler.call(this.port,event);}
-            :handler),
+          set:handler=>{
+            window.fixtureFrame=typeof handler==="function"
+              ?sample=>handler.call(this.port,{data:new Int16Array(320).fill(sample)})
+              :null;
+            descriptor.set.call(this.port,typeof handler==="function"
+              ?event=>{if(!window.fixturePauseFrames)handler.call(this.port,event);}
+              :handler);
+          },
         });
       }
     };
@@ -243,6 +248,88 @@ async function staleResponse(browser, url, stop) {
   } finally { late.resolve(); await page.close(); }
 }
 
+async function muteCaptionTurn(browser,url,phase) {
+  const page=await browser.newPage({viewport:{width:1280,height:820}});
+  const begun=deferred(),release=deferred();
+  let first=null,firstGrantRequest;
+  try{
+    const trace=await watch(page,url);
+    await page.evaluate(()=>{window.fixturePauseFrames=true;});
+    await page.route("**/api/live/caption-begin",async route=>{
+      const response=await route.fetch();
+      if(!first&&response.ok()){
+        first=await response.json();
+        firstGrantRequest=route.request();
+        begun.resolve();
+        if(phase!=="collecting")await release.promise;
+      }
+      await route.fulfill({response});
+    });
+    await page.locator("#liveNoHistory").check();
+    await page.locator("#liveCaptionPreview").check();
+    await page.getByRole("button",{name:"Start conversation",exact:true}).click();
+    await page.waitForFunction(()=>typeof window.fixtureFrame==="function"&&fixtureStreams.length===1);
+    const phrase=()=>page.evaluate(()=>{for(let n=0;n<84;n++)fixtureFrame(9000);});
+    await phrase();
+    const timeout=()=>page.waitForTimeout(6000).then(()=>{throw Error("No fixture capture grant");});
+    await Promise.race([begun.promise,timeout()]);
+    if(phase==="collecting")await page.locator("#liveCaptionDraft").waitFor();
+    const finish=page.locator("#liveFinishTurn");
+    if(phase==="sealed"){
+      await finish.click();
+      await page.waitForFunction(()=>document.querySelector("#liveStatus").dataset.phase==="Transcribing");
+    }
+    const cancelled=phase!=="sealed"?page.waitForResponse(r=>action(r,"caption-cancel")):null;
+    const mute=page.locator("#liveMute");
+    await mute.click();
+    assert.equal(await mute.getAttribute("aria-pressed"),"true");
+    assert(await page.evaluate(()=>fixtureStreams[0].getAudioTracks().every(t=>!t.enabled)));
+    assert(await page.locator("#liveCaptionDraft").isHidden());
+    await phrase(); // rejected while the track is muted even if frames are delivered late
+    if(phase==="sealed"){
+      release.resolve();
+      await page.locator("#speechReviewText").waitFor();
+      assert.equal(trace.calls.filter(row=>row.name==="utterance").length,1);
+      assert.equal(trace.calls.find(row=>row.name==="utterance").body.capture,first.capture);
+      assert(!trace.calls.some(row=>row.name==="caption-cancel"||row.name==="close"));
+    }else{
+      // Start a replacement even while the revoked receipt may be on the wire.
+      await mute.click();
+      const next=page.waitForResponse(r=>action(r,"caption-begin")&&r.request()!==firstGrantRequest);
+      await phrase();
+      await finish.click();
+      release.resolve();
+      const closed=await (await cancelled).json();
+      assert.equal(closed.capture,first.capture);
+      assert.equal(closed.cancelled,true);
+      const fresh=await (await next).json();
+      assert.notEqual(fresh.capture,first.capture);
+      await page.locator("#speechReviewText").waitFor();
+      const sent=trace.calls.filter(row=>row.name==="utterance");
+      assert.equal(sent.length,1);
+      assert.equal(sent[0].body.capture,fresh.capture);
+    }
+    assert.equal(await page.locator("#speechReviewText").inputValue(),FINAL);
+    assert(!trace.calls.some(row=>row.name==="confirm-review"||row.name==="close"));
+    if(phase==="sealed"){
+      const discarded=page.waitForResponse(r=>action(r,"interrupt"));
+      await page.locator("#discardSpeechReview").click();
+      await discarded;
+      await page.locator("#speechReviewText").waitFor({state:"hidden"});
+      assert(await page.evaluate(()=>fixtureStreams[0].getAudioTracks().every(t=>!t.enabled)));
+      await mute.click();
+      await phrase();
+      await finish.click();
+      await page.locator("#speechReviewText").waitFor();
+      const sent=trace.calls.filter(row=>row.name==="utterance");
+      assert.equal(sent.length,2);
+      assert.notEqual(sent[1].body.capture,first.capture);
+    }
+    await end(page);
+    assert.deepEqual(trace.errors,[]);
+  }finally{release.resolve();await page.unrouteAll({behavior:"ignoreErrors"});await page.close();}
+}
+
 (async () => {
   const root = path.resolve(__dirname, "..");
   const proc = spawn(process.env.PYTHON || "python3", ["tests/live_caption_fixture.py"], {
@@ -261,6 +348,10 @@ async function staleResponse(browser, url, stop) {
         "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
         "--use-file-for-fake-audio-capture=" + fixture.wav],
     });
+    for(const phase of ["sealed","collecting","late grant"]){
+      await muteCaptionTurn(browser,fixture.url,phase);
+      console.log("PASS mute during "+phase+": exact caption receipt, fresh input, no unintended call end.");
+    }
     await readErrorDoesNotLeaveAnOldDraft(browser,fixture.url);
     await optionalAndExplicit(browser, fixture.url);
     await approvedFinalOnly(browser, fixture.url);

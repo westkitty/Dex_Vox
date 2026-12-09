@@ -938,7 +938,8 @@
     s.userMuted=!s.userMuted;
     for(const track of s.stream.getAudioTracks())track.enabled=!s.userMuted&&!s.waitReview;
     if(s.userMuted){
-      clearCapture(s);
+      s.caption?.mute();
+      clearCapture(s,true);
       if(!s.nodes.size)drawWave(null);
       meter.value=0;$("micLevelState").textContent="Muted";
     }else $("micLevelState").textContent=s.waitReview?"Mic paused":"Quiet";
