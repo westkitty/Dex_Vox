@@ -291,6 +291,167 @@ class PrefixWorkerTests(unittest.TestCase):
                 if final!="eof":
                     self.assertEqual(report.issues,(worker.PrefixCleanupIssue("final_drain",final),))
 
+    def test_native_process_creation_verification_uses_both_real_os_boundaries(self):
+        denied=PermissionError(errno.EPERM,"the fixture permission denial")
+        with patch.object(worker.os,"fork",side_effect=denied) as fork, \
+             patch.object(worker.os,"posix_spawn",side_effect=denied) as spawn, \
+             patch.object(worker.os,"waitpid") as reap:
+            worker._prove_no_descendants()
+            fork.assert_called_once_with()
+            spawn.assert_called_once()
+            self.assertEqual(spawn.call_args.args[:2],(
+                worker.sys.executable,(worker.sys.executable,"-I","-S","-B","-c","pass"),
+            ))
+            reap.assert_not_called()
+        with patch.object(worker.os,"fork",return_value=12340), \
+             patch.object(worker.os,"posix_spawn") as spawn, \
+             patch.object(worker.os,"waitpid") as reap:
+            with self.assertRaisesRegex(worker.PrefixWorkerError,"fork denial"):
+                worker._prove_no_descendants()
+            reap.assert_called_once_with(12340,0)
+            spawn.assert_not_called()
+        for result in (OSError(errno.EAGAIN,"cannot classify this as denied"),12341):
+            with patch.object(worker.os,"fork",side_effect=denied), \
+                 patch.object(worker.os,"posix_spawn",
+                              side_effect=result if isinstance(result,OSError) else None,
+                              return_value=result), \
+                 patch.object(worker.os,"waitpid") as reap:
+                with self.assertRaisesRegex(worker.PrefixWorkerError,"spawn denial"):
+                    worker._prove_no_descendants()
+                if isinstance(result,OSError):
+                    reap.assert_not_called()
+                else:
+                    reap.assert_called_once_with(12341,0)
+
+    def test_native_receipt_is_exact_bounded_and_never_writes_audio(self):
+        proc=Mock()
+        proc.stdout.fileno.return_value=42
+        for parts, accepted in (
+            ([worker._NATIVE_ADMISSION[:4],worker._NATIVE_ADMISSION[4:]],True),
+            ([b"configured but no actual proof"],False),
+            ([worker._NATIVE_ADMISSION[:4],b""],False),
+        ):
+            with self.subTest(accepted=accepted, parts=parts):
+                owned=worker._OwnedChild(proc)
+                owned.owned=True
+                with patch.object(worker.select,"select",return_value=([42],[],[])), \
+                     patch.object(worker.os,"read",side_effect=parts) as read, \
+                     patch.object(worker.os,"write") as write:
+                    if accepted:
+                        owned.verify_native_admission(Event(),monotonic()+1)
+                        self.assertEqual(read.call_args_list[1].args[1],len(worker._NATIVE_ADMISSION)-4)
+                    else:
+                        with self.assertRaises(worker.PrefixWorkerError):
+                            owned.verify_native_admission(Event(),monotonic()+1)
+                    write.assert_not_called()
+                    self.assertFalse(owned.no_descendants_verified,
+                                     "only the pinned parent admission may commit a verified receipt")
+
+    def test_native_admission_rechecks_pins_and_cancel_before_any_pcm(self):
+        phases=[]
+        proc=Mock(pid=54321,returncode=None)
+        proc.wait.side_effect=lambda **_:(setattr(proc,"returncode",-signal.SIGTERM) or -signal.SIGTERM)
+        saved=[]
+        candidate=worker._NativePrefixWorker(
+            ("fixture pinned launch",),{},
+            spawn=Mock(return_value=proc),validate=lambda:phases.append("validate"),
+            cleanup_observer=saved.append,
+        )
+        stop=Event()
+
+        def verified(_owned,_stop,_deadline):
+            phases.append("receipt")
+            stop.set()  # A command cancelled just as the trusted receipt arrives.
+
+        def drained(owned,_deadline):
+            owned.eof=True
+            return "eof"
+
+        def admit(owned):
+            owned.owned=True
+
+        with patch.object(worker._OwnedChild,"admit",admit), \
+             patch.object(worker._OwnedChild,"verify_native_admission",verified), \
+             patch.object(worker._OwnedChild,"_signal",return_value="sent") as signal_group, \
+             patch.object(worker._OwnedChild,"_discard",drained), \
+             patch.object(worker._OwnedChild,"exchange") as exchange:
+            self.assertEqual(candidate.recognize(self.pcm(1500),stop),"")
+            exchange.assert_not_called()
+        self.assertEqual(phases,["validate","receipt","validate"])
+        self.assertEqual([row.args[0] for row in signal_group.call_args_list],[signal.SIGTERM])
+        report,=saved
+        self.assertTrue(report.verified and report.no_descendants_verified)
+        self.assertEqual(report.sigkill,"not_needed_verified_single_child")
+
+    def test_native_receipt_with_changed_pins_never_uses_single_child_cleanup(self):
+        proc=Mock(pid=54321,returncode=None)
+        proc.wait.side_effect=lambda **_:(setattr(proc,"returncode",-signal.SIGTERM) or -signal.SIGTERM)
+        reports=[]
+        pins=Mock(side_effect=[None,worker.PrefixWorkerError("private pinned path changed")])
+        candidate=worker._NativePrefixWorker(("fixture pinned launch",),{},
+            spawn=Mock(return_value=proc),validate=pins,cleanup_observer=reports.append)
+
+        def admit(owned):
+            owned.owned=True
+        def drained(owned,_deadline):
+            owned.eof=True
+            return "eof"
+
+        with patch.object(worker._OwnedChild,"admit",admit), \
+             patch.object(worker._OwnedChild,"verify_native_admission"), \
+             patch.object(worker._OwnedChild,"_signal",return_value="sent") as signal_group, \
+             patch.object(worker._OwnedChild,"_discard",drained), \
+             patch.object(worker._OwnedChild,"exchange") as exchange:
+            with self.assertRaisesRegex(worker.PrefixWorkerError,"did not complete"):
+                candidate.recognize(self.pcm(1500),Event())
+            exchange.assert_not_called()
+        self.assertEqual([row.args[0] for row in signal_group.call_args_list],
+                         [signal.SIGTERM,signal.SIGKILL])
+        self.assertFalse(reports[0].no_descendants_verified)
+
+    def test_verified_native_reap_shortcut_never_changes_generic_eperm(self):
+        for proved, grace_eof, reap_timeout, allowed in (
+            (True,True,False,True),
+            (False,True,False,False),
+            (True,False,False,False),
+            (True,True,True,False),
+        ):
+            with self.subTest(proved=proved,grace_eof=grace_eof,reap_timeout=reap_timeout):
+                proc=Mock(pid=54321,returncode=None)
+                answers=iter([subprocess.TimeoutExpired("fixture launch",.05),-signal.SIGTERM]
+                             if reap_timeout else [-signal.SIGTERM])
+                def timed_wait(timeout):
+                    answer=next(answers)
+                    if isinstance(answer,Exception):
+                        raise answer
+                    proc.returncode=answer
+                    return answer
+                proc.wait.side_effect=timed_wait
+                owned=worker._OwnedChild(proc)
+                owned.owned=True
+                owned.no_descendants_verified=proved
+
+                def send(kind):
+                    if kind==signal.SIGKILL:
+                        raise PermissionError(errno.EPERM,"private process")
+                    return "sent"
+
+                def drain(_):
+                    if owned.eof or grace_eof or proc.returncode is not None:
+                        owned.eof=True
+                        return "eof"
+                    return "deadline"
+
+                with patch.object(owned,"_signal",side_effect=send) as signals, \
+                     patch.object(owned,"_discard",side_effect=drain):
+                    result=owned.terminate("cancel",monotonic())
+                self.assertTrue(result.leader_reaped and result.pipe_eof)
+                self.assertEqual(result.verified,allowed)
+                self.assertEqual([row.args[0] for row in signals.call_args_list],
+                                 [signal.SIGTERM] if allowed else [signal.SIGTERM,signal.SIGKILL])
+                if not allowed:
+                    self.assertIn(worker.PrefixCleanupIssue("sigkill","permission_denied"),result.issues)
+
     def test_regular_model_pins_and_exact_installed_launcher_fail_closed(self):
         with TemporaryDirectory() as folder:
             root=Path(folder).resolve()
@@ -305,13 +466,16 @@ class PrefixWorkerTests(unittest.TestCase):
             helper.write_bytes(b"not executed")
 
             with patch.object(worker.lab,"_require_seatbelt"),patch.object(worker.lab,"SEATBELT",helper), \
-                 patch.object(worker.sys,"executable",str(launch)),patch.object(worker,"PrefixWorker") as init:
+                 patch.object(worker.sys,"executable",str(launch)),patch.object(worker,"_NativePrefixWorker") as init:
                 observer=Mock()
                 recognize=worker.native_prefix_recognizer(model,config_sha256=sha256(config).hexdigest(),
                                                           weights_sha256=sha256(weights).hexdigest(),
                                                           cleanup_observer=observer)
                 self.assertIs(init.call_args.kwargs["cleanup_observer"],observer)
-                self.assertEqual(init.call_args.args[0][3],str(launch))
+                command=init.call_args.args[0]
+                self.assertEqual(command[3],str(launch))
+                self.assertEqual(command[2],worker.lab.OFFLINE_PROFILE+
+                                 " (deny file-write*) (deny process-fork)")
                 fn=init.call_args.kwargs["validate"]
                 fn()
                 with self.assertRaisesRegex(worker.PrefixWorkerError,"not the admitted"):

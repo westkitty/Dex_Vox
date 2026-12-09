@@ -36,8 +36,10 @@ _POLL = .02
 _GRACE = .12
 _KILL_BUDGET = .8
 _WORKER_ARG = "--internal-prefix-decode"
-# This candidate must prove the extra deny-write rule on the eventual real host.
-_READ_ONLY_OFFLINE_PROFILE = lab.OFFLINE_PROFILE + " (deny file-write*)"
+# The native child verifies all three restrictions before accepting any prefix.
+_READ_ONLY_OFFLINE_PROFILE = lab.OFFLINE_PROFILE + " (deny file-write*) (deny process-fork)"
+_NATIVE_ADMISSION = b"DEXVOX-PREFIX-NO-DESCENDANTS-1\n"
+_DIRECT_REAP_GRACE = .05
 
 
 class PrefixWorkerError(RuntimeError):
@@ -69,6 +71,7 @@ class PrefixCleanupReport:
     exit_category: str
     elapsed_ms: int
     issues: tuple[PrefixCleanupIssue, ...]
+    no_descendants_verified: bool = False
 
     @property
     def verified(self):
@@ -123,6 +126,7 @@ class _OwnedChild:
         self.child=child
         self.owned=False
         self.eof=False
+        self.no_descendants_verified=False
 
     def admit(self):
         if self.child.pid == os.getpgrp() or os.getpgid(self.child.pid) != self.child.pid:
@@ -130,6 +134,26 @@ class _OwnedChild:
         self.owned=True
         os.set_blocking(self.child.stdin.fileno(),False)
         os.set_blocking(self.child.stdout.fileno(),False)
+
+    def verify_native_admission(self, stop, deadline):
+        """Called only for an exact pinned sandbox invocation, before writing anything."""
+        if not self.owned:
+            raise PrefixWorkerError("Native prefix worker was not isolated.")
+        fd=self.child.stdout.fileno()
+        reply=bytearray()
+        while len(reply)<len(_NATIVE_ADMISSION):
+            if not select.select([fd],[],[],_tick(deadline,stop))[0]:
+                continue
+            try:
+                chunk=os.read(fd,len(_NATIVE_ADMISSION)-len(reply))
+            except BlockingIOError:
+                continue
+            if not chunk:
+                self.eof=True
+                raise PrefixWorkerError("Native process-creation restriction was not verified.")
+            reply.extend(chunk)
+            if not _NATIVE_ADMISSION.startswith(reply):
+                raise PrefixWorkerError("Invalid native prefix admission response.")
 
     def close_pipes(self):
         issues = []
@@ -218,6 +242,7 @@ class _OwnedChild:
             trigger, self.owned, self.child.returncode is not None, self.eof,
             sigterm, sigkill, grace_drain, final_drain, _exit_category(self.child.returncode),
             min(10_000, max(0, round((monotonic()-started)*1000))), tuple(issues),
+            self.no_descendants_verified,
         )
 
     def terminate(self, trigger, started):
@@ -242,10 +267,30 @@ class _OwnedChild:
         term = attempt("sigterm", lambda: self._signal(signal.SIGTERM))
         grace = (attempt("grace_drain", lambda: self._discard(monotonic()+_GRACE))
                  if term != "failed" else "not_attempted")
-        # Signal before reaping, including when a group member closed its pipes.
+        deadline=None
+        if self.no_descendants_verified and term=="sent" and grace=="eof" and not issues:
+            # The exact sandboxed worker proved it couldn't spawn any other
+            # process. We can reap that single child at pipe EOF, rather than
+            # signal a possibly exited group again. A timeout is not a proof.
+            deadline=monotonic()+_KILL_BUDGET
+            def try_direct_reap():
+                try:
+                    return self.child.wait(timeout=_DIRECT_REAP_GRACE)
+                except subprocess.TimeoutExpired:
+                    return None
+
+            attempt("direct_reap",try_direct_reap)
+            if self.child.returncode is not None:
+                return self.report(
+                    trigger,started,issues,sigterm=term,sigkill="not_needed_verified_single_child",
+                    grace_drain=grace,final_drain="eof",
+                )
+        # Generic group cleanup is unchanged: signal before reaping, even
+        # at EOF, and never dismiss an EPERM. A failed native preflight is generic.
         kill = attempt("sigkill", lambda: self._signal(signal.SIGKILL))
         # A failed read or signal must never skip an attempted direct reap.
-        deadline=monotonic()+_KILL_BUDGET
+        if deadline is None:
+            deadline=monotonic()+_KILL_BUDGET
         waited = attempt("leader_reap", lambda: self.child.wait(timeout=max(.001,deadline-monotonic())))
         final = (attempt("final_drain", lambda: self._discard(deadline))
                  if waited != "failed" else "not_attempted")
@@ -271,6 +316,9 @@ class PrefixWorker:
         self._slot=Lock()
         self._poisoned=False
 
+    def _admit_worker(self, child, stop, deadline):
+        child.admit()
+
     def recognize(self, pcm, stop):
         if type(pcm) is not bytes or len(pcm) not in _PREFIX_BYTES:
             raise PrefixWorkerError("Use an exact 1.5, 2.5, or 3.5 second PCM prefix.")
@@ -295,7 +343,7 @@ class PrefixWorker:
                     stderr=subprocess.DEVNULL,env={"HOME":"/var/empty","HF_HOME":"/var/empty","LANG":"C",
                         "HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"},
                     cwd="/",start_new_session=True,close_fds=True,bufsize=0))
-                child.admit()
+                self._admit_worker(child,stop,deadline)
                 stage="transport"
                 value=child.exchange(header+b"\n"+pcm,stop,deadline)
                 if self._validate:
@@ -341,6 +389,17 @@ class PrefixWorker:
         finally:
             self._slot.release()
 
+
+
+class _NativePrefixWorker(PrefixWorker):
+    """Private adapter constructed only by the pinned Seatbelt launcher."""
+
+    def _admit_worker(self, child, stop, deadline):
+        super()._admit_worker(child,stop,deadline)
+        child.verify_native_admission(stop,deadline)
+        self._validate()  # Recheck the exact launcher and model before trusting the receipt.
+        child.no_descendants_verified=True
+        _tick(deadline,stop)  # Even valid admission never permits audio after cancellation.
 
 
 def _launcher_stamp(path):
@@ -393,7 +452,7 @@ def native_prefix_recognizer(model_dir, *, config_sha256, weights_sha256, cleanu
                 lab._check(file,ident)
             _validate_model(root,pins)
         validate()
-        adapter=PrefixWorker([str(lab.SEATBELT),"-p",_READ_ONLY_OFFLINE_PROFILE,
+        adapter=_NativePrefixWorker([str(lab.SEATBELT),"-p",_READ_ONLY_OFFLINE_PROFILE,
                               str(launcher),"-I","-B",str(script),_WORKER_ARG],
                              {"model":str(root),"pins":pins},validate=validate,
                              cleanup_observer=cleanup_observer)
@@ -419,6 +478,30 @@ def _prove_read_only():
     raise PrefixWorkerError("Could not verify the read-only worker boundary.")
 
 
+def _prove_no_descendants():
+    """Permission denial, not a matching profile string, admits this process."""
+    # If the OS unexpectedly permits a probe, its own inert child is reaped
+    # and admission fails. No inputs have been received at this point.
+    try:
+        forked=os.fork()
+    except OSError as error:
+        if error.errno not in (errno.EPERM,errno.EACCES):
+            raise PrefixWorkerError("Native fork denial could not be verified.") from None
+    else:
+        if forked==0:
+            os._exit(0)
+        os.waitpid(forked,0)
+        raise PrefixWorkerError("Native fork denial could not be verified.")
+    try:
+        spawned=os.posix_spawn(sys.executable, (sys.executable,"-I","-S","-B","-c","pass"), os.environ)
+    except OSError as error:
+        if error.errno not in (errno.EPERM,errno.EACCES):
+            raise PrefixWorkerError("Native spawn denial could not be verified.") from None
+    else:
+        os.waitpid(spawned,0)
+        raise PrefixWorkerError("Native spawn denial could not be verified.")
+
+
 def _child():
     with os.fdopen(os.dup(1),"wb",buffering=0) as response:
         os.dup2(2,1)  # Native stdout and stderr go to inherited DEVNULL, not the response pipe.
@@ -426,6 +509,9 @@ def _child():
             lab._require_seatbelt()
             lab._network_denied()
             _prove_read_only()
+            _prove_no_descendants()
+            if response.write(_NATIVE_ADMISSION)!=len(_NATIVE_ADMISSION):
+                raise PrefixWorkerError("Could not confirm native prefix admission.")
             header=sys.stdin.buffer.readline(_MAX_HEADER+2)
             if not header.endswith(b"\n") or len(header)>_MAX_HEADER+1:
                 raise PrefixWorkerError("Invalid prefix envelope.")
