@@ -288,17 +288,19 @@
   </details>
   <details class="secondary" id="spokenRoundtable" hidden>
     <summary>Spoken roundtable</summary>
-    <p>Take turns with two approved voices. Type a cue or record a short cue in English, then review it. Use those words as the line, or ask the character to draft a reply when a local model is available. Nothing plays until you choose Play.</p>
+    <p>Take turns with two or three approved voices. Type a cue or record a short cue in English, then review it. Use those words as the line, or ask the character to draft a reply when a local model is available. Nothing plays until you choose Play.</p>
     <p class="hint">The mic is off except while recording a cue. Played lines appear in this window only. Dex Vox doesn’t save the dialogue or add clips to your scenes.</p>
     <div class="actions">
       <label>First speaker <select id="roundtableSpokenSpeakerA"></select></label>
       <label>Second speaker <select id="roundtableSpokenSpeakerB"></select></label>
+      <label>Third speaker (optional) <select id="roundtableSpokenSpeakerC"></select></label>
       <label>Turn limit <select id="roundtableSpokenLimit">
         <option>2</option><option>3</option><option>4</option><option>5</option>
         <option>6</option><option>7</option><option>8</option><option>9</option>
       </select></label>
     </div>
-    <label><input type="checkbox" id="roundtableSpokenApproval"> I’ve listened to both voices and want to use them in this round.</label>
+    <p id="roundtableSpokenSetupIssue" class="hint" role="status" hidden></p>
+    <label><input type="checkbox" id="roundtableSpokenApproval"> I’ve listened to each selected voice and want to use them in this round.</label>
     <p id="roundtableSpokenStatus" role="status">Mic off.</p>
     <div class="actions">
       <button type="button" id="roundtableSpokenPrepare" class="primary" disabled>Set up spoken round</button>

@@ -18,6 +18,9 @@ itself. A build that predates typed cues only offers **Record a cue**.
    want to use **both** assignments. Keep the turn limit at two and choose
    **Set up spoken round**. If a voice is absent or no longer approved, fix
    that exact assignment in Voice Shelf; no other voice takes its place.
+   To include three characters, choose **Third speaker** before confirming.
+   It must be a different approved voice, and the cap rises to at least
+   three so nobody is omitted. Changing the cast or turn cap resets consent.
 3. Choose **Type a cue**. Type “The first reading is ready.” To hear that
    exact line, select **Render these words**, then **Play this line**. To
    hear a reply instead, choose **Draft a reply as the character** when
@@ -55,7 +58,7 @@ DEX_SPOKEN_ROUNDTABLE=1 bash scripts/voice_browser_ci.sh tests/roundtable_app_br
 node tests/spoken_roundtable_browser.cjs
 ```
 
-The exact two voice assignments and their current approval are checked
+Every selected voice assignment (two, or three with the optional third speaker) and its current approval is checked
 before synthesis and before handing off audio. The round advances only on
 a current playback receipt matching generation, sample count and checksum.
 Interruption rejects stale results and waits for the output and worker to

@@ -207,10 +207,10 @@ class SpokenRoundtableAPI:
 
     def _prepare(self, identifier, payload):
         speakers, limit = payload["speakers"], payload["limit"]
-        if (payload["acknowledged"] is not True or type(speakers) is not list or len(speakers) != 2
+        if (payload["acknowledged"] is not True or type(speakers) is not list or not 2 <= len(speakers) <= 3
                 or any(type(speaker) is not str or speaker not in CAST for speaker in speakers)
-                or speakers[0] == speakers[1] or type(limit) is not int or not 2 <= limit <= 9):
-            raise Problem("Choose two distinct cast voices, a turn limit, and explicitly confirm the spoken pilot.")
+                or len(set(speakers)) != len(speakers) or type(limit) is not int or not len(speakers) <= limit <= 9):
+            raise Problem("Choose two or three distinct cast voices, enough turns for everyone, and confirm playback.")
         with self._guard():
             if self._shutdown or self._active is not None or self._releasing:
                 raise Problem("Wait for the previous spoken round to finish or drain.")
@@ -232,7 +232,7 @@ class SpokenRoundtableAPI:
             try:
                 sequence = SpokenRoundtable(self.studio, speakers, turns=limit)
             except Exception:
-                raise Problem("Confirm two distinct, individually listened-to and approved Voice Shelf assignments first.") from None
+                raise Problem("Confirm distinct, individually listened-to and approved Voice Shelf assignments for all selected characters.") from None
             with self._guard():
                 if row.closed:
                     sequence.close()

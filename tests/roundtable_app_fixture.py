@@ -36,7 +36,7 @@ if __name__ == "__main__":
         studio = Studio(root, renderer=forbid)
         transport = FixtureTransport()
         studio.shelf = Shelf(studio, 21345, request=transport)
-        for speaker in ("codec", "projector"):
+        for speaker in ("codec", "projector", "mabel"):
             fixture = "fixture-" + speaker
             studio.shelf.bind(speaker, fixture, transport.profiles[fixture]["fingerprint"], True)
         recognizer = Path(root) / "fixture-asr"

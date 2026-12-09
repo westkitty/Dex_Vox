@@ -153,6 +153,40 @@ assert(url,"point at the isolated roundtable App fixture");
         for(let i=0;i<20&&(await occupancy()).open_sessions>0;i++)await page.waitForTimeout(125);
         assert.equal((await occupancy()).open_sessions,0);
       }
+      if(width===1280){
+        await byId("Approval").check();
+        await byId("SpeakerC").selectOption("codec");
+        assert.equal(await byId("Approval").isChecked(),false,"changed speaker set clears consent");
+        await byId("Approval").check();
+        assert(await byId("Prepare").isDisabled(),"same cast member cannot occupy two slots");
+        assert.equal(await byId("SetupIssue").textContent(),"Each slot needs a different character.");
+        await byId("SpeakerC").selectOption("mabel");
+        assert.equal(await byId("Limit").inputValue(),"3","turn cap includes every selected speaker");
+        assert.equal(await byId("Approval").isChecked(),false);
+        await byId("Limit").selectOption("4");
+        await byId("Approval").check();
+        const prepared=page.waitForResponse(r=>r.url().endsWith("/spoken-roundtable/prepare"));
+        await byId("Prepare").click();
+        const first=await prepared;
+        assert(first.ok(),await first.text());
+        await byId("Type").waitFor();
+        assert.deepEqual(calls.filter(([m])=>m==="prepare").at(-1)[1].speakers,["codec","projector","mabel"]);
+        const order=["codec","projector","mabel","codec"];
+        for(const [i,who] of order.entries()){
+          await byId("Type").click();
+          await byId("Draft").fill("Confirmed line "+(i+1)+" for "+who+".");
+          await byId("Render").click();
+          await byId("Play").click();
+          const row=dialogue.getByRole("listitem").nth(i);
+          await row.waitFor();
+          assert.equal(await row.getAttribute("data-speaker"),who);
+          assert.equal(await row.locator("p").textContent(),"Confirmed line "+(i+1)+" for "+who+".");
+        }
+        assert.equal(await dialogue.locator("li").count(),4);
+        await page.getByRole("button",{name:"Clear round dialogue",exact:true}).click();
+        assert(await dialogue.isHidden());
+        assert.equal(await dialogue.locator("li").count(),0);
+      }
       assert.deepEqual(external,[]);
       assert.deepEqual(errors,[]);
       console.log("PASS "+width+": actual App routes, bounded capture/review, explicitly played distinct synthetic voices, no network escape.");

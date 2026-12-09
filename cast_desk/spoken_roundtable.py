@@ -75,17 +75,17 @@ class SpokenRoundtable:
     """
 
     def __init__(self, studio, speakers, *, turns=4):
-        if (not isinstance(speakers, (list, tuple)) or len(speakers) != 2
+        if (not isinstance(speakers, (list, tuple)) or not 2 <= len(speakers) <= 3
                 or any(not isinstance(s, str) or s not in CAST for s in speakers)
-                or speakers[0] == speakers[1] or type(turns) is not int or not 2 <= turns <= 9):
-            raise Problem("Choose two different named cast members and a limit of 2–9 spoken turns.")
+                or len(set(speakers)) != len(speakers) or type(turns) is not int or not len(speakers) <= turns <= 9):
+            raise Problem("Choose two or three distinct cast members and enough turns for each to speak, up to nine.")
         self._shelf = studio.shelf
         if self._shelf is None or studio.test_voices:
             raise Problem("Spoken tests must use individually approved bindings, never built-in fixture voices.")
         self._order = tuple(speakers)
         self._pins = {speaker:self._read_approved(speaker) for speaker in self._order}
-        if len({p.profile for p in self._pins.values()}) != 2:
-            raise Problem("The two participants must have different approved voice profiles.")
+        if len({p.profile for p in self._pins.values()}) != len(self._order):
+            raise Problem("Each participant must have a different approved voice profile.")
         self._check_all()
         self._limit = turns
         self._lock = Lock()
@@ -110,7 +110,7 @@ class SpokenRoundtable:
                 raise Problem("A participant's exact voice changed. No alternate was used.")
 
     def _next(self):
-        return None if self._closed or self._played >= self._limit else self._order[self._played % 2]
+        return None if self._closed or self._played >= self._limit else self._order[self._played % len(self._order)]
 
     def state(self):
         """Process state only: no speech, private profile metadata or audio."""

@@ -16,11 +16,11 @@ class FixtureTransport:
     def __init__(self):
         self.profiles = {}
         self.wav = {}
-        for name,key in (("fixture-codec","a"),("fixture-projector","b")):
+        for name,key in (("fixture-codec","a"),("fixture-projector","b"),("fixture-mabel","c")):
             self.profiles[name] = {"id":name,"name":name,"type":"designed","fingerprint":key*16,
                                    "preferred_engine":self.engine,"approval":{"state":"approved"},
                                    "validation":{"engines":{self.engine:{"ok":True}}},"readiness":{"ready":True}}
-            self.wav[name] = canonical_wav((b"\x01\x02" if key=="a" else b"\x04\x02")*4800)
+            self.wav[name] = canonical_wav({"a":b"\x01\x02","b":b"\x04\x02","c":b"\x01\x04"}[key]*4800)
         self.submitted = []
         self.mislabel = False
         self.stall_render = None
@@ -79,6 +79,33 @@ class SpokenRoundtableTest(unittest.TestCase):
                 return
             sleep(.005)
         self.fail(f"Expected {want}, got {bench.state()}")
+
+    def test_optional_third_voice_is_checked_and_reached_before_repeat(self):
+        order=[*self.order,"mabel"]
+        with self.assertRaises(Problem):
+            SpokenRoundtable(self.studio,order,turns=3)
+        p=self.fx.profiles["fixture-mabel"]
+        self.studio.shelf.bind("mabel",p["id"],p["fingerprint"],True)
+        with self.assertRaises(Problem):
+            SpokenRoundtable(self.studio,order,turns=2)
+        with self.assertRaises(Problem):
+            SpokenRoundtable(self.studio,["codec","mabel","mabel"],turns=3)
+        duplicate=self.fx.profiles["fixture-codec"]
+        self.studio.shelf.bind("mabel",duplicate["id"],duplicate["fingerprint"],True)
+        with self.assertRaises(Problem):
+            SpokenRoundtable(self.studio,order,turns=3)
+        self.studio.shelf.bind("mabel",p["id"],p["fingerprint"],True)
+        bench=SpokenRoundtable(self.studio,order,turns=4)
+        self.addCleanup(bench.close)
+        for who in [*order,"codec"]:
+            self.assertEqual(bench.state()["next"],who)
+            token=bench.start(who,"One explicit cue.")
+            self.expect(bench,"ready")
+            offer=bench.claim(token)
+            self.assertEqual(offer.speaker,who)
+            self.assertEqual(offer.wav,self.fx.wav["fixture-"+who])
+            self.assertTrue(bench.acknowledge_output(token,offer.samples,offer.sha256))
+        self.assertEqual(bench.state(),{"state":"complete","next":None,"busy":False,"played":4})
 
     def test_exact_distinct_receipts_require_single_current_output_and_manual_next(self):
         bench=self.open()

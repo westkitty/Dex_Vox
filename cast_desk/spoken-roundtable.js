@@ -7,6 +7,7 @@
     ["SpeakerA","SpeakerB","Limit","Approval","Prepare","Record","Stop","Transcribe","Review","Draft","Render","Play","Interrupt","End","Status"].map(node);
   if(![a,b,limit,approval,prepare,record,stop,transcribe,review,draft,render,play,interrupt,end,status].every(Boolean))return;
   const ask=node("Ask"), typeCue=node("Type");
+  const c=node("SpeakerC"), selects=[a,b,...(c?[c]:[])], setupIssue=node("SetupIssue");
   const lines=get("callRoundtableEntries"), empty=get("callRoundtableEmpty"), clear=get("callRoundtableClear");
   function clearDialogue(){
     lines?.replaceChildren();
@@ -51,13 +52,27 @@
   live.isRoundtableBusy=owned;
   const active=s=>round===s&&visible()&&matchingDevices(s)&&!needsRoutes();
   function phase(s,next,text){if(round===s){s.phase=next;message(text);paint();}}
-  function choice(){return JSON.stringify([a.value,b.value,limit.value]);}
+  function speakerOrder(){return [a.value,b.value,...(c?.value?[c.value]:[])];}
+  function choice(){return JSON.stringify([speakerOrder(),limit.value]);}
+  function validSetup(order,count){
+    return [2,3].includes(order.length)&&order.every(id=>names.has(id))&&
+      new Set(order).size===order.length&&Number.isInteger(count)&&count>=order.length&&count<=9;
+  }
   function canRecord(){return Boolean(navigator.mediaDevices?.getUserMedia&&window.AudioWorkletNode);}
   function usable(){return Boolean(window.AudioContext&&crypto.randomUUID&&crypto.subtle&&(typeCue||canRecord()));}
   function paint(){
     const s=round, stage=s?.phase;
-    a.disabled=b.disabled=limit.disabled=approval.disabled=owned();
-    prepare.disabled=owned()||!usable()||needsRoutes()||!a.value||!b.value||a.value===b.value||!approval.checked||approvedKey!==choice();
+    const order=speakerOrder(), duplicate=order.every(Boolean)&&new Set(order).size!==order.length;
+    const minimum=[...limit.options].find(option=>option.value==="2");
+    if(minimum)minimum.disabled=Boolean(c?.value);
+    if(setupIssue){
+      setupIssue.hidden=!duplicate;
+      setupIssue.textContent=duplicate?"Each slot needs a different character.":"";
+    }
+    for(const select of selects)select.disabled=owned();
+    limit.disabled=approval.disabled=owned();
+    prepare.disabled=owned()||!usable()||needsRoutes()||
+      !validSetup(order,Number(limit.value))||!approval.checked||approvedKey!==choice();
     record.hidden=stage!=="ready"||!canRecord();record.disabled=Boolean(permission)||busyElsewhere();
     if(typeCue){
       typeCue.hidden=stage!=="ready";
@@ -89,7 +104,7 @@
   function verify(s,r,states=phases){
     if(r?.round!==s.id||!states.has(r.state)||!Number.isSafeInteger(r.played)||r.played<0||r.played>s.limit||
        !Number.isSafeInteger(r.generation)||r.generation<0||
-       (r.next!==null&&r.next!==s.order[r.played%2])||
+       (r.next!==null&&r.next!==s.order[r.played%s.order.length])||
        (needsSpeaker.has(r.state)&&(r.next===null||r.played>=s.limit))||
        (r.state==="complete"&&(r.next!==null||r.played!==s.limit)))throw Error("The paired host did not confirm this round.");
     return r;
@@ -451,12 +466,12 @@
   };
   prepare.onclick=async()=>{
     if(!visible()||owned()||busyElsewhere()||prepare.disabled||approvedKey!==choice())return;
-    const count=Number(limit.value), order=[a.value,b.value];
-    if(!order.every(id=>names.has(id))||order[0]===order[1]||!Number.isInteger(count)||count<2||count>9)return;
+    const count=Number(limit.value), order=speakerOrder();
+    if(!validSetup(order,count))return;
     const s=round={id:crypto.randomUUID(),order,limit:count,inputId:mic.value,outputId:sink.value,played:0,generation:0,
       next:order[0],phase:"preparing",mayOwnOutput:false,lease:stamp()};
     const op=newOp(s);reportOwnership();
-    message("Checking both exact approved voice assignments. Microphone off.");
+    message("Checking every selected voice assignment. Microphone off.");
     try{
       const r=await net(s,"prepare",{speakers:order,limit:count,acknowledged:true},op.signal,35000);
       if(!current(s,op))return;
@@ -486,7 +501,11 @@
     }catch(error){fail(s,op,error);}
   };
   end.onclick=()=>{if(round)closeRound(round);else if(retiring)void finishRetired(retiring);};
-  for(const selector of [a,b,limit])selector.addEventListener("change",()=>{if(approvedKey!==choice())clearApproval();paint();});
+  for(const selector of [...selects,limit])selector.addEventListener("change",()=>{
+    if(c?.value&&Number(limit.value)<3)limit.value="3";
+    if(approvedKey!==choice())clearApproval();
+    paint();
+  });
   approval.addEventListener("change",()=>{approvedKey=approval.checked?choice():"";paint();});
   draft.addEventListener("input",paint);
   const leave=()=>{
@@ -523,12 +542,12 @@
     for(const entry of config.cast)if(typeof entry?.id==="string"&&typeof entry?.name==="string")
       names.set(entry.id,entry.name);
     if(names.size<2)return;
-    for(const select of [a,b]){
-      select.replaceChildren(new Option("Choose a character",""));
+    for(const select of selects){
+      select.replaceChildren(new Option(select===c?"No third character":"Choose a character",""));
       for(const [id,name] of names)select.add(new Option(name,id));
     }
     panel.hidden=false;
-    message("Choose two characters with approved voices. The microphone stays off until you record a cue.");
+    message("Choose two or three characters with distinct approved voices. The microphone stays off until you record a cue.");
     paint();
   }).catch(()=>{});
 })();
