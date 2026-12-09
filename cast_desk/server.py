@@ -14,6 +14,7 @@ import shutil
 import threading
 from time import monotonic
 from uuid import uuid4
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -38,6 +39,7 @@ from .studio import Studio, Problem, cast_list, ident, load_cast, MAX_WAV
 from .voice_integrity import VoiceIntegrityMonitor
 from .text_translation import TRANSLATION_BODY_LIMIT, TextTranslation
 from .spoken_translation import SPOKEN_BODY_LIMIT, SpokenTranslation
+from .spoken_roundtable_api import ROUND_TABLE_BODY_LIMIT, SpokenRoundtableAPI
 from .canon_advisory import CANON_ADVISORY_BODY_LIMIT, advise as canon_advisory
 
 HERE = Path(__file__).resolve().parent
@@ -113,6 +115,11 @@ class App:
         self.translation=TextTranslation(self.live,self.talking,
                                          lambda: self.director.busy() or self.comparison.busy())
         self.spoken_translation=SpokenTranslation(self.live,self.translation)
+        self.render_admission=threading.Lock()
+        self.spoken_roundtable=SpokenRoundtableAPI(
+            studio, admission=self._spoken_roundtable_slot,
+            recognize=lambda pcm, stop: self.live.backend.hear(pcm, stop),
+        )
         studio.recover()
         self.worker_thread=threading.Thread(target=self.worker,daemon=True)
         self.runtime = RuntimeStatus(self, HERE.parent)
@@ -122,6 +129,7 @@ class App:
     def close(self):
         self.stop.set()
         self.wake.set()
+        self.spoken_roundtable.shutdown()
         self.spoken_translation.close()
         self.translation.close()
         self.director.shutdown()
@@ -130,8 +138,34 @@ class App:
         self.runtime.close()
         self.worker_thread.join(timeout=2)
 
+    @property
+    def spoken_roundtable_available(self):
+        return bool(not self.studio.test_voices and self.studio.shelf and self.whisper
+                    and Path(self.whisper).is_dir() and isinstance(self.live.backend, LiveBackend))
+
+    @contextmanager
+    def _spoken_roundtable_slot(self):
+        if not self.spoken_roundtable_available:
+            raise Problem("Spoken rounds need Voice Shelf and the configured local microphone recognizer.")
+        if not self.talking.acquire(blocking=False):
+            raise Problem("Finish the current voice activity before setting up a spoken round.")
+        try:
+            if not self.render_admission.acquire(blocking=False):
+                raise Problem("Wait until the current scene take finishes.")
+            try:
+                with self.live.pronunciation_slot(kind="spoken roundtable"):
+                    if self.director.busy() or self.comparison.busy() or self.spoken_translation.busy():
+                        raise Problem("End the current Director, comparison, or translation turn first.")
+                    yield
+            finally:
+                self.render_admission.release()
+        finally:
+            self.talking.release()
+
     def foreground_busy(self):
-        return self.talking.locked() or self.director.busy() or self.comparison.busy() or self.spoken_translation.busy() or any(self.live.release_occupancy().values())
+        return (self.talking.locked() or self.director.busy() or self.comparison.busy()
+                or self.spoken_translation.busy() or self.spoken_roundtable.busy()
+                or any(self.live.release_occupancy().values()))
 
     def render_status(self, job):
         row=self.studio.status(job)
@@ -147,18 +181,29 @@ class App:
             self.live.reap()
             self.director.reap()
             self.comparison.reap()
+            try:
+                self.spoken_roundtable.reap()
+            except Problem:
+                # The spoken service retains its unsafe-cleanup blocker.
+                # Keep serving state; never attempt a substitute render.
+                pass
             for job in self.studio.pending():
                 if self.stop.is_set():
                     return
                 # Foreground work takes the next engine slot. Do not cancel an
                 # already-started render or change the queued take's voice.
-                if self.foreground_busy():
+                if not self.render_admission.acquire(blocking=False):
                     break
                 try:
-                    self.studio.run(job)
-                except Problem as e:
-                    with self.studio.connect() as c:
-                        c.execute("UPDATE job SET status='failed',error=? WHERE id=? AND status='running'", (str(e), job))
+                    if self.foreground_busy():
+                        break
+                    try:
+                        self.studio.run(job)
+                    except Problem as e:
+                        with self.studio.connect() as c:
+                            c.execute("UPDATE job SET status='failed',error=? WHERE id=? AND status='running'", (str(e), job))
+                finally:
+                    self.render_admission.release()
 
     def start(self, line_id, text, render_id, expected):
         value = self.studio.start(line_id, text, render_id, expected)
@@ -208,6 +253,9 @@ class App:
 
     def routes(self, path, a):
         s = self.studio
+        if path.startswith("/api/spoken-roundtable/"):
+            action = path.removeprefix("/api/spoken-roundtable/")
+            return self.spoken_roundtable.routes(action, a)
         if path.startswith("/api/spoken-translation/"):
             operation=path.removeprefix("/api/spoken-translation/")
             if operation=="prepare":return self.spoken_translation.prepare(a)
@@ -226,7 +274,8 @@ class App:
             # Director/comparison can be between one-shot LiveDesk sessions.
             # Preserve the release protocol's exact keys but never report idle
             # during admission, cancellation drain, or a legacy spoken turn.
-            if self.talking.locked() or self.director.busy() or self.comparison.busy() or self.spoken_translation.busy():
+            if (self.talking.locked() or self.director.busy() or self.comparison.busy()
+                    or self.spoken_translation.busy() or self.spoken_roundtable.busy()):
                 occupancy["open_sessions"] = max(1, occupancy["open_sessions"])
             return occupancy
         if path.startswith("/api/comparison/"):
@@ -246,6 +295,8 @@ class App:
                     return {"state":"unassigned"}
                 return self.live.backend.voice_readiness(a["speaker"])
             if action=="start":
+                if self.spoken_roundtable.busy():
+                    raise Problem("End the spoken round before starting Live Talk.")
                 if self.director.busy() or self.comparison.busy():raise Problem("Wait for the Director reply or comparison to stop first.")
                 if not isinstance(a["speaker"],str):raise Problem("Choose a cast member.")
                 return self.live.start(a["speaker"],model=a.get("model"),recap_id=a.get("recap_id"),
@@ -431,6 +482,8 @@ class App:
         if path == "/api/import":
             return {"take_id": s.import_take(a["line_id"], a["text"], base64.b64decode(a["wav"], validate=True))}
         if path == "/api/transcribe":
+            if self.spoken_roundtable.busy():
+                raise Problem("End the spoken round before dictating in another view.")
             return {"text": self._transcribe(base64.b64decode(a["audio"], validate=True))}
         if path == "/api/talk":
             if self.director.busy() or self.comparison.busy():raise Problem("Wait for the Director reply or comparison to stop first.")
@@ -612,7 +665,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(403, {"error": "Only the local app origin is allowed."})
         path = urlsplit(self.path).path
         app = self.server.app
-        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/translation.js": ("translation.js", "text/javascript"), "/live-caption-preview.js": ("live-caption-preview.js", "text/javascript"), "/spoken-translation.js": ("spoken-translation.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/signature-ui.js": ("signature-ui.js", "text/javascript"), "/canon-review.js": ("canon-review.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
+        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/translation.js": ("translation.js", "text/javascript"), "/live-caption-preview.js": ("live-caption-preview.js", "text/javascript"), "/spoken-translation.js": ("spoken-translation.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/spoken-roundtable.js": ("spoken-roundtable.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/signature-ui.js": ("signature-ui.js", "text/javascript"), "/canon-review.js": ("canon-review.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
         try:
             if path in ("/translation.js", "/live-caption-preview.js", "/spoken-translation.js") and not (HERE / static[path][0]).is_file():
                 return self.json(404, {"error": "Not found."})
@@ -624,7 +677,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/readiness":
                 return self.json(200, app.runtime.readiness())
             if path == "/api/cast":
-                return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "text_translation_enabled": app.translation.enabled, "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "caption_preview_available": app.live.caption_preview_available, "live_requirements":{"model_configured":bool(app.model),"whisper_configured":bool(app.whisper)}, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
+                return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "text_translation_enabled": app.translation.enabled, "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "caption_preview_available": app.live.caption_preview_available, "spoken_roundtable_available": app.spoken_roundtable_available, "live_requirements":{"model_configured":bool(app.model),"whisper_configured":bool(app.whisper)}, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
             if path == "/api/scenes":
                 return self.json(200, app.studio.scenes())
             if path.startswith("/api/scene/"):
@@ -719,6 +772,8 @@ class Handler(BaseHTTPRequestHandler):
                 limit = CANON_ADVISORY_BODY_LIMIT
             if path=="/api/spoken-translation/asr":
                 limit=SPOKEN_BODY_LIMIT
+            if path == "/api/spoken-roundtable/cue":
+                limit = ROUND_TABLE_BODY_LIMIT
             if not 0 < n <= limit:
                 return self.json(413, {"error": "Request too large or empty."})
             request = json.loads(self.rfile.read(n))

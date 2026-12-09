@@ -40,6 +40,10 @@ fixture=tests/live_fixture_server.py
 if [[ "${DEX_SPOKEN_REAL_PROTOCOL:-0}" == 1 ]]; then
     fixture=tests/spoken_translation_fixture.py
 fi
+if [[ "${DEX_SPOKEN_ROUNDTABLE:-0}" == 1 ]]; then
+    fixture=tests/roundtable_app_fixture.py
+    export DEX_ROUNDTABLE_URL="$DEX_TEST_URL"
+fi
 PYTHONPATH=".:tests" python3 "$fixture" "$port" >"$work/fixture.log" 2>&1 &
 pid=$!
 ready=0

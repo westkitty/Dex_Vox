@@ -872,7 +872,7 @@ class LiveDesk:
     @contextmanager
     def pronunciation_slot(self, kind="pronunciation"):
         """Admit a single voice or script check without locking through inference."""
-        if kind not in ("pronunciation", "script check"):
+        if kind not in ("pronunciation", "script check", "spoken roundtable"):
             raise ValueError("Unknown voice or wording check.")
         with self.lock:
             self._check_rehearsing()
@@ -881,6 +881,10 @@ class LiveDesk:
             if self.sessions:
                 detail = "rehearsing" if kind == "pronunciation" else "checking the wording"
                 raise Problem(f"End the current conversation before {detail}.")
+            if kind == "spoken roundtable":
+                self._prune_drained_workers()
+                if self.closing_sessions or self._draining_workers:
+                    raise Problem("Wait for the previous voice activity to stop.")
             self.rehearsing=kind
         try:
             yield

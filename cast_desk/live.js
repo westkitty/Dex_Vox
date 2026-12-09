@@ -276,7 +276,7 @@
   const QUIET_INPUT_SAMPLES=16000,SPEECH_INPUT_SAMPLES=48000;
   function inputCheckBusy(){
     return !!(busy||run||window.voxLive?.isTextStarting?.()||window.voxLive?.isTextActive?.()||
-      window.voxLive?.isLegacyMicBusy?.());
+      window.voxLive?.isLegacyMicBusy?.()||window.voxLive?.isRoundtableBusy?.());
   }
   function paintInputCheck(){
     startInputCheck.disabled=!!calibration||inputCheckBusy()||!supported();
@@ -724,6 +724,10 @@
   }
   start.onclick = async () => {
     if (busy || run || calibration || window.voxLive.isTextStarting?.()) return;
+    if (window.voxLive.isRoundtableBusy?.()) {
+      show("Mic off","End the spoken round before starting Live Talk.");
+      return;
+    }
     // Disabling Start may blur it synchronously. Move only the focus it owns,
     // and do not reclaim focus after a person moves to another control.
     const ownedFocus=document.activeElement===start;

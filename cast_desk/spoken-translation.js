@@ -39,7 +39,7 @@
   }
   const busyElsewhere=()=>{
     const live=window.voxLive;
-    return live?.hasConversation?.()||live?.isCalibrating?.()||live?.isLegacyMicBusy?.()||
+    return live?.hasConversation?.()||live?.isCalibrating?.()||live?.isLegacyMicBusy?.()||live?.isRoundtableBusy?.()||
       !document.getElementById("player").paused;
   };
   const canRecord=()=>!!(navigator.mediaDevices?.getUserMedia&&window.AudioContext&&window.AudioWorkletNode);

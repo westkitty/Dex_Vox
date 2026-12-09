@@ -13,7 +13,7 @@ This is a measured baseline against the 80-item Dex Vox Master Implementation an
 
 | Area | Proven boundary | Not verified or not shipped |
 |---|---|---|
-| Spoken roundtable (E10) | Bounded manual text Director, plus isolated spoken scheduler tests | Spoken browser route with one capture/output owner, matched approved voices and global Interrupt |
+| Spoken roundtable (E10) | Bounded manual text Director, plus isolated spoken scheduler tests | The audited baseline had no spoken browser route; character-generated multi-party replies and physical acceptance remain open |
 | Translation (E19) | Two explicitly reviewed English/Spanish phrase journeys, exact language voice and explicit playback in fixture | Continuous call interpretation or Brave/Zoom overlay; real bidirectional voice/mic acceptance |
 | Canon review (48) | Offline private literal check with Unicode normalization and clearing on exit | The audited baseline did not flag meaning or paraphrases; automated advisories must never approve canon |
 | Automation (59) | Local permissioned MCP production operations in fixture | Working private ChatGPT connector and real browse/audition workflow; do not expose loopback as a public listener |
@@ -28,3 +28,4 @@ A metadata “ready” result is not voice likeness. A synthetic or file-fed bro
 
 - The explicit private canon advisory adds possible-conflict/uncertain flags using the installed paired-host model. The literal checklist remains separate and offline. Neither path approves canon. Synthetic fixtures cover request boundaries, ordered findings, refused malformed replies and stale-result clearing; real-model quality remains an owner review item.
 - The vocabulary evaluation script compares the same approved audio and exact installed recognition model with spelling hints off and on, including ordinary speech and unintended hint insertions. It reports aggregate measures only and does not choose a winning setting. See [ASR comparison](../ASR-COMPARISON.md).
+- The manual spoken pilot now holds the shared foreground lane while an operator records a bounded cue, reviews what the recognizer heard, then renders and explicitly plays it in one of two distinct approved voices. Nothing auto-advances until exact playback acknowledgement; Interrupt invalidates the current cue. No conversation is generated, and Dex Vox does not write its spoken cues or playback clips to its own history or scenes. The existing exact-voice rendering service retains its existing artifact policy. The synthetic browser fixture is not physical device acceptance.

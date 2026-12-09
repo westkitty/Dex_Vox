@@ -127,6 +127,8 @@ class ForegroundReleaseOccupancyTests(unittest.TestCase):
         app.comparison = Mock()
         app.spoken_translation = Mock()
         app.spoken_translation.busy.return_value = False
+        app.spoken_roundtable = Mock()
+        app.spoken_roundtable.busy.return_value = False
 
         def live_counts():
             return {"open_sessions": 0, "model_preparations": 0, "pronunciation_rehearsals": 0}
@@ -145,3 +147,8 @@ class ForegroundReleaseOccupancyTests(unittest.TestCase):
         with app.talking:
             self.assertEqual(app.routes("/api/release-occupancy", {})["open_sessions"], 1)
         self.assertEqual(app.routes("/api/release-occupancy", {}), live_counts())
+        app.spoken_roundtable.busy.return_value = True
+        self.assertEqual(app.routes("/api/release-occupancy", {}), {**live_counts(), "open_sessions": 1})
+        with self.assertRaisesRegex(Problem, "End the spoken round"):
+            app.routes("/api/live/start", {})
+        app.live.start.assert_not_called()

@@ -137,6 +137,13 @@ jobs:
           node tests/director_live_browser.cjs
           DEX_TEST_URL=http://127.0.0.1:4333 node tests/director_browser.cjs
           node tests/director_drain_browser.cjs
+      - name: Verify reviewed spoken roundtable using synthetic audio
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
+          export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
+          export DEX_SPOKEN_ROUNDTABLE=1
+          bash scripts/voice_browser_ci.sh tests/roundtable_app_browser.cjs
+          node tests/spoken_roundtable_browser.cjs
       - name: Verify private text alternatives without retaining either branch
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"

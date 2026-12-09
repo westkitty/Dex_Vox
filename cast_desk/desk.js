@@ -23,7 +23,9 @@ async function request(path,data,signal) {
   return r.json();
 }
 function option(select,value,label){const o=node("option",label);o.value=value;select.add(o);}
+player.addEventListener("play",()=>{if(window.voxLive?.isRoundtableBusy?.())player.pause();});
 function play(src,label,startAt=0,owner=null){
+  if(window.voxLive?.isRoundtableBusy?.())return Promise.reject(Error("End the spoken round before playing another take."));
   playerOwner=owner;
   if(talkBlob&&talkBlob!==src){URL.revokeObjectURL(talkBlob);talkBlob=null;}
   $("#listenDock").hidden=false;player.src=src;$("#playing").textContent=label;
@@ -707,6 +709,7 @@ $("#talk").onsubmit=async e=>{e.preventDefault();
 $("#mic").onclick=async()=>{
  const b=$("#mic");if(recorder?.state==="recording"){recorder.stop();return;}
  if(window.voxLive.isCalibrating?.()){notice("Finish or cancel the microphone check before dictating.");return;}
+ if(window.voxLive.isRoundtableBusy?.()){notice("End the spoken round before dictating.");return;}
  if(legacyOpening)return;
  legacyOpening=true;window.voxLive.refreshInputCheck?.();
  const {current}=legacyIdentity();
