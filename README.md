@@ -1,10 +1,21 @@
 # Dex_Vox
 
-A local-first spoken conversation pilot for macOS: **Shard-God Tiger**. The MacBook app captures audio and plays replies; a user-controlled Apple Silicon host runs recognition, dialogue and synthesis. No paid speech API is needed by the local pilot. The public snapshot deliberately has no original voice recording, models, transcripts, private character bible or machine configuration.
+Dex Vox is a local-first macOS app for character conversations and recorded scenes. The MacBook handles microphone input and playback; an Apple Silicon host runs the selected local model, speech recognition, and the assigned speaking voice. The public repository contains no private voice recordings, models, conversation history, character bible, or machine settings.
 
-**Status:** The existing private installation completed a live microphone-to-reply turn. This public snapshot is not an approved Tiger voice or character release. Kokoro is a diagnostic voice. A separate, owner-recorded conditioning experiment and all audio are excluded.
+Tiger was the original pilot character. The public code includes no approved Tiger voice. It cannot reproduce the private installation or replace an owner-approved voice.
 
-## System requirements
+## Open the current Dex Vox app
+
+Use **Dex Vox** in the MacBook Dock. It opens the Voice Chamber in Brave and connects to the existing Apple Silicon host over SSH. If the Dock icon is missing but the app is installed, open `~/Applications/Dex Vox.app` in Finder. Do not build the older pilot below to fix the current installation.
+
+- **Chat by text** uses the selected local model. It does not need a voice, a microphone, or a new model download.
+- **Start conversation** uses the character's exact assigned voice. If the button is unavailable, select **Set up voice** for that character or open **Check local services**. A model showing **Available** has passed a local metadata check, not a live conversation test. If it doesn't support chat or runs remotely, select an installed local chat model under **Conversation model**.
+- **Recording Desk → Signature references** lets you listen to and save an exact imported take by name. It does not change the speaking voice.
+- **Live Talk → Compare two characters** gives two characters the same cue with the mic off. Choose which reply worked better, then see the names.
+
+See [Dex Vox Cast / Recording Desk](CAST-DESK.md) for current workflows and [voice release checks](VOICE-RELEASE.md) for hardware verification. The installation below documents the earlier standalone pilot, not the existing Dock app.
+
+## Historical pilot requirements
 
 - macOS 14 or newer for the native client, with the Apple command-line developer tools for building. Signing with the local ad-hoc identity may require fresh microphone approval.
 - Apple Silicon host with Python 3.12, Ollama, existing SSH authentication and a known host key, or an SSH alias to the same machine. The client will not bypass host-key verification.
