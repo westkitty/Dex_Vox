@@ -5,6 +5,8 @@ import tempfile
 import time
 from http.server import ThreadingHTTPServer
 from cast_desk.server import App, Handler
+from cast_desk.engine_ports import LiveEnginePorts
+from cast_desk.live import LiveBackend
 from cast_desk.studio import Studio, synth, canonical_wav, audio_info, RATE
 from cast_desk.shelf import Shelf
 from test_voice_shelf import DexFixture
@@ -31,6 +33,8 @@ with tempfile.TemporaryDirectory() as home:
     studio.shelf=Shelf(studio,31337,request=DexFixture())
     if os.environ.get("DEX_PRONUNCIATION_FIXTURE"):
         studio.shelf.bind("codec","ready-voice","a"*16,True)
+    if os.environ.get("DEX_VOICE_INTEGRITY_FIXTURE"):
+        studio.shelf.bind("codec","ready-voice","a"*16,True)
     if os.environ.get("DEX_RESTART_FIXTURE"):
         first=studio.import_take("2","Completed fixture take.",synth("codec","Completed fixture take."))
         studio.start("2","Interrupted synthetic take.","fixture-interrupted",first)
@@ -39,4 +43,20 @@ with tempfile.TemporaryDirectory() as home:
     with ThreadingHTTPServer(("127.0.0.1",int(sys.argv[1])),Handler) as server:
         server.app=App(studio)
         server.app.live.backend=LiveFixture()
+        if os.environ.get("DEX_ASR_VOCAB_FIXTURE"):
+            server.app.profiles.update_settings("dexgpt",{
+                "pronunciation":[{"text":"Cwm Idwal","spoken":"Koom Id-wal"}]
+            })
+
+            def recognize_hinted(_pcm, model, words):
+                assert model=="/fixture" and words==("Cwm Idwal",)
+                return "Cwm Idwal."
+
+            ports=LiveEnginePorts(lambda *_: "Come Idle.",
+                                  lambda *_: iter(("A synthetic reply.",)),
+                                  lambda speaker,text,*_: synth(speaker,text),
+                                  recognize_hinted=recognize_hinted)
+            host=LiveBackend(studio,"vocabulary-fixture","/fixture",engines=ports)
+            host.ollama=lambda *_: {"models":[{"name":"vocabulary-fixture:latest"}]}
+            server.app.live.backend=host
         server.serve_forever()

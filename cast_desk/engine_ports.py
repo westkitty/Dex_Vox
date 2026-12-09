@@ -13,6 +13,10 @@ class LocalRecognition(Protocol):
     def __call__(self, pcm: bytes, model_path: Path | str, /) -> str: ...
 
 
+class HintedRecognition(Protocol):
+    def __call__(self, pcm: bytes, model_path: Path | str, spelling: tuple[str, ...], /) -> str: ...
+
+
 class LocalLanguageStream(Protocol):
     def __call__(self, payload: dict, stop: Event, /) -> Iterator[str]: ...
 
@@ -32,16 +36,18 @@ class LiveEnginePorts:
     recognize: LocalRecognition
     stream: LocalLanguageStream
     render_exact: ExactVoiceRender
+    recognize_hinted: HintedRecognition | None = None
 
 
-def _recognize_mlx(pcm, model_path):
+def _recognize_mlx(pcm, model_path, spelling=()):
     # Preserve lazy imports: a conversation with text alone needs neither here.
     import numpy as np
     import mlx_whisper
 
     audio = np.frombuffer(pcm, dtype="<i2").astype("float32") / 32768
+    hints = {"initial_prompt": ", ".join(spelling)} if spelling else {}
     result = mlx_whisper.transcribe(audio, path_or_hf_repo=str(model_path),
-                                    language="en", condition_on_previous_text=False, verbose=None)
+                                    language="en", condition_on_previous_text=False, verbose=None, **hints)
     return str(result.get("text", "")).strip()
 
 
@@ -54,4 +60,4 @@ def local_engine_ports(studio: Studio) -> LiveEnginePorts:
         # its render receipt; the adapter neither substitutes nor retries.
         return studio.shelf.render(speaker, spoken, approved_binding, stop=stop)
 
-    return LiveEnginePorts(_recognize_mlx, loopback_model, exact_shelf_voice)
+    return LiveEnginePorts(_recognize_mlx, loopback_model, exact_shelf_voice, recognize_hinted=_recognize_mlx)

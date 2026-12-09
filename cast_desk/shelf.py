@@ -22,6 +22,10 @@ def key(value):
     return value
 
 
+class VoiceBindingStale(Problem):
+    """Audited shelf responded, but the assigned voice no longer matches readiness."""
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -242,7 +246,7 @@ class Shelf:
         pid=bound["profile"]
         p=self.brief(self.api("/api/voice/profiles/"+key(pid)).get("profile"))
         if not self.matches_binding(bound, p):
-            raise Problem("Pinned DexDiffusion voice changed or is not ready. No substitute was used.")
+            raise VoiceBindingStale("Pinned DexDiffusion voice changed or is not ready. No substitute was used.")
         return p
 
     def rehearse_pronunciation(self, speaker, text, entries):

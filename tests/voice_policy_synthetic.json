@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "endpoint": [
+    {"id":"clean-english-question","segments":[{"voice":true,"frames":12},{"voice":false,"frames":60,
+      "hint":{"partial":"Can you hear me?","arrival":3,"stable":true,"language":"en"}}]},
+    {"id":"connective-then-680ms-pause","segments":[{"voice":true,"frames":12},{"voice":false,"frames":34,
+      "hint":{"partial":"Leave a note after","arrival":2,"stable":true,"language":"en"}},{"voice":true,"frames":9},
+      {"voice":false,"frames":60,"hint":{"partial":"Leave a note after the show.","arrival":3,"stable":true,"language":"en"}}]},
+    {"id":"no-partial-because-asr-is-not-streaming","segments":[{"voice":true,"frames":12},{"voice":false,"frames":60}]},
+    {"id":"unsupported-language-partial","segments":[{"voice":true,"frames":12},{"voice":false,"frames":60,
+      "hint":{"partial":"Ya terminé.","arrival":3,"stable":true,"language":"es"}}]},
+    {"id":"misleading-period-before-480ms-pause","segments":[{"voice":true,"frames":12},{"voice":false,"frames":24,
+      "hint":{"partial":"It was finished.","arrival":3,"stable":true,"language":"en"}},{"voice":true,"frames":9},
+      {"voice":false,"frames":60}]},
+    {"id":"hint-arrives-after-balanced-deadline","segments":[{"voice":true,"frames":12},{"voice":false,"frames":60,
+      "hint":{"partial":"We were waiting for","arrival":31,"stable":true,"language":"en"}}]},
+    {"id":"speaker-actually-ended-on-a-connective","segments":[{"voice":true,"frames":12},{"voice":false,"frames":60,
+      "hint":{"partial":"Tell me when","arrival":2,"stable":true,"language":"en"}}]},
+    {"id":"unstable-partial-is-ignored","segments":[{"voice":true,"frames":12},{"voice":false,"frames":60,
+      "hint":{"partial":"Goodnight.","arrival":3,"stable":false,"language":"en"}}]},
+    {"id":"hard-turn-limit","segments":[{"voice":true,"frames":740}]}
+  ],
+  "barge": [
+    {"id":"quiet-room","expect":"unwanted","phase":"speaking","headphones":true,"segments":[{"rms":0.003,"frames":25}]},
+    {"id":"short-cough","expect":"unwanted","phase":"speaking","headphones":true,"segments":[{"rms":0.22,"frames":3},{"rms":0.003,"frames":12}]},
+    {"id":"longer-cough","expect":"unwanted","phase":"speaking","headphones":true,"segments":[{"rms":0.22,"frames":7},{"rms":0.003,"frames":12}]},
+    {"id":"paper-rattle","expect":"unwanted","phase":"speaking","headphones":true,"segments":[{"rms":0.1,"frames":5},{"rms":0.004,"frames":2},{"rms":0.1,"frames":2},{"rms":0.002,"frames":10}]},
+    {"id":"sustained-room-noise","expect":"unwanted","phase":"speaking","headphones":true,"segments":[{"rms":0.13,"frames":12}]},
+    {"id":"sustained-interruption","expect":"wanted","phase":"speaking","headphones":true,"segments":[{"rms":0.16,"frames":12}]},
+    {"id":"short-intended-stop","expect":"wanted","phase":"speaking","headphones":true,"segments":[{"rms":0.16,"frames":6},{"rms":0.003,"frames":12}]},
+    {"id":"breathy-intended-interruption","expect":"wanted","phase":"speaking","headphones":true,"segments":[{"rms":0.15,"frames":4},{"rms":0.003,"frames":1},{"rms":0.15,"frames":4},{"rms":0.003,"frames":1},{"rms":0.15,"frames":4}]},
+    {"id":"interruption-during-thinking","expect":"wanted","phase":"thinking","headphones":true,"segments":[{"rms":0.03,"frames":10}]},
+    {"id":"speaker-mode-no-auto-interrupt","expect":"speaker-blocked","phase":"speaking","headphones":false,"segments":[{"rms":0.3,"frames":20}]},
+    {"id":"manual-override-is-unchanged","expect":"manual","phase":"speaking","headphones":false,"manual":2,"segments":[{"rms":0.003,"frames":20}]}
+  ]
+}

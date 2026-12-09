@@ -519,7 +519,7 @@ $("#firstLine").onclick=()=>{$("#lineEntry").open=true;$("#text").focus();};
 $("#add").onsubmit=async e=>{e.preventDefault();if(busy)return;try{await request("/api/line",{scene_id:current.id,speaker:$("#speaker").value,text:$("#text").value,gap:Number($("#gap").value)});$("#text").value="";await show();}catch(e){err(e);}};
 $("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.ready)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
 $("#play").onclick=()=>play("/mix/"+current.id+"?rev="+current.timing.revision,current.title).catch(err);
-function tab(talk){resetSceneWording();window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk)window.voxLive.away();$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");if(!talk&&recorder?.state==="recording")recorder.stop();$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
+function tab(talk){resetSceneWording();window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk){window.voxLive.away();stopLegacyCapture();}$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
 function focusWorkspace(){
   const section=$("#workspace > section:not([hidden])");
   const heading=section?.querySelector("h2")||$("#workspace");
@@ -528,8 +528,11 @@ function focusWorkspace(){
 }
 $(".skip").addEventListener("click",e=>{e.preventDefault();focusWorkspace();});
 $("#sceneTab").onclick=()=>{tab(false);focusWorkspace();if(current?.id)loadInterrupted(current.id).catch(err);};$("#talkTab").onclick=()=>tab(true);
-function stopAudio(){$("#listenDock").hidden=true;player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";}
-$("#newTalk").onclick=()=>{if(recorder?.state==="recording")recorder.stop();conversation=crypto.randomUUID();$("#talkReply").textContent="";stopAudio();notice("New local conversation.");};
+function stopAudio(){
+  $("#listenDock").hidden=true;player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";
+  if(talkBlob){URL.revokeObjectURL(talkBlob);talkBlob=null;}
+}
+$("#newTalk").onclick=()=>{stopLegacyCapture();conversation=crypto.randomUUID();$("#talkReply").textContent="";stopAudio();notice("New local conversation.");};
 const characterPicker=$("#characterPicker");
 const characterSummary=$("#characterPicker summary");
 function chooseCharacter(id,interactive=false){
@@ -537,60 +540,82 @@ function chooseCharacter(id,interactive=false){
   if(selectedSpeaker===id)return;
   const next=cast.find(c=>c.id===id);
   if(!next)return;
+  const previous=cast.find(c=>c.id===selectedSpeaker);
+  const wasTalking=window.voxLive.hasConversation()||window.voxLive.isLegacyMicBusy?.();
+  stopLegacyCapture();
+  conversation=crypto.randomUUID();
+  if(previous)$("#talkText").value="";
   selectedSpeaker=id;
   $("#selectedCharacter").textContent=next.name;
   for(const button of $("#characterOptions").children){
     button.setAttribute("aria-pressed",String(button.dataset.speaker===id));
   }
   window.voxLive.character(id);
-  if(recorder?.state==="recording")recorder.stop();
   $("#talkReply").textContent="";stopAudio();
+  if(interactive)notice(wasTalking&&previous
+    ? "Ended the session with "+previous.name+". "+next.name+" selected. Start again when you’re ready."
+    : "");
 }
 characterPicker.addEventListener("keydown",event=>{
   if(event.key!=="Escape"||!characterPicker.open)return;
   event.preventDefault();characterPicker.open=false;characterSummary.focus();
 });
-let legacyOpening=false,legacySending=false;
+let legacyOpening=false,legacySending=false,legacyEpoch=0,legacyStream=null;
 window.voxLive.isLegacyMicBusy=()=>legacyOpening||legacySending||recorder?.state==="recording";
+function stopLegacyCapture(){
+  legacyEpoch++;
+  if(recorder?.state==="recording")recorder.stop();
+  legacyStream?.getTracks().forEach(track=>track.stop());
+  legacyStream=null;
+}
+const legacyIdentity=()=>{
+  const speaker=selectedSpeaker,sid=conversation,epoch=legacyEpoch;
+  return {speaker,sid,current:()=>epoch===legacyEpoch&&conversation===sid&&selectedSpeaker===speaker&&!$("#talkView").hidden};
+};
 $("#talk").onsubmit=async e=>{e.preventDefault();
   if(window.voxLive.isCalibrating?.()){notice("Finish or cancel the microphone check before speaking.");return;}
   if(legacySending)return;
   legacySending=true;window.voxLive.refreshInputCheck?.();
-  const speaker=selectedSpeaker,sid=conversation,b=e.submitter;b.disabled=true;
+  const {speaker,sid,current}=legacyIdentity(),b=e.submitter;b.disabled=true;
   notice("Waiting for the local model…");try{
     const r=await request("/api/talk",{speaker,session:sid,text:$("#talkText").value});
-    if(conversation!==sid||selectedSpeaker!==speaker){notice("Reply saved to its original conversation.");return;}
+    if(!current())return;
     $("#talkReply").textContent=r.text;$("#talkText").value="";notice("Reply ready.");
     if(talkBlob)URL.revokeObjectURL(talkBlob);
     talkBlob=URL.createObjectURL(new Blob([Uint8Array.from(atob(r.wav),c=>c.charCodeAt(0))],{type:"audio/wav"}));
-    try{await play(talkBlob,cast.find(v=>v.id===speaker).name);}catch{notice("Reply ready. Press play to hear it.");}
-  }catch(e){err(e);}finally{legacySending=false;b.disabled=false;window.voxLive.refreshInputCheck?.();}
+    try{await play(talkBlob,cast.find(v=>v.id===speaker).name);}catch{if(current())notice("Reply ready. Press play to hear it.");}
+  }catch(e){if(current())err(e);}finally{legacySending=false;b.disabled=false;window.voxLive.refreshInputCheck?.();}
 };
 $("#mic").onclick=async()=>{
  const b=$("#mic");if(recorder?.state==="recording"){recorder.stop();return;}
  if(window.voxLive.isCalibrating?.()){notice("Finish or cancel the microphone check before dictating.");return;}
  if(legacyOpening)return;
  legacyOpening=true;window.voxLive.refreshInputCheck?.();
+ const {current}=legacyIdentity();
  let stream;try{
    b.disabled=true;stopAudio();stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
-   if($("#talkView").hidden){stream.getTracks().forEach(t=>t.stop());return;}
-   const parts=[],input=$("#talkText"),sid=conversation,speaker=selectedSpeaker;
+   if(!current()){stream.getTracks().forEach(t=>t.stop());return;}
+   legacyStream=stream;
+   const parts=[],input=$("#talkText");
    const r=new MediaRecorder(stream);recorder=r;
    let timer;
    r.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
    r.onstop=async()=>{clearTimeout(timer);stream.getTracks().forEach(t=>t.stop());b.textContent="Record";b.disabled=true;window.voxLive.refreshInputCheck?.();
+     if(legacyStream===stream)legacyStream=null;
      try{
-       if($("#talkView").hidden||conversation!==sid||selectedSpeaker!==speaker)return;
+       if(!current())return;
        notice("Transcribing locally…");
        const audio=await new Promise((resolve,reject)=>{const fr=new FileReader();fr.onload=()=>resolve(fr.result.split(",")[1]);fr.onerror=reject;fr.readAsDataURL(new Blob(parts,{type:r.mimeType}));});
+       if(!current())return;
        const out=await request("/api/transcribe",{audio});
-       if(!$("#talkView").hidden&&conversation===sid&&selectedSpeaker===speaker){input.value=out.text;notice("Transcript ready. Check it and press Send.");}
-     }catch(e){err(e);}finally{b.disabled=false;}
+       if(current()){input.value=out.text;notice("Transcript ready. Check it and press Send.");}
+     }catch(e){if(current())err(e);}finally{b.disabled=false;}
    };
    r.start();timer=setTimeout(()=>{if(r.state==="recording")r.stop();},19000);
    b.textContent="Stop recording";notice("Recording locally…");
- }catch(e){stream?.getTracks().forEach(t=>t.stop());err(e);}finally{legacyOpening=false;b.disabled=false;window.voxLive.refreshInputCheck?.();}
+ }catch(e){stream?.getTracks().forEach(t=>t.stop());if(legacyStream===stream)legacyStream=null;if(current())err(e);}finally{legacyOpening=false;b.disabled=false;window.voxLive.refreshInputCheck?.();}
 };
+window.addEventListener("pagehide",stopLegacyCapture);
 (async()=>{const r=await request("/api/cast");
   $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;testVoices=r.test_voices;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);const button=node("button",c.name);button.type="button";button.dataset.speaker=c.id;
     button.onclick=()=>chooseCharacter(c.id,true);$("#characterOptions").append(button);}
@@ -740,6 +765,47 @@ $("#shelfTab").onclick=()=>openShelf();
 $("#openVoiceShelf").onclick=()=>openShelf(selectedSpeaker);
 $("#talkTab").addEventListener("click",()=>{checkAssignedVoice();});
 $("#shelfRefresh").onclick=()=>refreshShelf(savedVoice).catch(err);
+const integrityPanel=$("#voiceIntegrity"), integrityCheck=$("#voiceIntegrityCheck");
+const integrityStatus=$("#voiceIntegrityStatus"), integrityHistory=$("#voiceIntegrityHistory");
+const integrityLabels={
+  ready:"The assigned voice is ready.",
+  stale:"The saved voice changed after approval. Listen and review it again before assigning.",
+  unavailable:"The assigned voice could not be verified. Check DexDiffusion and try again.",
+  unassigned:"This character has no assigned voice.",
+  unreviewed:"This character’s voice needs listening approval."
+};
+let integrityEpoch=0;
+function clearIntegrity(close=false){
+  ++integrityEpoch;integrityStatus.textContent="";integrityHistory.replaceChildren();integrityCheck.disabled=false;
+  if(close)integrityPanel.open=false;
+}
+async function loadIntegrity(check){
+  clearIntegrity();
+  const epoch=integrityEpoch,speaker=$("#bindSpeaker").value;
+  if(!speaker)return;
+  const current=()=>epoch===integrityEpoch&&integrityPanel.open&&!$("#shelfView").hidden&&speaker===$("#bindSpeaker").value;
+  const name=cast.find(c=>c.id===speaker)?.name||"Selected character";
+  if(check){integrityCheck.disabled=true;integrityStatus.textContent="Checking "+name+"…";}
+  try{
+    const data=await shelf(check?"integrity-check":"integrity-history",{speaker});
+    if(!current())return;
+    if(data.speaker!==speaker||!Array.isArray(data.history))throw Error("Voice check did not match this cast slot.");
+    integrityStatus.textContent=name+" · "+(check?(integrityLabels[data.state]||"Voice status is unknown."):
+      data.history.length?"Recorded changes (most recent first).":"No voice checks recorded.");
+    for(const row of data.history){
+      if(!integrityLabels[row.state])continue;
+      const date=new Date(row.checked_at);
+      if(!Number.isFinite(date.getTime()))continue;
+      integrityHistory.append(node("li",date.toLocaleString()+" · "+integrityLabels[row.state]));
+    }
+  }catch(error){if(current())integrityStatus.textContent=error.message;}
+  finally{if(current())integrityCheck.disabled=false;}
+}
+integrityPanel.addEventListener("toggle",()=>integrityPanel.open?loadIntegrity(false):clearIntegrity());
+integrityCheck.onclick=()=>loadIntegrity(true);
+$("#bindSpeaker").addEventListener("change",()=>{if(integrityPanel.open)loadIntegrity(false);});
+window.addEventListener("vox:shelf-leave",()=>clearIntegrity(true));
+
 $("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!canAssign(p,$("#bindSpeaker").value)||!$("#manualReview").checked){notice("Choose an eligible voice, listen, then confirm before assigning.");return;}
   try{
     const speaker=$("#bindSpeaker").value;

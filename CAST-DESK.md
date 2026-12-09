@@ -292,3 +292,10 @@ a changed source or plan, never replaces an existing ZIP, and writes the final
 manifest after all chapters verify. A new chapter needs space for the package
 and a 1 GiB safety reserve; an out-of-space pause leaves verified chapters intact.
 Outputs use original selected takes, not finishing effects. Each ZIP also works with the isolated scene restore workflow.
+
+
+### Live Talk spelling hints
+
+In **Audio, conversation and privacy settings**, enable **Use saved spellings for speech recognition** before starting a voice call. This opt-in uses a small set of written forms already saved in that character's **Pronunciations**; it does not send the spoken forms, instructions or recaps to the recognizer. Hints are for the local MLX Whisper model, apply only to that call, and require reviewing each recognized phrase before sending. The ordinary recognition path and text chat are unchanged. [MLX Whisper's local decoding options](https://github.com/ml-explore/mlx-examples/blob/main/whisper/mlx_whisper/transcribe.py) define the optional spelling hint. Tests establish how the terms are passed, not that they improve recognition on a real microphone.
+
+In **Voice Shelf → Check the assigned voice**, the named cast slot is inspected only when **Check voice now** is pressed. The short history stores status transitions and their times, not audio, voice identifiers or recognition text. A ready status means the exact saved binding matches; it is not a judgment of its sound.

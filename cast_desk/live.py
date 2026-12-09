@@ -11,6 +11,7 @@ import time
 from urllib.request import Request, build_opener, ProxyHandler
 import uuid
 
+from .asr_vocabulary import spelling_hints
 from .engine_ports import LiveEnginePorts, local_engine_ports
 from .live_events import VoiceEvent, MAX_TRACE
 from .profiles import DEFAULT_RESPONSE_POLICY, pronunciations_for
@@ -105,11 +106,15 @@ class LiveBackend:
             return {"state":"unavailable" if bound else "unassigned"}
         return {"state":"ready","name":profile["name"]} if profile else {"state":"unassigned"}
 
-    def hear(self, pcm, stop):
+    def hear(self, pcm, stop, *, spelling=()):
         with self.asr_lock:
             if stop.is_set():
                 return ""
+            if spelling and self.engines.recognize_hinted is None:
+                raise Problem("This speech recognizer does not support spelling hints.")
             try:
+                if spelling:
+                    return self.engines.recognize_hinted(pcm, self.whisper, spelling)
                 return self.engines.recognize(pcm, self.whisper)
             except Exception as e:
                 raise Problem("The local MLX Whisper model could not transcribe the turn.") from e
@@ -186,7 +191,8 @@ class LiveBackend:
 class LiveSession:
     def __init__(self, character, backend, *, model=None, settings=None, recap="", no_history=False,
                  text_only=False, warm=False, synthetic=False, pinned_voice=None, capture_events=False,
-                 inference_preset=STANDARD_INFERENCE_PRESET):
+                 inference_preset=STANDARD_INFERENCE_PRESET, spelling=()):
+        self.spelling=tuple(spelling)
         self.character,self.backend=character,backend
         self.model,self.settings,self.recap=model,settings or {},recap
         self.inference_preset=inference_selection(inference_preset)["inference_preset"]
@@ -297,7 +303,7 @@ class LiveSession:
             raise Problem("This conversation is transcript-only.")
         if not isinstance(pcm,bytes) or not MIC_RATE//2<=len(pcm)<=MAX_MIC or len(pcm)%2:
             raise Problem("Speak for at least a short phrase and no more than 15 seconds.")
-        return self._submit(pcm,review=review)
+        return self._submit(pcm,review=review or bool(self.spelling))
 
     def submit_text(self, text):
         return self._submit(dialogue(text))
@@ -343,7 +349,7 @@ class LiveSession:
                 text=pcm
             else:
                 self._event("transcribing",gen)
-                text=self.backend.hear(pcm,stop).strip()
+                text=self.backend.hear(pcm,stop,**({"spelling":self.spelling} if self.spelling else {})).strip()
             if not isinstance(pcm,str):
                 self._stat(gen,asr_ms=round(1000*(time.monotonic()-then)))
             if stop.is_set():return
@@ -635,8 +641,10 @@ class LiveDesk:
                 self.preparing=False
 
     def start(self,speaker,*,model=None,recap_id=None,no_history=False,text_only=False,warm=False,
-              inference_preset=STANDARD_INFERENCE_PRESET):
+              inference_preset=STANDARD_INFERENCE_PRESET, asr_vocabulary=False):
         effective=inference_selection(inference_preset)
+        if type(asr_vocabulary) is not bool:
+            raise Problem("Choose whether to use spelling hints.")
         if speaker not in CAST:
             raise Problem("Choose a character from the cast.")
         if inference_preset!=STANDARD_INFERENCE_PRESET and not isinstance(self.backend,LiveBackend):
@@ -649,6 +657,13 @@ class LiveDesk:
             self.backend.confirm_preset(selected,inference_preset)
         settings,recap=self.profiles.live_settings(speaker,None if no_history else recap_id) if self.profiles else ({}, "")
         no_history=no_history or settings.get("no_history",False)
+        spelling=()
+        if asr_vocabulary and not text_only:
+            if not isinstance(self.backend,LiveBackend) or self.backend.engines.recognize_hinted is None:
+                raise Problem("This speech recognizer does not support spelling hints. Turn them off and start again.")
+            spelling=spelling_hints(settings.get("pronunciation",[]))
+            if not spelling:
+                raise Problem("Save a written name under Character settings → Pronunciations, or turn spelling hints off.")
         if warm and isinstance(self.backend,LiveBackend):
             self.prepare_model(selected,inference_preset=inference_preset)
         sid=uuid.uuid4().hex
@@ -664,8 +679,8 @@ class LiveDesk:
                 raise Problem("Close another live conversation first.")
             self.sessions[sid]=LiveSession(speaker,self.backend,model=selected,settings=settings,recap=recap,
                                            no_history=no_history,text_only=text_only,warm=warm,synthetic=self.synthetic,
-                                           pinned_voice=pinned,inference_preset=inference_preset)
-        return {"session":sid,"model":selected,"text_only":text_only,"no_history":no_history,"idle_seconds":IDLE_SECONDS,**effective}
+                                           pinned_voice=pinned,inference_preset=inference_preset,spelling=spelling)
+        return {"session":sid,"model":selected,"text_only":text_only,"no_history":no_history,"idle_seconds":IDLE_SECONDS,"asr_vocabulary":bool(spelling),**effective}
 
     def close_character(self,speaker):
         with self.lock:

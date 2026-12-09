@@ -37,7 +37,8 @@
     <section class="castChoice">
       <details id="characterPicker">
         <summary>Character: <span id="selectedCharacter">Loading cast…</span></summary>
-        <div id="characterOptions" role="group" aria-label="Choose a character"></div>
+        <p class="hint" id="characterHandoffHint">Choosing a different character ends the current conversation. The microphone stays off until you start again.</p>
+        <div id="characterOptions" role="group" aria-label="Choose a character" aria-describedby="characterHandoffHint"></div>
       </details>
       <p id="liveVoice"></p>
       <details class="privacy" id="serviceReadiness"><summary>Check local services</summary>
@@ -183,6 +184,13 @@
     <form id="bindVoice"><label>Cast slot <select id="bindSpeaker"></select></label><label class="approval-check"><input type="checkbox" id="manualReview" required>I listened and approve this voice for this character.</label><button class="primary">Assign to cast</button></form>
     <p id="voiceReadiness" class="hint" role="status"></p><p id="selectedBinding" class="hint"></p><details id="voiceTechnical" class="privacy" hidden><summary>Technical voice details</summary><p id="voiceTechnicalCopy" class="hint"></p></details><div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener">Open DexDiffusion on this Mac</a></div>
   </section>
+  <details id="voiceIntegrity" class="shelf-step">
+    <summary>Check the assigned voice</summary>
+    <p>Dex Vox checks the current cast slot and keeps a short status history without recording or changing the voice.</p>
+    <button type="button" id="voiceIntegrityCheck">Check voice now</button>
+    <p class="hint" id="voiceIntegrityStatus" role="status"></p>
+    <ol id="voiceIntegrityHistory"></ol>
+  </details>
   <details id="designDetails" class="shelf-step"><summary>Design a new voice</summary><form id="design">
     <label>Name <input id="designName" maxlength="80" required></label><label>Accent <input id="accent" maxlength="150"></label><label>Register <input id="register" maxlength="150"></label><label>Timbre <input id="timbre" maxlength="150"></label>
     <label class="full">Speaking character <textarea id="personality" maxlength="150" required></textarea></label><button class="primary">Create draft on DexDiffusion</button></form>

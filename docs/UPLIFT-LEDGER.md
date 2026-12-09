@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **30 verified**, **34 implemented with acceptance still open**, **16 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **32 verified**, **36 implemented with acceptance still open**, **12 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -27,7 +27,7 @@ Current source tally: **30 verified**, **34 implemented with acceptance still op
 | U18 | Useful empty states | verified | No-voice cold path and service self-check preserved; Chromium desktop/narrow confirms first script line, missing-take guidance and first voice form. No recording or binding from any empty state. |
 | U19 | Structured actionable errors | implemented | Brave verifies a terminal model error preserves the failed message separately from newer typing without auto-resend. Full error catalog still open. |
 | U20 | Accessibility | implemented | Keyboard-only desktop and 390px semantics, skip/workspace focus, New Scene Escape and success focus, and Voice Shelf roving focus/explicit selection. VoiceOver and full-surface review remain. |
-| E01 | Voice integrity monitor/history | implemented | Shared exact fingerprint/engine/readiness predicate; longitudinal history pending. |
+| E01 | Voice integrity monitor/history | verified | Explicit named cast checks use the existing exact-binding verifier. Private transition-only history; browser and store fixtures cover ready, stale, unavailable, unassigned and unreviewed without approval changes. |
 | E02 | Scripted conversation rehearsal runner | verified | Versioned local fixture CLI runs the actual session state machine for discard/correct, hold and no-history. No production profile, engine, microphone, or network access. |
 | E03 | Voice quality laboratory | implemented | Check selected audio measures duration, sample peak/RMS, full-scale sample count and quiet sections from exact source WAV without changes. Browser and numerical fixtures pass; listening/likeness judgment remains human. |
 | E04 | Stage latency profiler | implemented | Live diagnostics captures worker wait, ASR, first model delta, first synthesis, first chunk, browser poll/decode/schedule and output estimate. Hardware benchmark pending. |
@@ -71,12 +71,12 @@ Current source tally: **30 verified**, **34 implemented with acceptance still op
 | 62 | Priority interruption channel | implemented | Server interrupt clears bounded queue and releases blocked producer without waiting for playback; network priority benchmark pending. |
 | 63 | Bounded pipeline queues | verified | Browser acknowledgement/backpressure and deterministic saturated queue interruption regression. |
 | 64 | Deterministic event replay | verified | Fixture-only capture and deterministic metadata replay prove stale generation rejection, duplicate ACK, close, and redaction. |
-| 65 | Semantic end-of-turn detection | pending | LiveKit; compare silence-only vs transcript-aware endpointing |
-| 66 | False-interruption classification | pending | LiveKit; cough/noise vs genuine interruption tests; no stale replay |
-| 67 | Explicit character handoff protocol | pending | LiveKit; validated transitions and approved voices |
+| 65 | Semantic end-of-turn detection | implemented | Offline synthetic comparison finds both preserved and cut-off pauses using partial text. Prototype not enabled; requires streaming ASR and physical timing evidence. |
+| 66 | False-interruption classification | implemented | Offline sustained-speech prototype cut synthetic false trips from 3 to 1 but added 60 ms on clear interruptions and missed short speech. Not enabled; requires physical and echo/replay proof. |
+| 67 | Explicit character handoff protocol | verified | Chromium waits out old poll, voice readiness, pending capture and text responses; selecting a different cast slot ends old audio, does not start capture, and retains exact voice approval. Physical equipment and any LiveKit migration remain separate. |
 | 68 | Incremental speech recognition | pending | WhisperLiveKit; optional Big Mac MLX adapter, compare existing ASR benchmark |
 | 69 | Tentative/final live captions | pending | WhisperLiveKit; stable text distinguished from mutable partials |
-| 70 | Character ASR vocabulary | pending | WhisperLiveKit-inspired; benchmark difficult names and ordinary speech |
+| 70 | Character ASR vocabulary | implemented | Explicit local MLX option borrows only the selected character’s written pronunciation terms, always requires speech review, and preserves ordinary defaults. Real names and accuracy benchmarking still pending. |
 | 71 | Optional speaker diarization | pending | WhisperLiveKit; test accuracy/resource cost; explicit consent and opt-in |
 | 72 | Concurrent ordered sentence synthesis | implemented | Isolated scheduler proves actual overlap, bounded lookahead, ordered audio, stale cancellation and earlier-sentence failure semantics. Not enabled; live backend serializes TTS and still needs approved-engine concurrency and playback proof. |
 | 73 | Punctuation-aware segmentation | implemented | Stable phrase boundaries with abbreviations, versions, quotes and names; text bypasses the five-chunk speech cap. Fixture proof only; no timing claim. |

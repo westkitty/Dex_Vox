@@ -72,6 +72,10 @@ jobs:
           bash scripts/voice_browser_ci.sh tests/echo_diagnostics_browser.cjs
           bash scripts/voice_browser_ci.sh tests/portable_profiles_browser.cjs
           node tests/adaptive_turn_timing.cjs
+          node tests/voice_policy_eval.cjs
+          bash scripts/voice_browser_ci.sh tests/character_handoff_browser.cjs
+          DEX_ASR_VOCAB_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/asr_vocabulary_browser.cjs
+          DEX_VOICE_INTEGRITY_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/voice_integrity_browser.cjs
           bash scripts/voice_browser_ci.sh tests/adaptive_turn_browser.cjs
           DEX_PRONUNCIATION_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/pronunciation_browser.cjs
           DEX_RESTART_FIXTURE=1 bash scripts/voice_browser_ci.sh tests/restart_browser.cjs

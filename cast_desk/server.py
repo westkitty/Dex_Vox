@@ -26,6 +26,7 @@ from .profiles import ProfileStore
 from .shelf import Shelf
 from .live import LiveBackend, LiveDesk, MAX_MIC, VoiceNotReady
 from .studio import Studio, Problem, cast_list, load_cast, MAX_WAV
+from .voice_integrity import VoiceIntegrityMonitor
 
 HERE = Path(__file__).resolve().parent
 WIDGET = "ui://widget/dex-vox-cast-v1.html"
@@ -83,6 +84,7 @@ class App:
     def __init__(self, studio, key="", model=None, whisper=None):
         self.studio, self.key, self.model, self.whisper = studio, key, model, whisper
         self.profiles=ProfileStore(studio.root)
+        self.voice_integrity=VoiceIntegrityMonitor(studio)
         self.productions=ProductionGroups(studio)
         self.live=LiveDesk(LiveBackend(studio,model,whisper),self.profiles,synthetic=studio.test_voices)
         self.wake = threading.Event()
@@ -165,7 +167,8 @@ class App:
                 return self.live.start(a["speaker"],model=a.get("model"),recap_id=a.get("recap_id"),
                                        no_history=a.get("no_history") is True,text_only=a.get("text_only") is True,
                                        warm=a.get("warm") is True,
-                                       inference_preset=a.get("inference_preset","standard"))
+                                       inference_preset=a.get("inference_preset","standard"),
+                                       asr_vocabulary=a.get("asr_vocabulary",False))
             if action=="models":
                 backend=self.live.backend
                 return {"installed":backend.models(),"default":backend.model} if isinstance(backend,LiveBackend) and backend.model else {"installed":[],"default":None}
@@ -253,6 +256,10 @@ class App:
                         count=c.execute("DELETE FROM talk WHERE speaker=?",(speaker,)).rowcount
                 return {"deleted":self.profiles.delete(speaker),"deleted_legacy_text_turns":count}
             raise Problem("Unknown character data action.")
+        if path=="/api/shelf/integrity-history":
+            return self.voice_integrity.history(a["speaker"])
+        if path=="/api/shelf/integrity-check":
+            return self.voice_integrity.check(a["speaker"])
         if path=="/api/shelf/tiger-bind":
             if s.shelf is None:
                 raise Problem("Connect Voice Shelf before assigning Tiger.")

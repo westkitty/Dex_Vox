@@ -501,7 +501,7 @@
   }
   function sendUtterance(s, frames, lastVoice) {
     const epoch = ++s.gate;
-    s.block = true;clearAudio(s);s.waitReview=reviewOption.checked;
+    s.block = true;clearAudio(s);s.waitReview=reviewOption.checked||s.asrVocabulary;
     const bytes = new Uint8Array(frames.length * 640);
     frames.forEach((frame, i) => {
       const view = new DataView(bytes.buffer, i * 640, 640);
@@ -652,7 +652,7 @@
       await window.voxLive.waitForModel?.(()=>show("Connecting","Waiting for the selected model. Mic off."));
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
       const settings = window.voxLive.selectedOptions?.() || {};
-      const live = await action("start", {...settings,speaker:chosen,text_only:false});
+      const live = await action("start", {...settings,speaker:chosen,text_only:false,asr_vocabulary:window.voxLive.requestVocabulary?.()===true});
       token = live.session;
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
       stream = await microphone(inputId);
@@ -660,7 +660,7 @@
       if (audio.sampleRate < 16000) throw Error("This device’s microphone sample rate is not supported.");
       await audio.audioWorklet.addModule("/capture.js");
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
-      const s={token,model:live.model,inference_preset:live.inference_preset,inference_options:live.inference_options,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
+      const s={token,asrVocabulary:live.asr_vocabulary===true,model:live.model,inference_preset:live.inference_preset,inference_options:live.inference_options,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
         control:Promise.resolve(),floor:.004,loud:0,turnTiming:null,pre:[],chunk:null,lastVoice:null,turnVoice:null,
         firstStart:null,received:0,finish:null,replayCache:null,replayParts:[],replaySamples:0,replaying:false};
       attachCapture(s,audio,stream);
@@ -668,7 +668,7 @@
       meter.value=0;$("micLevelState").textContent="Quiet";
       s.clockTimer=setInterval(()=>stamp(s),1000);
       run=s;
-      emit("live", {session:token,model:live.model,inference_preset:live.inference_preset,inference_options:live.inference_options,text_only:false,no_history:live.no_history});
+      emit("live", {session:token,asr_vocabulary:s.asrVocabulary,model:live.model,inference_preset:live.inference_preset,inference_options:live.inference_options,text_only:false,no_history:live.no_history});
       show("Listening","Listening…"); pump(s); enumerateDevices();
     } catch (e) {
       cancel();
@@ -839,6 +839,8 @@
     },
     away() { invalidateCapture(); paintFocus(false); stopRun(); emit("away", null); },
     toTranscript,
+    handoffRevision:()=>viewRevision,
+    hasConversation:()=>!!(run||busy||window.voxLive.isTextActive?.()||window.voxLive.isTextStarting?.()),
     isCalibrating:()=>!!calibration,
     refreshInputCheck:paintInputCheck
   };

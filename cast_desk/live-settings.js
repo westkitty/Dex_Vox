@@ -37,7 +37,7 @@
   }
   function syncModelControls(){
     const active=session||textRun;
-    models.disabled=presets.disabled=!!active||textStarting||voiceStarting;
+    models.disabled=presets.disabled=spelling.disabled=!!active||textStarting||voiceStarting;
     loadAgain.hidden=models.disabled||!menuLoaded;
     effectiveModel.hidden=!active;
     const preset=presetLabels[active?.inference_preset],options=active?.inference_options;
@@ -111,6 +111,20 @@
     if(preparing){onWait?.();await preparing;}
     else if(prepared&&prepared===currentPick().key&&Date.now()>=expires){onWait?.();await prepare(false,true);}
   };
+  const hintHolder=el("div");
+  const spelling=field(hintHolder,"Use saved spellings for speech recognition","input","liveSpellingHints");
+  spelling.type="checkbox";
+  const spellingNote=el("p","Use written forms from this character’s Pronunciations for the next call. You’ll review each recognized message before sending.");
+  spellingNote.className="hint";spellingNote.id="liveSpellingHelp";spelling.setAttribute("aria-describedby",spellingNote.id);
+  hintHolder.append(spellingNote);
+  byId("reviewSpeech").closest("label").after(hintHolder);
+  let usedSpelling=false;
+  window.voxLive.requestVocabulary=()=>spelling.checked;
+  window.addEventListener("vox:live",e=>{
+    if(e.detail)usedSpelling=e.detail.asr_vocabulary===true;
+    else if(usedSpelling){usedSpelling=false;spelling.checked=false;}
+  });
+  window.addEventListener("vox:character",()=>{spelling.checked=false;});
   const noHistory=field(root,"Use no history when starting a conversation","input","liveNoHistory");noHistory.type="checkbox";
   const recap=field(root,"Continuity notes for new conversations with this character","select","liveRecap");
   const privacyState=el("p");privacyState.className="hint";privacyState.id="livePrivacyState";
@@ -558,22 +572,26 @@
     if(textStarting||voiceStarting)return;
     const speaker=needCharacter();
     const pane=byId("talkView");
+    const revision=window.voxLive.handoffRevision();
+    const stale=()=>speaker!==character||pane.hidden||revision!==window.voxLive.handoffRevision();
     textStarting=true;paintActivation();syncModelControls();textStatus.textContent="Opening local text chat…";
     try{
       const result=session?.session && window.voxLive.toTranscript
         ? await window.voxLive.toTranscript()
         : await (async()=>{
-          await window.voxLive.waitForModel(()=>{textStatus.textContent="Waiting for the selected model to load…";});
-          if(speaker!==character||pane.hidden)throw Error("Character or view changed. Start again.");
+          await window.voxLive.waitForModel(()=>{if(!stale())textStatus.textContent="Waiting for the selected model to load…";});
+          if(stale())return null;
           return api("live/start",{speaker,...window.voxLive.selectedOptions(),text_only:true});
         })();
-      if(speaker!==character||pane.hidden){await api("live/close",{session:result.session});return;}
+      if(!result)return;
+      if(stale()){await api("live/close",{session:result.session}).catch(()=>{});return;}
       const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null,no_history:result.no_history,
         model:result.model,inference_preset:result.inference_preset,inference_options:result.inference_options};
       textRun=run;syncModelControls();form.hidden=false;log.replaceChildren();
       textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
       pollText(run);
-    }finally{textStarting=false;paintActivation();syncModelControls();}
+    }catch(error){if(!stale())throw error;}
+    finally{textStarting=false;paintActivation();syncModelControls();}
   }
   form.onsubmit=async e=>{
     e.preventDefault();const run=textRun;if(!run||run.sending||run.pending)return;
