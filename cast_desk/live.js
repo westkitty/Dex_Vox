@@ -633,7 +633,11 @@
     const clock = s.audio.getOutputTimestamp?.();
     const ms = !clock?.performanceTime || !Number.isFinite(s.turnVoice) || s.firstStart === null ? null
       : Math.round(clock.performanceTime + 1000 * (s.firstStart - clock.contextTime) - s.turnVoice);
-    const stages=s.firstStages, replayParts=s.replayParts;
+    // Browser stage timings are optional. A suspended tab or device can make
+    // one clock interval exceed the receipt bound without changing played samples.
+    const stages=s.firstStages&&Object.fromEntries(Object.entries(s.firstStages)
+      .filter(([,value])=>Number.isInteger(value)&&value>=0&&value<=60000));
+    const replayParts=s.replayParts;
     s.replayParts=[];s.replaySamples=0;
     s.finish = null; s.received = 0; s.firstStart = null; s.firstStages=null;
     control(s, async () => {
