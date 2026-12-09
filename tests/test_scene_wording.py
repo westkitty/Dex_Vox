@@ -57,6 +57,18 @@ class SceneWordingTest(unittest.TestCase):
         self.assertEqual(self.studio.db.read_bytes(), before)
         self.assertEqual(result, self.plan())
 
+    def test_plan_skips_pause_only_lines_and_retains_spoken_negation(self):
+        self.line("[Pause]", RATE)
+        _, take = self.line("He has (pause) not been informed.", RATE)
+        plan = self.plan()
+        self.assertEqual([r["status"] for r in plan["lines"]], ["no_words", "ready"])
+        asr = Mock(return_value="He has been informed.")
+        delta = self.step(plan, 1, asr)
+        asr.assert_called_once_with(self.studio.wav(take))
+        self.assertEqual(delta["pause_markers"], 1)
+        self.assertEqual(delta["counts"]["omission"], 1)
+        self.assertEqual(delta["changes"][0]["script"], ["not"])
+
     def test_per_step_checks_only_exact_selected_bytes_and_never_writes(self):
         _, first = self.line("The first words.", RATE)
         target, preferred = self.line("The quiet route home now.", RATE * 2)

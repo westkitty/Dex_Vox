@@ -18,18 +18,24 @@ MAX_HEARD = 4000
 MAX_WORDS = 256
 MAX_SECONDS = 20  # Existing local push-to-talk ASR has a 20-second decode cap.
 WORD = re.compile(r"[^\W_]+(?:['’ʼ][^\W_]+)*")
+# Only the explicit, standalone pause marker is a non-spoken cue.
+PAUSE_MARKER = re.compile(r"(?<![\w(\[])(?:\([ \t]*pause[ \t]*\)|\[[ \t]*pause[ \t]*\])(?![\w)\]])", re.ASCII | re.IGNORECASE)
 CHECKSUM = re.compile(r"[0-9a-f]{64}")
 APOSTROPHES = str.maketrans({"’": "'", "ʼ": "'"})
 KINDS = ("omission", "addition", "repeat", "substitution")
 
 
-def _words(text, max_chars):
+def _words(text, max_chars, *, authored=False):
     if not isinstance(text, str) or len(text) > max_chars or "\0" in text:
         raise Problem("Wording review needs a short, valid script and transcript.")
-    display = WORD.findall(unicodedata.normalize("NFKC", text))
+    normalized = unicodedata.normalize("NFKC", text)
+    count = 0
+    if authored:
+        normalized, count = PAUSE_MARKER.subn(" ", normalized)
+    display = WORD.findall(normalized)
     if len(display) > MAX_WORDS:
         raise Problem("Wording review is limited to 256 words per input.")
-    return display, [word.translate(APOSTROPHES).casefold() for word in display]
+    return display, [word.translate(APOSTROPHES).casefold() for word in display], count
 
 
 def _alignment(left, right):
@@ -85,8 +91,8 @@ def _additions(left, right, i, j, end):
 
 
 def compare(script, heard):
-    left_words, left = _words(script, MAX_SCRIPT)
-    right_words, right = _words(heard, MAX_HEARD)
+    left_words, left, pauses = _words(script, MAX_SCRIPT, authored=True)
+    right_words, right, _ = _words(heard, MAX_HEARD)
     counts = dict.fromkeys(KINDS, 0)
     if not left:
         raise Problem("The authored line has no words to compare.")
@@ -102,7 +108,7 @@ def compare(script, heard):
                 })
     status = "inconclusive" if not right else "review" if changes else "no_differences"
     return {"schema": 1, "status": status, "human_review": True, "script_text": script,
-            "heard_text": heard, "counts": counts, "changes": changes}
+            "heard_text": heard, "counts": counts, "changes": changes, "pause_markers": pauses}
 
 
 def check_selected_take(studio, scene_id, line_id, take_id, expected_sha, script_revision, transcribe,
@@ -172,7 +178,7 @@ def plan_scene_review(studio, scene_id, script_revision):
                 status = "outside_duration"
             else:
                 try:
-                    words, _ = _words(line["text"], MAX_SCRIPT)
+                    words, _, _ = _words(line["text"], MAX_SCRIPT, authored=True)
                     if not words:
                         status = "no_words"
                 except Problem:

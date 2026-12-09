@@ -16,6 +16,25 @@ class WordComparisonTest(unittest.TestCase):
         self.assertEqual(result["changes"], [])
         self.assertIs(result["human_review"], True)
 
+    def test_exact_pause_markers_are_not_spoken_words(self):
+        words = "Listen (pause) now. [ PAUSE ] Stay here."
+        report = compare(words, "Listen now. Stay here.")
+        self.assertEqual(report["status"], "no_differences")
+        self.assertEqual(report["pause_markers"], 2)
+        self.assertEqual(report["script_text"], words)
+
+    def test_pause_cues_do_not_hide_other_words_or_negation(self):
+        report = compare("Pause (here) and wait. (Pause) He has not been informed.",
+                         "Pause and wait. He has been informed.")
+        self.assertEqual(report["pause_markers"], 1)
+        self.assertEqual([c["script"] for c in report["changes"]], [["here"], ["not"]])
+        self.assertEqual(report["counts"]["omission"], 2)
+        self.assertEqual(compare("Pause here.", "Pause here.")["pause_markers"], 0)
+        self.assertEqual(compare("Speak (pause 2 seconds) now.", "Speak now.")["counts"]["omission"], 3)
+        self.assertEqual(compare("Listen (pause).", "Listen pause.")["counts"]["addition"], 1)
+        with self.assertRaisesRegex(Problem, "no words"):
+            compare("[Pause]", "nothing")
+
     def test_expected_omission_repeat_addition_and_substitution(self):
         scenarios = [
             ("Please take the quiet route home", "Please take the route home", "omission", ["quiet"], []),

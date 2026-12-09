@@ -434,6 +434,8 @@ function checkWording(line,take,scene,revision){
       if(!valid())return;
       if(r.schema!==1||r.take_id!==take.id||r.sha256!==take.sha)throw Error("The selected take could not be confirmed.");
       findings.append(node("p","Script: "+r.script_text),node("p","Recognized: "+(r.heard_text||"No reliable wording returned.")));
+      if(Number.isInteger(r.pause_markers)&&r.pause_markers>0)
+        findings.append(node("p","Explicit pause cues aren’t compared as words. Listen to check timing."));
       if(r.changes.length){
         const list=node("ul");const labels={omission:"Possibly missing",addition:"Possible extra words",repeat:"Possible repeat",substitution:"Possible wording change"};
         for(const c of r.changes)list.append(node("li",labels[c.kind]+": "+[c.script.join(" "),c.heard.join(" ")].filter(Boolean).join(" → ")));
