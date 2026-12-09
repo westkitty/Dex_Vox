@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from threading import Event
 from datetime import UTC, datetime, timedelta
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from cast_desk.engine_lifecycle import resident_seconds
 from cast_desk.engine_ports import LiveEnginePorts
@@ -237,3 +237,74 @@ class ModelPreloadPinHttpTest(unittest.TestCase):
 
     def test_do_not_claim_ready_when_catalog_changes_during_requested_preload(self):
         self.exercise_stale_preparation("/api/generate",[DIGEST])
+
+    def test_explicit_preload_waits_for_closed_conversation_worker_to_drain(self):
+        entered, release = Event(), Event()
+        stop_signals = []
+
+        def inference(request, stop):
+            stop_signals.append(stop)
+            entered.set()
+            if not release.wait(4):
+                raise AssertionError("The held synthetic turn was not released.")
+            yield "A retired turn must not be delivered."
+
+        self.backend.engines=LiveEnginePorts(self.engine, inference, self.engine)
+        token=self.post("live/start",{"speaker":"codec","text_only":True,"no_history":True})["session"]
+        session=self.app.live.get(token)
+        try:
+            self.post("live/text",{"session":token,"text":"Synthetic foreground turn."})
+            self.assertTrue(entered.wait(2),"actual live HTTP turn did not start")
+            self.assertIs(self.post("live/close",{"session":token})["closed"],True)
+            self.assertTrue(stop_signals[0].is_set())
+            self.assertFalse(session.worker_idle.is_set())
+            self.assertEqual(self.post("release-occupancy",{}),
+                             {"open_sessions":1,"model_preparations":0,"pronunciation_rehearsals":0})
+            self.backend.ollama.reset_mock()
+            blocked=self.post("live/prepare-model",{"model":MODEL},status=400)
+            self.assertIn("conversation is still closing",blocked["error"])
+            self.assertIn("Try again",blocked["error"])
+            self.assertNotIn("loaded",blocked)
+            self.backend.ollama.assert_not_called()
+            self.assertEqual(self.generation_pins,[])
+        finally:
+            release.set()
+        self.assertTrue(session.worker_idle.wait(2))
+        self.assertEqual(self.post("release-occupancy",{}),
+                         {"open_sessions":0,"model_preparations":0,"pronunciation_rehearsals":0})
+        self.assertEqual(self.generation_pins,[],"foreground drain must never retry preparation automatically")
+        self.assertIn("expired",self.post("live/diagnostics",{"session":token},status=400)["error"])
+        ready=self.post("live/prepare-model",{"model":MODEL})
+        self.assertEqual(ready["loaded"],MODEL)
+        self.assertEqual(self.generation_pins,[DIGEST])
+        self.engine.assert_not_called()
+
+    def test_explicit_preload_waits_through_retired_tokens_synchronous_cleanup(self):
+        entered, release = Event(), Event()
+        token=self.post("live/start",{"speaker":"codec","text_only":True,"no_history":True})["session"]
+        session=self.app.live.get(token)
+        close=session.close
+
+        def held_close():
+            entered.set()
+            if not release.wait(4):
+                raise AssertionError("The held synchronous cleanup was not released.")
+            return close()
+
+        with patch.object(session,"close",side_effect=held_close), ThreadPoolExecutor(max_workers=1) as pool:
+            closing=pool.submit(self.post,"live/close",{"session":token})
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertIn("expired",self.post("live/diagnostics",{"session":token},status=400)["error"])
+                self.backend.ollama.reset_mock()
+                blocked=self.post("live/prepare-model",{"model":MODEL},status=400)
+                self.assertIn("conversation is still closing",blocked["error"])
+                self.backend.ollama.assert_not_called()
+                self.assertEqual(self.generation_pins,[])
+            finally:
+                release.set()
+            self.assertIs(closing.result(timeout=3)["closed"],True)
+        self.assertEqual(self.generation_pins,[])
+        self.assertEqual(self.post("live/prepare-model",{"model":MODEL})["loaded"],MODEL)
+        self.assertEqual(self.generation_pins,[DIGEST])
+        self.engine.assert_not_called()

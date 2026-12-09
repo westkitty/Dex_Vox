@@ -897,6 +897,11 @@ class LiveDesk:
             self._check_rehearsing()
             if self.sessions:
                 raise Problem("End the current conversation before preparing another model.")
+            self._prune_drained_workers()
+            # A retired token can still own the local model until its
+            # synchronous cleanup and asynchronous inference have unwound.
+            if self.closing_sessions or self._draining_workers:
+                raise Problem("The previous conversation is still closing. Try again when it finishes.")
             self.preparing=True
         try:
             model,digest=self.backend.model_identity(requested)
