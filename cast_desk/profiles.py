@@ -485,6 +485,16 @@ class ProfileStore:
                     return settings, recap["text"]
             raise Problem("This character does not have that recap.")
 
+    def comparison_snapshot(self, speakers):
+        """Read both current character definitions and their change markers together."""
+        with self._guard(create=False) as present:
+            result = {}
+            for speaker in speakers:
+                record = self._load(speaker) if present else self._defaults(speaker)
+                revisions = record.get("character_revisions", [])
+                result[speaker] = (record["settings"], revisions[0]["id"] if revisions else None)
+            return result
+
     def continuity(self, character, recap_id):
         return self.live_settings(character, recap_id)[1]
 

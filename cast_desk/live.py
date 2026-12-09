@@ -675,7 +675,8 @@ class LiveDesk:
                 self.preparing=False
 
     def start(self,speaker,*,model=None,recap_id=None,no_history=False,text_only=False,warm=False,
-              inference_preset=STANDARD_INFERENCE_PRESET, asr_vocabulary=False, session_mode=DEFAULT_SESSION_MODE, exclusive=False):
+              inference_preset=STANDARD_INFERENCE_PRESET, asr_vocabulary=False, session_mode=DEFAULT_SESSION_MODE, exclusive=False,
+              comparison_pin=None):
         session_mode=select_session_mode(session_mode)
         if exclusive and (not text_only or not no_history or warm or recap_id is not None):
             raise Problem("Director turns require private text only.")
@@ -695,6 +696,13 @@ class LiveDesk:
         if not text_only or not isinstance(self.backend,LiveBackend):
             pinned=self.backend.preflight(speaker)
         settings,recap=self.profiles.live_settings(speaker,None if no_history else recap_id) if self.profiles else ({}, "")
+        if comparison_pin is not None:
+            # Internal call only. No client can override a profile through Live Talk.
+            if (not exclusive or session_mode != DEFAULT_SESSION_MODE
+                    or inference_preset != STANDARD_INFERENCE_PRESET
+                    or (selected, digest, settings) != comparison_pin):
+                raise Problem("The local model or character settings changed during comparison.")
+            settings = {"prompt": settings.get("prompt"), "response_policy": DEFAULT_RESPONSE_POLICY}
         no_history=no_history or settings.get("no_history",False)
         spelling=()
         if asr_vocabulary and not text_only:

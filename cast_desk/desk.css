@@ -174,3 +174,12 @@ label :is(select,input:not([type="checkbox"]),textarea){min-inline-size:0}
 #directorOrder,#directorReplyLabel{overflow-wrap:anywhere}
 #directorReply{margin-block-start:1rem}
 #directorReply textarea{min-block-size:7rem}
+
+#talkView[data-focus-mode] #blindComparison{display:none}
+#comparisonForm label:not(.full){display:grid;gap:.25rem;flex:1 1 12rem;min-inline-size:0}
+#comparisonStatus:empty{display:none}
+#comparisonReplies{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+#comparisonReplies article{padding:.8rem;min-inline-size:0;overflow-wrap:anywhere}
+#comparisonReplies p{color:var(--ink);white-space:pre-wrap}
+#comparisonChoice,#comparisonClear{margin-block-start:.65rem}
+@media(max-width:600px){#comparisonReplies{grid-template-columns:1fr}}

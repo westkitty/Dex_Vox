@@ -26,6 +26,7 @@ from .profiles import ProfileStore
 from .shelf import Shelf
 from .live import LiveBackend, LiveDesk, MAX_MIC, VoiceNotReady
 from .director import DirectorDesk
+from .blind_compare import BlindComparison
 from .local_model import configured_name
 from .studio import Studio, Problem, cast_list, load_cast, MAX_WAV
 from .voice_integrity import VoiceIntegrityMonitor
@@ -90,6 +91,7 @@ class App:
         self.productions=ProductionGroups(studio)
         self.live=LiveDesk(LiveBackend(studio,model,whisper),self.profiles,synthetic=studio.test_voices)
         self.director = DirectorDesk(self.live)
+        self.comparison = BlindComparison(self.live)
         self.wake = threading.Event()
         self.stop = threading.Event()
         self.talking = threading.Lock()
@@ -103,12 +105,13 @@ class App:
         self.stop.set()
         self.wake.set()
         self.director.shutdown()
+        self.comparison.shutdown()
         self.live.shutdown()
         self.runtime.close()
         self.worker_thread.join(timeout=2)
 
     def foreground_busy(self):
-        return self.talking.locked() or self.director.busy() or any(self.live.release_occupancy().values())
+        return self.talking.locked() or self.director.busy() or self.comparison.busy() or any(self.live.release_occupancy().values())
 
     def render_status(self, job):
         row=self.studio.status(job)
@@ -123,6 +126,7 @@ class App:
             if self.stop.is_set():return
             self.live.reap()
             self.director.reap()
+            self.comparison.reap()
             for job in self.studio.pending():
                 if self.stop.is_set():
                     return
@@ -174,9 +178,14 @@ class App:
         s = self.studio
         if path == "/api/release-occupancy":
             return self.live.release_occupancy()
+        if path.startswith("/api/comparison/"):
+            action = path.rsplit("/", 1)[-1]
+            if action == "start" and (self.talking.locked() or self.director.busy()):
+                raise Problem("End the current foreground session before comparing replies.")
+            return self.comparison.routes(action, a)
         if path.startswith("/api/director/"):
             action=path.rsplit("/",1)[-1]
-            if action in ("start","turn") and self.talking.locked():
+            if action in ("start","turn") and (self.talking.locked() or self.comparison.busy()):
                 raise Problem("End the current voice or wording check before directing a turn.")
             return self.director.routes(action,a)
         if path.startswith("/api/live/"):
@@ -186,7 +195,7 @@ class App:
                     return {"state":"unassigned"}
                 return self.live.backend.voice_readiness(a["speaker"])
             if action=="start":
-                if self.director.busy():raise Problem("Wait for the Director reply to finish, or pause it first.")
+                if self.director.busy() or self.comparison.busy():raise Problem("Wait for the Director reply or comparison to stop first.")
                 if not isinstance(a["speaker"],str):raise Problem("Choose a cast member.")
                 return self.live.start(a["speaker"],model=a.get("model"),recap_id=a.get("recap_id"),
                                        no_history=a.get("no_history") is True,text_only=a.get("text_only") is True,
@@ -358,7 +367,7 @@ class App:
         if path == "/api/transcribe":
             return {"text": transcribe(base64.b64decode(a["audio"], validate=True), self.whisper)}
         if path == "/api/talk":
-            if self.director.busy():raise Problem("Wait for the Director reply to finish, or pause it first.")
+            if self.director.busy() or self.comparison.busy():raise Problem("Wait for the Director reply or comparison to stop first.")
             if not self.talking.acquire(blocking=False):
                 raise Problem("A Talk turn is still running.")
             try:
@@ -488,7 +497,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(403, {"error": "Only the local app origin is allowed."})
         path = urlsplit(self.path).path
         app = self.server.app
-        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
+        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
         try:
             if path in static:
                 f, mime = static[path]
