@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer
 from cast_desk.server import App, Handler
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.live import LiveBackend
-from cast_desk.studio import Studio, synth, canonical_wav, audio_info, RATE
+from cast_desk.studio import Studio, synth, canonical_wav, audio_info, RATE, CAST
 from cast_desk.shelf import Shelf
 from test_voice_shelf import DexFixture
 
@@ -16,6 +16,19 @@ class LiveFixture:
     def preflight(self,speaker):return
     def hear(self,pcm,stop):return "This synthetic microphone passage reached the transport."
     def generate(self,messages,stop):
+        if messages[-1]["content"] == "Verify the fixture reply style.":
+            stem = " This is a text chat. Reply directly and concisely."
+            guidance = {
+                "standard": "",
+                "brief": " Response style: answer in one or two short, direct points. Do not steer into a new topic or ask a routine follow-up.",
+                "deliberate": " Response style: use measured, well-separated thoughts and natural punctuation. Answer first; ask at most one useful follow-up when it helps.",
+            }
+            for speaker in ("dexgpt", "codec", "mabel"):
+                for policy, suffix in guidance.items():
+                    if messages[0]["content"] == CAST[speaker]["persona"] + stem + suffix:
+                        yield f"Fixture reply style verified: {speaker} / {policy}."
+                        return
+            raise AssertionError("Unexpected fixture reply-style prompt.")
         if os.environ.get("DEX_SPEECH_REVIEW_TEST"):
             assert messages[-1]["content"]=="Corrected test phrase."
         yield "The chamber is listening. "

@@ -164,15 +164,59 @@
   }));
   const cadence=field(details,"Reply style for the next conversation","select","responsePolicy");
   cadence.parentElement.className="full";
-  for(const [name,value] of [["Standard","standard"],["Brief and direct","brief"],["Measured and deliberate","deliberate"]])addRecapChoice(cadence,name,value);
-  button(details,"Save reply style",wrap(async()=>{
-    const speaker=needCharacter();
-    const saved=await api("profile/response-policy",{speaker,response_policy:cadence.value});
-    if(character===speaker){
-      cadence.value=saved.response_policy;
-      msg.textContent="Reply style saved. It applies to new conversations and does not change the voice.";
-    }
-  }));
+  const styles={standard:"Standard",brief:"Brief and direct",deliberate:"Measured and deliberate"};
+  addRecapChoice(cadence,"Reply style not loaded","");
+  for(const [value,name] of Object.entries(styles))addRecapChoice(cadence,name,value);
+  const styleStatus=el("p");styleStatus.id="responsePolicyStatus";
+  styleStatus.className="hint";styleStatus.setAttribute("role","status");
+  cadence.setAttribute("aria-describedby",styleStatus.id);
+  const styleWrites=new Set();
+  let styleView=null;
+  const saveStyle=button(details,"Save reply style",async()=>{
+    const speaker=character;
+    if(!styleView?.ready||styleView.speaker!==speaker||styleWrites.has(speaker)||
+        !Object.hasOwn(styles,cadence.value))return;
+    const choice=cadence.value;
+    styleWrites.add(speaker);paintStyle();
+    styleStatus.textContent="Saving reply style…";
+    try{
+      const saved=await api("profile/response-policy",{speaker,response_policy:choice},AbortSignal.timeout(8000));
+      if(saved.response_policy!==choice)throw Error("Dex Vox did not confirm that reply style.");
+      if(styleView?.speaker===speaker){
+        styleView.revision++;
+        styleView.ready=true;
+        cadence.value=choice;
+        retryStyle.hidden=true;
+        styleStatus.textContent="Reply style saved. It applies to new conversations and does not change the voice.";
+      }
+    }catch(error){
+      if(styleView?.speaker===speaker)
+        styleStatus.textContent=(error.name==="TimeoutError"?"Dex Vox did not confirm this save.":error.message)+" Try saving again.";
+    }finally{styleWrites.delete(speaker);paintStyle();}
+  });
+  const retryStyle=button(details,"Retry loading reply style",async()=>{
+    if(!styleView||styleView.ready||retryStyle.hidden)return;
+    const failedView=styleView;
+    retryStyle.hidden=true;
+    styleStatus.textContent="Loading this character’s reply style…";
+    try{
+      await loadProfile({refreshSettings:!failedView.profileLoaded});
+      if(styleView===failedView&&failedView.ready&&msg.textContent===failedView.initialError)msg.textContent="";
+    }catch{}
+  });
+  retryStyle.hidden=true;
+  details.append(styleStatus);
+  function paintStyle(){
+    cadence.disabled=saveStyle.disabled=!styleView?.ready||styleWrites.has(styleView.speaker);
+  }
+  function startStyleView(speaker){
+    styleView={speaker,revision:0,ready:false};
+    cadence.value="";
+    retryStyle.hidden=true;
+    styleStatus.textContent="Loading this character’s reply style…";
+    paintStyle();
+  }
+  paintStyle();
   const characterHistory=el("details");characterHistory.id="characterRevisionHistory";
   characterHistory.append(el("summary","Earlier instructions and pronunciations"));
   const historySelect=field(characterHistory,"Earlier version to compare","select","characterRevision");
@@ -714,14 +758,38 @@
   async function loadProfile({active=recap.value,edit=recapEdit.value,refreshSettings=false}={}){
     const who=character;if(!who)return;
     const version=++profileSerial;
-    const result=await api("profile/read",{speaker:who});
+    const style=styleView, styleRevision=style?.revision;
+    let result;
+    try{result=await api("profile/read",{speaker:who},style&&!style.ready?AbortSignal.timeout(8000):undefined);}
+    catch(error){
+      if(version!==profileSerial||who!==character)return;
+      if(styleView===style&&!style?.ready){
+        styleStatus.textContent="Couldn’t load this reply style. Retry before saving.";
+        retryStyle.hidden=false;
+        paintStyle();
+      }
+      throw error;
+    }
     if(version!==profileSerial||who!==character)return;
     const s=result.settings;
+    if(style&&styleView===style&&refreshSettings)style.profileLoaded=true;
+    if(style&&styleView===style&&style.revision===styleRevision&&(refreshSettings||!style.ready)){
+      if(Object.hasOwn(styles,s.response_policy)){
+        style.ready=true;
+        cadence.value=s.response_policy;
+        retryStyle.hidden=true;
+        styleStatus.textContent=styleWrites.has(who)?"Saving reply style…":"";
+      }else if(!style.ready){
+        retryStyle.hidden=false;
+        styleStatus.textContent="Couldn’t load this reply style. Retry before saving.";
+      }
+      paintStyle();
+    }
     noteSavedRehearsalRules(who,s.pronunciation);
     if(refreshSettings){
       prompt.value=s.prompt||"";
       terms.value=s.pronunciation.map(x=>x.text+" = "+x.spoken).join("\n");
-      noHistory.checked=s.no_history;defaultPrivate.checked=s.no_history;cadence.value=s.response_policy||"standard";
+      noHistory.checked=s.no_history;defaultPrivate.checked=s.no_history;
     }
     loadedRecaps=result.recaps;
     recap.replaceChildren();
@@ -848,7 +916,14 @@
   window.addEventListener("vox:character",e=>{
     resetPortable();clearRehearsal(true);rehearsalRules=null;bookmarkEpoch++;bookmarkTurn=null;bookmarkName.value="";bookmarkStatus.textContent="";bookmarkList.replaceChildren();character=e.detail;endText();loadBookmarks();loadCharacterRevisions();loadedRecaps=[];recap.replaceChildren();
     recapSearch.value="";renderEditor("");paintRecap();paintActivation();
-    loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{msg.textContent=error.message;});
+    startStyleView(character);
+    const selectedStyleView=styleView;
+    loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{
+      if(styleView===selectedStyleView){
+        selectedStyleView.initialError=error.message;
+        msg.textContent=error.message;
+      }
+    });
   });
   window.voxLive.isTextStarting=()=>textStarting||!!textClosing;
   window.voxLive.isTextActive=()=>!!textRun;
