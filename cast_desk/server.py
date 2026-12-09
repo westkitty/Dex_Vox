@@ -4,12 +4,16 @@ import base64
 import binascii
 import fcntl
 import hmac
+import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import shutil
 import threading
+from time import monotonic
+from uuid import uuid4
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -30,7 +34,7 @@ from .live import LiveBackend, LiveDesk, MAX_MIC, VoiceNotReady
 from .director import DirectorDesk
 from .blind_compare import BlindComparison
 from .local_model import configured_name
-from .studio import Studio, Problem, cast_list, load_cast, MAX_WAV
+from .studio import Studio, Problem, cast_list, ident, load_cast, MAX_WAV
 from .voice_integrity import VoiceIntegrityMonitor
 
 HERE = Path(__file__).resolve().parent
@@ -38,6 +42,10 @@ WIDGET = "ui://widget/dex-vox-cast-v1.html"
 BLOCK = 96 * 1024
 PACKAGE_SLOT = threading.BoundedSemaphore(1)
 MEASURE_SLOT = threading.BoundedSemaphore(1)
+MCP_AUDITION_LIMIT = 16
+MCP_AUDITION_SECONDS = 180
+MCP_SHELF_READ = frozenset({"dex_shelf_library", "dex_shelf_round", "dex_shelf_listen"})
+MCP_SHELF_FIXTURE = MCP_SHELF_READ | {"dex_shelf_design", "dex_shelf_audition"}
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 
 
@@ -76,7 +84,6 @@ SHELF_TOOLS=[
     tool("dex_shelf_audition","Start two takes of one explicitly requested line for an unlocked designed draft. Reuse the same request ID; never blindly retry.",["request_id","profile_id","text"],False),
     tool("dex_shelf_round","Check a known audition round; never resubmit it.",["profile_id","round_id"]),
     tool("dex_shelf_listen","Prepare one verified audition clip for local playback. Does not approve or promote a voice.",["profile_id","round_id","artifact_id"]),
-    tool("dex_shelf_bind","Only when explicitly requested: assign one ready voice to a Desk cast slot by exact ID and fingerprint. Never changes Tiger or the source profile.",["speaker","profile_id","fingerprint"],False),
 ]
 for d in SHELF_TOOLS:
     if d["name"]=="dex_shelf_design":
@@ -92,6 +99,8 @@ class App:
         self.voice_integrity=VoiceIntegrityMonitor(studio)
         self.productions=ProductionGroups(studio)
         self.signatures=SignatureReview(SignatureLibrary(studio.root, self.profiles))
+        self.mcp_audition_lock = threading.Lock()
+        self.mcp_auditions = {}
         self.live=LiveDesk(LiveBackend(studio,model,whisper),self.profiles,synthetic=studio.test_voices)
         self.director = DirectorDesk(self.live)
         self.comparison = BlindComparison(self.live)
@@ -404,8 +413,56 @@ class App:
     def rpc_tools(self):
         if not self.studio.shelf:
             return TOOLS
-        allowed = SHELF_TOOLS if self.studio.test_voices else [x for x in SHELF_TOOLS if x["annotations"].get("readOnlyHint")]
-        return TOOLS + allowed
+        allow = MCP_SHELF_FIXTURE if self.studio.test_voices else MCP_SHELF_READ
+        return TOOLS + [tool for tool in SHELF_TOOLS if tool["name"] in allow]
+
+    def _prune_mcp_auditions_locked(self, now):
+        for token, (_, expiry) in list(self.mcp_auditions.items()):
+            if expiry <= now:
+                del self.mcp_auditions[token]
+
+    def _mcp_audition_grant(self, receipt):
+        checksum = receipt["take"]["sha"]
+        if not isinstance(checksum, str) or not re.fullmatch(r"[a-f0-9]{64}", checksum) or checksum != receipt["id"]:
+            raise Problem("The exact audition could not be confirmed.")
+        with self.mcp_audition_lock:
+            now = monotonic()
+            self._prune_mcp_auditions_locked(now)
+            for token, (known, _) in self.mcp_auditions.items():
+                if known == checksum:
+                    break
+            else:
+                if len(self.mcp_auditions) >= MCP_AUDITION_LIMIT:
+                    del self.mcp_auditions[next(iter(self.mcp_auditions))]
+                token = uuid4().hex
+                self.mcp_auditions[token] = (checksum, now + MCP_AUDITION_SECONDS)
+        return {"id": token, "status": "complete", "take": {"sha": checksum}}
+
+    @staticmethod
+    def _mcp_render_receipt(status):
+        value = {key: status[key] for key in ("id", "line", "status")}
+        if status.get("take"):
+            value["take"] = {key: status["take"][key] for key in ("id", "sha", "n")}
+        if status.get("error"):
+            value["error"] = "See the exact render in Recording Desk for details."
+        return value
+
+    def _mcp_audio(self, render_id):
+        render_id = ident(render_id)
+        with self.mcp_audition_lock:
+            self._prune_mcp_auditions_locked(monotonic())
+            grant = self.mcp_auditions.get(render_id)
+        if grant is not None:
+            checksum = grant[0]
+            raw = self.studio.shelf.audio(checksum) if self.studio.shelf else None
+        else:
+            status = self.studio.status(render_id)
+            if status["status"] != "complete" or not status.get("take"):
+                raise Problem("Render not complete.")
+            checksum, raw = status["take"]["sha"], self.studio.wav(render_id)
+        if not isinstance(raw, bytes) or len(raw) > MAX_WAV or hashlib.sha256(raw).hexdigest() != checksum:
+            raise Problem("The exact audio could not be confirmed.")
+        return raw, checksum
 
     def rpc(self, request):
         if not isinstance(request, dict) or request.get("jsonrpc") != "2.0":
@@ -441,6 +498,11 @@ class App:
                 try:
                     if name.startswith("dex_shelf_"):
                         v=self.shelf_call(name.removeprefix("dex_shelf_"),a)
+                        if name == "dex_shelf_library":
+                            v = {"profiles": [{key: profile[key] for key in ("id", "name", "ready")}
+                                              for profile in v["profiles"]], "readiness": v["readiness"]}
+                        elif name == "dex_shelf_listen":
+                            v = self._mcp_audition_grant(v)
                     elif name == "dex_vox_cast":
                         v = {"cast": cast_list(self.studio.test_voices)}
                     elif name == "dex_vox_scene_lines":
@@ -448,28 +510,24 @@ class App:
                         v = {"scene_id": s["id"], "lines": [{"line_id": l["id"], "speaker": l["speaker"],
                                                                "selected": l["active"]} for l in s["lines"]]}
                     elif name == "dex_vox_render_line":
-                        v = self.start(**a)
+                        v = self._mcp_render_receipt(self.start(**a))
                     elif name == "dex_vox_render_status":
-                        v = self.studio.status(a["render_id"])
+                        v = self._mcp_render_receipt(self.studio.status(a["render_id"]))
                     elif name == "dex_vox_wav_chunk":
-                        rid=a["render_id"]
-                        raw=self.studio.shelf.audio(rid) if self.studio.shelf else None
-                        if raw:
-                            status={"take":{"sha":rid}}
-                        else:
-                            status=self.studio.status(rid)
-                            if status["status"]!="complete":
-                                raise Problem("Render not complete.")
-                            raw = self.studio.wav(rid)
                         index = a["index"]
-                        if type(index) is not int or not 0 <= index < (len(raw) + BLOCK - 1) // BLOCK:
+                        if type(index) is not int or not 0 <= index < (MAX_WAV + BLOCK - 1) // BLOCK:
+                            raise Problem("Invalid audio chunk.")
+                        raw, checksum = self._mcp_audio(a["render_id"])
+                        if index >= (len(raw) + BLOCK - 1) // BLOCK:
                             raise Problem("Invalid audio chunk.")
                         begin = index * BLOCK
                         return {**envelope, "result": {"content": [{"type": "text", "text": "Audio segment."}],
                             "_meta": {"chunk": {"index": index, "bytes": len(raw),
-                            "sha": status["take"]["sha"], "b64": base64.b64encode(raw[begin:begin+BLOCK]).decode("ascii")}}}}
+                            "sha": checksum, "b64": base64.b64encode(raw[begin:begin+BLOCK]).decode("ascii")}}}}
+                    elif name == "dex_vox_cancel_render":
+                        v = self._mcp_render_receipt(self.studio.cancel(a["render_id"]))
                     else:
-                        v = self.studio.cancel(a["render_id"])
+                        raise Problem("This connector action is unavailable.")
                     value = {"content": [{"type": "text", "text": json.dumps(v)}], "structuredContent": v}
                 except Problem as e:
                     value = {"isError": True, "content": [{"type": "text", "text": str(e)}]}
@@ -601,9 +659,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed(is_mcp):
             return self.json(403, {"error": "Local origin required."})
         a = self.server.app
-        if is_mcp and (not a.key or not hmac.compare_digest(self.headers.get("Authorization", "").encode(),
-                         ("Bearer " + a.key).encode())):
-            return self.payload(401, headers=[("WWW-Authenticate", "Bearer")])
+        if is_mcp:
+            authorization = self.headers.get_all("Authorization", [])
+            if (not a.key or len(authorization) != 1
+                    or not hmac.compare_digest(authorization[0].encode(), ("Bearer " + a.key).encode())):
+                return self.payload(401, headers=[("WWW-Authenticate", "Bearer")])
         if not is_mcp and (self.headers.get("X-Dex-Vox") != "desk" or not path.startswith("/api/")):
             return self.json(403, {"error": "Use the Recording Desk interface."})
         if self.headers.get_content_type() != "application/json":
