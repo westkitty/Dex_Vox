@@ -767,7 +767,17 @@ commandSearch.oninput=paintCommands;
 commandSearch.onkeydown=e=>{
   if(e.key==="ArrowDown"){e.preventDefault();$("#commandOptions button:not(:disabled)")?.focus();}
 };
-commands.addEventListener("close",()=>{commandReturn?.focus();const next=commandAction;commandAction=null;next?.();});
+commands.addEventListener("close",()=>{
+  if(commands.open)return;
+  const previous=commandReturn,next=commandAction,focused=document.activeElement;
+  commandReturn=null;commandAction=null;
+  // Browsers usually return focus when closing a native dialog. Its queued
+  // close event must not move focus again after the user has tabbed onward.
+  if(previous?.isConnected&&(!focused||focused===document.body||focused===document.documentElement||commands.contains(focused))){
+    previous.focus({preventScroll:true});
+  }
+  next?.();
+});
 window.addEventListener("keydown",e=>{
   if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="k"&&!e.altKey&&!e.repeat){
     e.preventDefault();showCommands();

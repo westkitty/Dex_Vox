@@ -17,6 +17,12 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await page.addInitScript(()=>{
         const media=navigator.mediaDevices,original=media.getUserMedia.bind(media);
         window.proof={attempts:0,streams:[],blockWorklet:false,release:null,startBlurred:0,focusTrail:[],activation:[]};
+        document.addEventListener("close",e=>{
+          if(e.target.id!=="commands"||!proof.holdCommandClose)return;
+          proof.holdCommandClose=false;
+          e.stopImmediatePropagation();
+          proof.releaseCommandClose=()=>e.target.dispatchEvent(new Event("close"));
+        },true);
         document.addEventListener("focusin",e=>proof.focusTrail.push(e.target.id||e.target.tagName));
         document.addEventListener("click",e=>proof.activation.push("click:"+e.target.id));
         window.addEventListener("vox:opening",e=>proof.activation.push("opening:"+e.detail));
@@ -69,6 +75,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       assert.equal(stationary,"0s");
       await key("Control+k");
       await page.locator("#commands").waitFor();
+      await page.evaluate(()=>{proof.holdCommandClose=true;});
       await key("Escape");await focused("exitFocus");
       assert(await exit.isVisible(),"Escape in Commands only dismisses that modal");
       await page.waitForFunction(()=>!document.querySelector("#liveStart").disabled);
@@ -82,7 +89,13 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
         if(visited.at(-1)==="liveStart")break;
       }
       assert.equal(visited.at(-1),"liveStart","Keyboard could not reach Start: "+visited.join(" → "));
-      await start.press("Enter");
+      // The native dialog automatically restored focus; its queued close
+      // callback can arrive only after the user has already tabbed forward.
+      await page.waitForFunction(()=>typeof proof.releaseCommandClose==="function");
+      await page.evaluate(()=>proof.releaseCommandClose());
+      assert.equal(await page.evaluate(()=>document.activeElement.id),"liveStart",
+        "A late Commands close must not steal the user’s next keyboard stop");
+      await key("Enter");
       try{await page.waitForFunction(()=>proof.streams.length===1&&proof.streams[0].getTracks().every(t=>t.readyState==="live"));}
       catch(error){throw Error(`Expected one live microphone track: ${JSON.stringify({...await observedState(),startResponses})}`,{cause:error});}
       assert.deepEqual(startResponses,[200]);
