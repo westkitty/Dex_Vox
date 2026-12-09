@@ -49,7 +49,7 @@ const {setTimeout:after}=require("node:timers/promises");
     });
     assert(rejection.every(([status,reason])=>status===400&&/verified local model/.test(reason)));
     assert.equal(await page.locator("#liveModel option[value='alias:latest'],#liveModel option[value='unknown:cloud'],#liveModel option[value='missing-digest:latest']").count(),0);
-    const model=page.locator("#liveModel"),preset=page.getByRole("combobox",{name:"Reply budget"});
+    const model=page.locator("#liveModel"),preset=page.locator("#liveInferencePreset");
     assert.equal(await preset.inputValue(),"standard");
     await preset.selectOption("quick");
     await page.getByText("test · Ready to talk · Quick",{exact:true}).waitFor();

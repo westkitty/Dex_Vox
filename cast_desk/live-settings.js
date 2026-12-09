@@ -25,7 +25,8 @@
   const presetHint=el("p","Quick allows a shorter model reply; More room allows extra detail. The model and voice do not change.");
   presetHint.className="hint";presetHint.id="liveInferenceHelp";presets.setAttribute("aria-describedby",presetHint.id);modelRoot.append(presetHint);
   const effectiveModel=el("p");effectiveModel.className="hint";effectiveModel.id="liveEffectiveInference";
-  effectiveModel.setAttribute("role","status");effectiveModel.hidden=true;modelRoot.append(effectiveModel);
+  effectiveModel.setAttribute("role","status");effectiveModel.hidden=true;
+  const modelHome=document.createComment("active model location");modelRoot.append(modelHome,effectiveModel);
   let character=null, session=null, textRun=null, textStarting=false, textClosing=null, voiceStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
   const modelInfo=el("p","Choose an installed model to load it before you speak.");
   modelInfo.className="hint";modelInfo.setAttribute("role","status");modelRoot.append(modelInfo);
@@ -747,11 +748,11 @@
     const active=session||textRun;
     const transcript=byId("callTranscript"), transcriptIntro=byId("callTranscriptEmpty");
     if(active){
-      if(privacyState.parentElement!==transcript)transcriptIntro.before(privacyState,modeEffective);
+      if(privacyState.parentElement!==transcript)transcriptIntro.before(privacyState,modeEffective,effectiveModel);
       if(session&&!bookmarksPrivate()&&bookmarks.parentElement!==transcript)transcript.append(bookmarks);
       else if(!session&&bookmarks.parentElement===transcript)byId("textConversation").append(bookmarks);
     }else{
-      if(privacyState.parentElement===transcript){privacyHome.after(privacyState);modeHome.after(modeEffective);}
+      if(privacyState.parentElement===transcript){privacyHome.after(privacyState);modeHome.after(modeEffective);modelHome.after(effectiveModel);}
       if(bookmarks.parentElement===transcript)byId("textConversation").append(bookmarks);
     }
     const locked=!!active||textStarting||!!textClosing||voiceStarting;

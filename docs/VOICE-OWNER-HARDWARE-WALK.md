@@ -8,7 +8,9 @@ A synthetic/browser lab run cannot substitute for it.
    choose an already approved voice. In **Audio, conversation and privacy
    settings**, select the intended **Microphone** and **Playback**, turn on
    **Use no history when starting a conversation**, leave spelling hints off,
-   and tick **Preview words while I speak**. Check **I’m using headphones**
+   and tick **Preview words while I speak**. The route controls are in **Quick Settings**,
+   before Start. Use **Check microphone** if you want to observe Brave’s reported
+   echo cancellation setting (On, Off, or Not reported); that is not an echo measurement. Check **I’m using headphones**
    only when actually wearing headphones. If a device is still unnamed,
    grant Brave microphone permission at Start, End, select the route, and
    start again. If the preview option or approved voice is missing, call
@@ -18,9 +20,10 @@ A synthetic/browser lab run cannot substitute for it.
    the window.” Watch for **Draft caption** while you are still talking,
    then **Review what Dex Vox heard** after you pause. Check the final text
    is independently editable. Click **Discard and listen again** and
-   verify no reply plays. In **Microphone processing**, note whether Brave
-   reports echo cancellation On, Off, or Not reported; this is a settings
-   report, not an echo measurement.
+   verify no reply plays. During the call, the settings pane becomes **Dialogue**.
+   Completed exchanges show who said what. The waveform and mic controls stay
+   on the other side; **Mute microphone** stops capture without cutting off a
+   reply already playing.
 3. **Listen and interrupt.** For a neutral test reply, say “Name three small
    animals,” then click **Send corrected message**. Let the first reply
    finish. Check it came through the selected headset and nothing was

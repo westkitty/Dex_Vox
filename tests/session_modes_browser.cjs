@@ -17,7 +17,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
     });
     await page.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4333");
     await page.locator("#liveSettings > summary").click();
-    const mode=page.getByRole("combobox",{name:"Purpose of the next conversation",exact:true});
+    const mode=page.locator("#liveSessionMode");
     assert.equal(await mode.inputValue(),"neutral");
     await mode.selectOption("challenge");
     await page.getByRole("button",{name:"Chat by text",exact:true}).click();

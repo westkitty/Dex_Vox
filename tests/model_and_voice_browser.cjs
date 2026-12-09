@@ -43,7 +43,7 @@ const assert=require("node:assert/strict");
     await p.locator("#liveTranscriptInput").waitFor();
     assert.deepEqual(prepared,["second:latest","third:latest"]);
     assert.deepEqual(starts,[{model:"third:latest",prepared:["second:latest","third:latest"]}]);
-    await p.getByText("third:latest · Ready to talk",{exact:true}).waitFor();
+    await p.getByText(/^Active model: third:latest\./).waitFor();
     assert(await p.locator("#liveModel").isDisabled());
     await p.getByRole("button",{name:"End text conversation",exact:true}).click();
     await p.locator("#characterPicker summary").click();

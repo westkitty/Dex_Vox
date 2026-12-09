@@ -45,7 +45,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       const evidence=details.locator("#echoEvidence"),results=details.locator("#echoSettings");
       const state=async values=>{
         for(const [id,value] of Object.entries(values)){
-          await details.locator("#"+id).filter({hasText:new RegExp("^"+value+"$")}).waitFor();
+          await details.locator("#"+id).filter({hasText:new RegExp("^"+value+"$")}).waitFor({state:"attached"});
         }
       };
       await details.locator("summary").press("Enter");
@@ -90,7 +90,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       if(kind==="desktop"){
         await page.locator("#liveMicDevice").selectOption("fixture-mic");
         await page.getByRole("button",{name:"Start conversation",exact:true}).press("Enter");
-        await evidence.filter({hasText:"current conversation"}).waitFor();
+        await evidence.filter({hasText:"current conversation"}).waitFor({state:"attached"});
         await state({echoSetting:"Off",noiseSetting:"On",gainSetting:"Off"});
         await page.evaluate(()=>{
           proof.extraOutput=true;
@@ -98,18 +98,18 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
           navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
         });
         await page.locator("#liveOutputDevice option[value=fixture-unused-output]").waitFor({state:"attached"});
-        await evidence.filter({hasText:"current conversation"}).waitFor();
+        await evidence.filter({hasText:"current conversation"}).waitFor({state:"attached"});
         await state({echoSetting:"On \\(remote audio only\\)",noiseSetting:"On",gainSetting:"Off"});
         assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[2,4]);
         assert.doesNotMatch(await details.textContent(),/fixture-private-/);
         assert.equal(await page.evaluate(()=>proof.streams[1].getAudioTracks()[0].readyState),"live");
         await page.getByRole("button",{name:"Hold conversation",exact:true}).press("Enter");
-        await evidence.filter({hasText:"Not checked"}).waitFor();
-        assert(await results.isHidden());
+        await evidence.filter({hasText:"Not checked"}).waitFor({state:"attached"});
+        assert.equal(await results.getAttribute("hidden"),"");
         const resume=page.getByRole("button",{name:"Resume microphone",exact:true});
         await page.getByText("On hold. Microphone off. Resume within 90 seconds.",{exact:true}).waitFor();
         await resume.press("Enter");
-        await evidence.filter({hasText:"current conversation"}).waitFor();
+        await evidence.filter({hasText:"current conversation"}).waitFor({state:"attached"});
         await state({echoSetting:"Unknown",noiseSetting:"Unknown",gainSetting:"Unknown"});
         assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[3,5]);
 
@@ -120,8 +120,8 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
           navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
         });
         await page.getByText("Microphone disconnected. Choose a device and start again.",{exact:true}).waitFor();
-        await evidence.filter({hasText:"Not checked"}).waitFor();
-        assert(await results.isHidden());
+        await evidence.filter({hasText:"Not checked"}).waitFor({state:"attached"});
+        assert.equal(await results.getAttribute("hidden"),"");
         assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[3,5]);
 
         // A grant returning after automatic route removal is discarded before
@@ -149,8 +149,8 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
         await page.getByRole("button",{name:"Recording Desk",exact:true}).press("Enter");
         assert(await page.evaluate(()=>proof.streams.every(s=>s.getTracks().every(t=>t.readyState==="ended"))));
         await page.getByRole("button",{name:"Live Talk",exact:true}).press("Enter");
-        await evidence.filter({hasText:"Not checked"}).waitFor();
-        assert(await results.isHidden());
+        await evidence.filter({hasText:"Not checked"}).waitFor({state:"attached"});
+        assert.equal(await results.getAttribute("hidden"),"");
       }
       assert.deepEqual(errors,[]);
       await page.close();

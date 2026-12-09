@@ -16,7 +16,7 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
     });
     await p.goto(process.env.DEX_TEST_URL);
     await p.locator("#liveSettings > summary").click();
-    const spelling=p.getByRole("checkbox",{name:"Use saved spellings for speech recognition",exact:true});
+    const spelling=p.locator("#liveSpellingHints");
     assert.equal(await spelling.isChecked(),false);
     assert.equal(await p.locator("#reviewSpeech").isChecked(),false);
     await spelling.check();
