@@ -22,9 +22,11 @@ snapshot link with both correct hashes still gives `requires_regular_staging`.
 Only the selected existing canonical snapshot's exact
 `../../blobs/<hex-name>` symlinks to regular sibling blobs are eligible;
 the revision directory is also hex-named. The repo blob can itself be
-an owner-owned symlink to `../../blobs/<first-two-hex>/<same-64-hex-ID>`
-in the adjacent shared store. Other chains are refused. The link/object ID
-is never treated as the independently supplied content SHA-256. The app creates no staging files
+an owner-owned symlink to `../../blobs/<shared-ID-prefix>/<shared-64-hex-ID>`
+in the adjacent shared store, only from a 64-hex repository object ID.
+The two IDs can differ and neither is treated as the independently supplied
+content SHA-256. Both link identities are checked before and after staging;
+further hops are refused. The app creates no staging files
 during discovery/read-only preflight. After an explicitly authorized
 caption-only start, it prepares a same-volume APFS copy-on-write clone
 from each open source descriptor into a private 0700 temporary directory.

@@ -73,14 +73,15 @@ def resolve_model_asset(root,name,maximum):
             raise CaptionCacheError("Unsupported local caption cache blob parent.")
         info=source.lstat()
         if stat.S_ISLNK(info.st_mode):
-            # Only the installed repo-blob → shared sibling sharded store
-            # graph is allowed. The object ID is not the content checksum.
+            # The repo and shared stores can assign distinct object IDs.
+            # Neither ID is the approved content digest. Pin the two actual
+            # links in addition to hashing the independently staged bytes.
             shared,owner_stamp=_owner_link(source,info)
             links.append(owner_stamp)
             target=_SHARED_LINK.fullmatch(shared)
-            if target is None or target[2]!=object_id or target[1]!=object_id[:2]:
+            if (not _DIGEST.fullmatch(object_id) or target is None or target[1]!=target[2][:2]):
                 raise CaptionCacheError("Unsupported shared caption cache link.")
-            source=repo.parent/"blobs"/target[1]/object_id
+            source=repo.parent/"blobs"/target[1]/target[2]
             if source.parent.resolve(strict=True)!=source.parent:
                 raise CaptionCacheError("Unsupported shared caption cache parent.")
             info=source.lstat()

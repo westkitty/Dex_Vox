@@ -63,11 +63,12 @@ class NativeCaptionCacheTests(unittest.TestCase):
 
     def _shared_weights(self):
         entry=self.sources["weights.npz"]
-        shared=self.blobs.parent.parent/"blobs"/entry.name[:2]/entry.name
+        shared_id="8e"+"c"*62
+        shared=self.blobs.parent.parent/"blobs"/shared_id[:2]/shared_id
         shared.parent.mkdir(parents=True)
         entry.rename(shared)
         os.chmod(shared,0o444)
-        entry.symlink_to("../../blobs/"+entry.name[:2]+"/"+entry.name)
+        entry.symlink_to("../../blobs/"+shared.parent.name+"/"+shared.name)
         return entry,shared
 
     def test_exact_installed_two_hop_graph_is_private_and_pin_verified(self):
@@ -77,6 +78,7 @@ class NativeCaptionCacheTests(unittest.TestCase):
         self.assertEqual(report["outcome"],"requires_regular_staging")
         self.assertEqual(report["assets"]["weights.npz"],{"shape":"shared_snapshot_link","pin_verified":True})
         self.assertNotIn(shared.name,str(report))
+        self.assertNotEqual(shared.name,entry.name,"Repository and shared object IDs are independent")
         self.assertNotEqual(shared.name,self.pins["weights.npz"],"Object identity differs from content digest")
         self.assertEqual(model_sources(self.model)[0]["weights.npz"],shared)
         lease=self.stage()
@@ -101,16 +103,27 @@ class NativeCaptionCacheTests(unittest.TestCase):
                 self.stage()
         self.clone.assert_not_called()
 
-    def test_shard_and_filename_mismatch_or_race_fail_closed(self):
+    def test_shard_and_content_digest_mismatch_or_race_fail_closed(self):
         entry,shared=self._shared_weights()
-        exact="../../blobs/"+entry.name[:2]+"/"+entry.name
-        for target in ("../../blobs/ab/"+entry.name, "../../blobs/"+entry.name[:2]+"/"+("a"*64),
+        exact="../../blobs/"+shared.parent.name+"/"+shared.name
+        for target in ("../../blobs/ab/"+shared.name, "../../blobs/"+shared.parent.name+"/"+("a"*64),
                        str(shared), "../../blobs/"+entry.name):
             with self.subTest(target=target):
                 entry.unlink()
                 entry.symlink_to(target)
                 with self.assertRaises(CaptionCacheError):
                     self.stage()
+        entry.unlink()
+        alternate_id="fa"+"c"*62
+        alternate=self.blobs.parent.parent/"blobs"/alternate_id[:2]/alternate_id
+        alternate.parent.mkdir()
+        alternate.write_bytes(b"not the approved data")
+        entry.symlink_to("../../blobs/"+alternate_id[:2]+"/"+alternate_id)
+        with self.assertRaisesRegex(CaptionCacheError,"checksum rejected"):
+            self.stage()
+        self.assertFalse(inspect_model(self.model,config_sha256=self.pins["config.json"],
+                         weights_sha256=self.pins["weights.npz"])["assets"]["weights.npz"]["pin_verified"])
+        self.assertEqual(list(self.temp.iterdir()),[])
         entry.unlink()
         entry.symlink_to(exact)
 
