@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark"><title>Dex Vox · Voice Chamber</title>
-<link rel="stylesheet" href="/desk.css"><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script><script defer src="/director.js"></script><script defer src="/blind-compare.js"></script><script defer src="/signature-ui.js"></script><script defer src="/canon-review.js"></script><script defer src="/translation.js"></script></head>
+<link rel="stylesheet" href="/desk.css"><script defer src="/live-caption-preview.js"></script><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script><script defer src="/director.js"></script><script defer src="/blind-compare.js"></script><script defer src="/signature-ui.js"></script><script defer src="/canon-review.js"></script><script defer src="/translation.js"></script></head>
 <body>
 <a class="skip" href="#workspace">Skip to workspace</a>
 <header class="mast">
@@ -80,6 +80,10 @@
         <summary>Audio, conversation and privacy settings</summary>
         <div class="live-settings">
           <label><input id="reviewSpeech" type="checkbox"> Review what was heard before sending</label>
+          <div id="liveCaptionOption" hidden>
+            <label><input id="liveCaptionPreview" type="checkbox" autocomplete="off" aria-describedby="liveCaptionHelp"> Preview words while I speak</label>
+            <p id="liveCaptionHelp" class="hint">Only in private conversations with spelling hints off. Nothing is sent to the character until you review the final text.</p>
+          </div>
           <label for="liveTurnEnd">Wait after speaking</label>
           <select id="liveTurnEnd" aria-describedby="liveTurnEndHint"><option value="300">Quick · 0.3 s</option><option value="560" selected>Balanced · 0.56 s</option><option value="1000">Relaxed · 1 s</option><option value="adaptive">Adaptive · experimental</option></select>
           <p id="liveTurnEndHint" class="hint">Adaptive allows 0.64 to 1 second of silence, based on pauses in the current turn. Balanced is the default. You can always finish a turn manually.</p>
@@ -130,6 +134,10 @@
       </div>
       <div class="channel-copy"><h3 id="liveIdentity">Choose a character</h3>
        <p id="liveStatus" role="status" aria-live="polite" data-phase="Mic off">Mic off. Start when you’re ready.</p>
+       <section id="liveCaptionDraft" aria-labelledby="liveCaptionTitle" hidden>
+         <h4 id="liveCaptionTitle">Draft caption</h4>
+         <p id="liveCaptionText" class="hint"></p>
+       </section>
        <div class="active-readout" id="activeReadout" hidden>
          <label for="micLevel">Mic <meter id="micLevel" min="0" max="1" low=".02" high=".7" optimum=".06" value="0"></meter></label>
          <span id="micLevelState">Quiet</span><time id="liveSessionClock" datetime="PT0S" aria-label="Elapsed conversation: 0 minutes, 0 seconds">0:00</time>

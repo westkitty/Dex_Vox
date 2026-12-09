@@ -4,14 +4,14 @@ const node = (tag, content) => {const e=document.createElement(tag); if(content!
 const wait = n=>new Promise(resolve=>setTimeout(resolve,n));
 const player = $("#player");
 const sec = n=>(n/24000).toFixed(2)+"s";
-let cast=[], current, busy=false, talkBlob, recorder, liveEnabled=false, testVoices=false, shelfEnabled=false;
+let cast=[], current, busy=false, talkBlob, recorder, liveEnabled=false, testVoices=false, shelfEnabled=false, captionPreviewAvailable=false;
 let voiceCheck=0, voiceReadiness={}, selectedSpeaker="";
 function showVoiceReadiness() {
   window.voxLive.configure(liveEnabled,cast.map(c=>{
     const status=voiceReadiness[c.id];
     if(status?.state==="ready")return {...c,voice:"Approved voice: "+status.name,approved:true};
     return {...c,voice:!status || status.state==="unassigned" ? c.voice : "",approved:false,voiceState:status?.state};
-  }),testVoices,shelfEnabled);
+  }),testVoices,shelfEnabled,captionPreviewAvailable);
 }
 let conversation=crypto.randomUUID();
 const notice = s=>{$("#notice").textContent=s;};
@@ -656,7 +656,7 @@ $("#mic").onclick=async()=>{
 };
 window.addEventListener("pagehide",stopLegacyCapture);
 (async()=>{const r=await request("/api/cast");
-  $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;testVoices=r.test_voices;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);const button=node("button",c.name);button.type="button";button.dataset.speaker=c.id;
+  $("#mic").hidden=!(r.mic_enabled&&navigator.mediaDevices&&window.MediaRecorder);liveEnabled=r.live_enabled;captionPreviewAvailable=r.caption_preview_available===true;testVoices=r.test_voices;cast=r.cast;$("#shelfTab").hidden=!r.shelf_enabled;if(r.shelf_url)$("#shelfDirect").href=r.shelf_url;for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);const button=node("button",c.name);button.type="button";button.dataset.speaker=c.id;
     button.onclick=()=>chooseCharacter(c.id,true);$("#characterOptions").append(button);}
   if(!r.talk_enabled){$("#talk").querySelector("button:not([type])").disabled=true;$("#talkReply").textContent="Not configured: start with --ollama-model to add local replies.";}
   const {model_configured,whisper_configured}=r.live_requirements||{};

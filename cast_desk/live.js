@@ -40,7 +40,13 @@
     reviewStatus=$("speechReviewStatus"),discardReview=$("discardSpeechReview");
   const confirmReview=reviewForm.querySelector('button[type="submit"]');
   const transport=$("voiceTransport"), readout=$("activeReadout"), meter=$("micLevel"), clock=$("liveSessionClock");
-  const quiet=$("quietDisplay");
+  const quiet=$("quietDisplay"),captionOption=$("liveCaptionOption"),captionCheck=$("liveCaptionPreview"),
+    captionDraft=$("liveCaptionDraft"),captionText=$("liveCaptionText");
+  let captionAvailable=false;
+  function displayCaption(text){
+    captionText.textContent=text;
+    captionDraft.hidden=!text;
+  }
   try { quiet.checked=localStorage.getItem("dex-vox-migraine")==="1"; } catch {}
   function applyQuiet() { document.documentElement.toggleAttribute("data-quiet-display",quiet.checked); }
   applyQuiet();
@@ -166,6 +172,9 @@
     $("talkView").dataset.character=character||"";
     transport.toggleAttribute("data-active",!!run);
     readout.hidden=!run;
+    captionOption.hidden=!captionAvailable||!available;
+    captionCheck.disabled=!!run||busy;
+    if(captionOption.hidden)captionCheck.checked=false;
     $("liveIdentity").textContent = c ? c.name : "Choose a character";
     $("liveVoice").textContent = c?.role || "";
     $("liveVoiceSource").textContent = c?.voice || "";
@@ -199,7 +208,8 @@
     s.replayParts=[];s.replaySamples=0;
     s.playhead = s.audio?.currentTime||0; s.received = 0; s.finish = null; s.firstStart = null; s.firstStages = null;
   }
-  function clearCapture(s) {
+  function clearCapture(s,keepCaption=false) {
+    if(!keepCaption)s.caption?.clear();
     s.chunk = null; s.pre = []; s.loud = 0; s.turnTiming = null; s.lastVoice = null;
   }
   function clearReview(s,unmute=true){
@@ -490,12 +500,13 @@
     }
     s.chunk.push(frame);
     if (turnTimingFrame(s.turnTiming,loud,s.chunk.length)) flush(s);
+    else s.caption?.observe(s.chunk,s.turnTiming.quiet,s.control);
   }
   function flush(s) {
     if (!s.chunk) return;
     const frames = s.chunk.slice(0, s.chunk.length - Math.max(0, s.turnTiming.quiet - 8));
     const lastVoice = s.lastVoice;
-    clearCapture(s);
+    clearCapture(s,frames.length>=16);
     if (frames.length >= 16) sendUtterance(s, frames, lastVoice);
     else {
       s.block = false;
@@ -504,7 +515,8 @@
   }
   function sendUtterance(s, frames, lastVoice) {
     const epoch = ++s.gate;
-    s.block = true;clearAudio(s);s.waitReview=reviewOption.checked||s.asrVocabulary;
+    s.block = true;clearAudio(s);s.waitReview=reviewOption.checked||s.asrVocabulary||!!s.caption;
+    const captionReceipt=s.caption?.finish(s.control);
     const bytes = new Uint8Array(frames.length * 640);
     frames.forEach((frame, i) => {
       const view = new DataView(bytes.buffer, i * 640, 640);
@@ -515,7 +527,15 @@
     show("Transcribing", "Processing your turn…");
     control(s, async () => {
       if (epoch !== s.gate) return;
-      const result = await action("utterance", {session:s.token, pcm:btoa(raw),review:s.waitReview});
+      const capture=captionReceipt?await captionReceipt:null;
+      if(s!==run||epoch!==s.gate)return;
+      if(s.caption&&!capture){
+        stopRun("Live captions could not finish. Nothing was sent. Start again with captions off to continue.");
+        return;
+      }
+      s.caption?.clear();
+      const result = await action("utterance", {session:s.token, pcm:btoa(raw),review:s.waitReview,
+        ...(capture?{capture:capture.capture,turn:capture.turn}:{})});
       if (s !== run) return;
       s.generation = Math.max(s.generation, result.turn);
       if (epoch === s.gate) { s.turnVoice = lastVoice; s.block = false; }
@@ -668,8 +688,15 @@
       await window.voxLive.waitForModel?.(()=>show("Connecting","Waiting for the selected model. Mic off."));
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
       const settings = window.voxLive.selectedOptions?.() || {};
-      const live = await action("start", {...settings,speaker:chosen,text_only:false,asr_vocabulary:window.voxLive.requestVocabulary?.()===true});
-      token = live.session;
+      const preview=captionAvailable&&captionCheck.checked;
+      const vocabulary=window.voxLive.requestVocabulary?.()===true;
+      if(preview&&(settings.no_history!==true||vocabulary||settings.recap_id)){
+        throw Error("Live captions require no history and spelling hints off.");
+      }
+      const live = await action("start", {...settings,speaker:chosen,text_only:false,asr_vocabulary:vocabulary,
+        ...(preview?{caption_preview:true}:{})});
+      token=live.session;
+      if(preview&&live.caption_preview!==true)throw Error("This service could not enable live captions.");
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
       stream = await microphone(inputId);
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
@@ -679,6 +706,11 @@
       const s={token,asrVocabulary:live.asr_vocabulary===true,model:live.model,inference_preset:live.inference_preset,inference_options:live.inference_options,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
         control:Promise.resolve(),floor:.004,loud:0,turnTiming:null,pre:[],chunk:null,lastVoice:null,turnVoice:null,
         firstStart:null,received:0,finish:null,replayCache:null,replayParts:[],replaySamples:0,replaying:false};
+      if(preview){
+        s.caption=new window.DexVoxCaptionPreview({request:action,session:token,
+          currentTurn:()=>s.generation,current:()=>s===run&&!s.held&&!s.transportDown,display:displayCaption});
+        captionCheck.checked=false;
+      }
       attachCapture(s,audio,stream);
       s.opened=performance.now();s.lastMeter=-Infinity;stamp(s);
       meter.value=0;$("micLevelState").textContent="Quiet";
@@ -852,8 +884,9 @@
   window.addEventListener("focus", enumerateDevices);
   window.addEventListener("pagehide", () => { invalidateCapture(); paintFocus(false); stopRun(null, true); });
   window.voxLive = {
-    configure(enabled,cards,fixture=false,shelfEnabled=false) {
-      available=enabled; cast=cards; testVoices=fixture; shelfAvailable=shelfEnabled; refresh();
+    configure(enabled,cards,fixture=false,shelfEnabled=false,captionCapable=false) {
+      available=enabled; cast=cards; testVoices=fixture; shelfAvailable=shelfEnabled;
+      captionAvailable=captionCapable===true&&typeof window.DexVoxCaptionPreview==="function"; refresh();
     },
     character(id) {
       if (character === id) return;
