@@ -26,7 +26,7 @@ class VocabularyTest(TestCase):
         studio.shelf.validate_binding.return_value={"name":"Approved fixture", "approval":"approved"}
         self.backend=LiveBackend(studio,"local",Path("/fixture"),
                                  engines=LiveEnginePorts(self.plain,self.stream,self.render,self.hinted))
-        self.backend.ollama=Mock(return_value={"models":[{"name":"local:latest"}]})
+        self.backend.ollama=Mock(side_effect=lambda path,*_: {"models":[{"name":"local:latest","digest":"1"*64}]} if path=="/api/tags" else {"capabilities":["completion"]})
         self.desk=LiveDesk(self.backend,self.profiles,synthetic=True)
         self.addCleanup(self.desk.shutdown)
 

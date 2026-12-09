@@ -57,6 +57,6 @@ with tempfile.TemporaryDirectory() as home:
                                   lambda speaker,text,*_: synth(speaker,text),
                                   recognize_hinted=recognize_hinted)
             host=LiveBackend(studio,"vocabulary-fixture","/fixture",engines=ports)
-            host.ollama=lambda *_: {"models":[{"name":"vocabulary-fixture:latest"}]}
+            host.ollama=lambda path,*_: {"models":[{"name":"vocabulary-fixture:latest","digest":"1"*64}]} if path=="/api/tags" else {"capabilities":["completion"]}
             server.app.live.backend=host
         server.serve_forever()

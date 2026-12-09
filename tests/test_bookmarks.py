@@ -14,7 +14,7 @@ from test_live_conversation import Backend, PCM
 class ScriptCheckAdmission(unittest.TestCase):
     def test_script_check_uses_same_slot_without_changing_release_contract(self):
         backend = LiveBackend(Mock(), "fixture", object())
-        backend.selected_model = Mock(return_value="fixture")
+        backend.ollama = Mock(side_effect=lambda path,*_: {"models":[{"name":"fixture","digest":"1"*64}]} if path=="/api/tags" else {"capabilities":["completion"]})
         desk = LiveDesk(backend, synthetic=True)
         self.addCleanup(desk.shutdown)
         with desk.pronunciation_slot(kind="script check"):

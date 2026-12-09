@@ -23,7 +23,7 @@ class LocalInferencePresets(unittest.TestCase):
 
     def model_api(self, path, data=None, timeout=4):
         if path == "/api/tags":
-            return {"models": [{"name": name} for name in ("local-chat:latest", "embed:latest", "remote:latest")]}
+            return {"models": [{"name": name,"digest":str(i)*64} for i,name in enumerate(("local-chat:latest", "embed:latest", "remote:latest"),1)]}
         if path == "/api/show":
             if data["model"] == "embed:latest":
                 return {"capabilities": ["embedding"]}
@@ -77,7 +77,7 @@ class LocalInferencePresets(unittest.TestCase):
         self.assertEqual(self.desk.release_occupancy()["model_preparations"], 0)
         self.stream.assert_not_called()
 
-    def test_warm_context_matches_generation_and_standard_uses_existing_api_only(self):
+    def test_warm_context_matches_generation_and_standard_uses_local_admission(self):
         warm = self.desk.prepare_model(inference_preset="quick")
         self.assertEqual(warm["loaded"], "local-chat:latest")
         self.assertEqual(warm["inference_options"], {"num_predict": 56, "num_ctx": 2048})
@@ -87,4 +87,4 @@ class LocalInferencePresets(unittest.TestCase):
         self.backend.ollama.reset_mock()
         start = self.desk.start("codec", text_only=True)
         self.assertEqual(start["inference_preset"], "standard")
-        self.assertEqual([c.args[0] for c in self.backend.ollama.call_args_list], ["/api/tags"])
+        self.assertEqual([c.args[0] for c in self.backend.ollama.call_args_list], ["/api/tags","/api/show","/api/tags"])

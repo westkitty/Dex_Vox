@@ -21,8 +21,12 @@ def stream(payload, _stop):
 class FixtureBackend(LiveBackend):
     def ollama(self, path, data=None, timeout=4):
         if path == "/api/tags":
-            return {"models": [{"name": "test:latest"}, {"name": "embed:latest"}]}
+            return {"models": [{"name": "test:latest","digest":"1"*64}, {"name": "embed:latest","digest":"2"*64},
+                               {"name":"alias:latest","digest":"3"*64,"remote_model":"fixture-cloud-only"},
+                               {"name":"unknown:cloud","digest":"4"*64},
+                               {"name":"missing-digest:latest"}]}
         if path == "/api/show":
+            assert data["model"] in {"test:latest","embed:latest"}
             return {"capabilities": ["completion" if data["model"] == "test:latest" else "embedding"]}
         if path == "/api/generate":
             assert data["model"] == "test:latest"

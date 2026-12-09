@@ -54,6 +54,7 @@ class ManualGate(unittest.TestCase):
         fx=DexFixture()
         studio.shelf=Shelf(studio,31337,request=fx)
         app=App(studio,model="test",whisper="/fixture")
+        app.live.backend.ollama=lambda path,*_: {"models":[{"name":"test:latest","digest":"1"*64}]} if path=="/api/tags" else {"capabilities":["completion"]}
         try:
             status=lambda:app.routes("/api/shelf/library",{})["readiness"]
             self.assertEqual(status(),{})
@@ -83,6 +84,7 @@ class ManualGate(unittest.TestCase):
         studio.shelf=Shelf(studio,31337,request=catalog)
         studio.shelf.bind("dexgpt","ready-voice","a"*16,True)
         app=App(studio,model="test",whisper="/fixture")
+        app.live.backend.ollama=lambda path,*_: {"models":[{"name":"test:latest","digest":"1"*64}]} if path=="/api/tags" else {"capabilities":["completion"]}
         try:
             status=lambda:app.routes("/api/live/voice-readiness",{"speaker":"dexgpt"})
             self.assertEqual(status(),{"state":"ready","name":"Ready Voice"})

@@ -57,14 +57,14 @@
         const names=await api("live/models");
         const old=models.value;
         defaultModel=names.default;
-        defaultOpt.textContent=defaultModel?"Default · "+defaultModel:"No configured model";
+        defaultOpt.textContent=defaultModel?"Default · "+defaultModel:"No verified default model";
         for(const option of [...models.options].slice(1))option.remove();
         for(const name of names.installed){
           if(name===defaultModel||name===defaultModel+":latest")continue;
           const option=el("option",name);option.value=name;models.append(option);
         }
         models.value=[...models.options].some(option=>option.value===old)?old:"";
-        menuLoaded=!!defaultModel;
+        menuLoaded=names.installed.length>0;
         if(!preparing&&(!prepared||prepared!==currentPick().key))modelInfo.textContent=menuLoaded
           ?"Choose a model to load it before you speak.":"No local model is configured.";
         syncModelControls();

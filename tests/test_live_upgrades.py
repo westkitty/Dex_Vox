@@ -33,7 +33,7 @@ class LiveUpgrades(unittest.TestCase):
     def test_model_prepare_is_bounded_and_never_overlaps_a_call(self):
         backend=LiveBackend(Mock(),"test:latest",object())
         backend.ollama=Mock(side_effect=lambda path,*a,**kw: (
-            {"models":[{"name":"test:latest"}]} if path in ("/api/tags","/api/ps") else {}))
+            {"models":[{"name":"test:latest","digest":"1"*64}]} if path in ("/api/tags","/api/ps") else {"capabilities":["completion"]}))
         desk=LiveDesk(backend)
         self.addCleanup(desk.shutdown)
         self.assertEqual(desk.prepare_model("test")["loaded"],"test:latest")
@@ -168,7 +168,7 @@ class LiveUpgrades(unittest.TestCase):
 
     def test_selected_model_must_be_installed_and_loaded_distinct(self):
         backend=LiveBackend(None,"configured",None)
-        backend.ollama=Mock(side_effect=lambda path,*a,**k: {"models":[{"name":"configured:latest"},{"name":"second:q4"}]} if path=="/api/tags" else {"models":[{"name":"second:q4"}]})
+        backend.ollama=Mock(side_effect=lambda path,*a,**k: {"models":[{"name":"configured:latest","digest":"1"*64},{"name":"second:q4","digest":"2"*64}]} if path=="/api/tags" else {"models":[{"name":"second:q4"}]})
         self.assertEqual(backend.selected_model(),"configured:latest")
         self.assertFalse(backend.loaded("configured:latest"))
         self.assertTrue(backend.loaded("second:q4"))

@@ -17,6 +17,19 @@ const assert=require("node:assert/strict");
     await page.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:44322");
     await page.locator("#modelSettings summary").click();
     await page.getByRole("option",{name:"embed:latest",exact:true}).waitFor({state:"attached"});
+    const rejection=await page.evaluate(async()=>{
+      const result=[];
+      for(const inference_preset of ["standard","quick","extended"]){
+        for(const mode of [{path:"start",text_only:false},{path:"start",text_only:true},{path:"prepare-model"}]){
+          const r=await fetch("/api/live/"+mode.path,{method:"POST",headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},
+            body:JSON.stringify({speaker:"dexgpt",model:"alias:latest",text_only:mode.text_only,inference_preset})});
+          result.push([r.status,(await r.json()).error]);
+        }
+      }
+      return result;
+    });
+    assert(rejection.every(([status,reason])=>status===400&&/verified local model/.test(reason)));
+    assert.equal(await page.locator("#liveModel option[value='alias:latest'],#liveModel option[value='unknown:cloud'],#liveModel option[value='missing-digest:latest']").count(),0);
     const model=page.locator("#liveModel"),preset=page.getByRole("combobox",{name:"Reply budget"});
     assert.equal(await preset.inputValue(),"standard");
     await preset.selectOption("quick");

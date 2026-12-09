@@ -10,8 +10,13 @@ from cast_desk.studio import Studio, Problem
 from test_voice_shelf import DexFixture
 
 class TextFixture(LiveBackend):
-    def models(self):
-        return ["test:latest","second:latest","third:latest"]
+    def ollama(self,path,data=None,timeout=4):
+        if path=="/api/tags":
+            return {"models":[{"name":name,"digest":str(i)*64} for i,name in
+                              enumerate(("test:latest","second:latest","third:latest"),1)]}
+        if path=="/api/show":
+            return {"capabilities":["completion"]}
+        raise AssertionError("Unexpected fixture model operation.")
     def warm(self,selected):
         time.sleep(.5)
         return {"loaded":selected,"idle_seconds":90}

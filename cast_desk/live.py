@@ -14,6 +14,7 @@ import uuid
 from .asr_vocabulary import spelling_hints
 from .engine_ports import LiveEnginePorts, local_engine_ports
 from .live_events import VoiceEvent, MAX_TRACE
+from .local_model import configured_name, local_catalog, remote_metadata
 from .profiles import DEFAULT_RESPONSE_POLICY, pronunciations_for
 from .speech_segments import sentences, text_reply
 from .studio import CAST, Problem, audio_info, dialogue
@@ -128,30 +129,36 @@ class LiveBackend:
         except (OSError, ValueError) as e:
             raise Problem("The local Ollama service could not confirm the model.") from e
 
+    def local_catalog(self):
+        return local_catalog(self.ollama("/api/tags"))
+
     def models(self):
-        return sorted({m["name"] for m in self.ollama("/api/tags").get("models",[])
-                       if isinstance(m,dict) and isinstance(m.get("name"),str)})
+        return sorted(self.local_catalog())
+
+    def model_identity(self, requested=None):
+        name=self.model if requested is None else requested
+        if not isinstance(name,str) or not 0<len(name)<=180:
+            raise Problem("Choose an installed local Ollama model.")
+        catalog=self.local_catalog()
+        selected=configured_name(name,catalog)
+        if selected is None:
+            raise Problem("The selected model is not installed as a verified local model on this computer.")
+        return selected,catalog[selected]
 
     def selected_model(self, requested=None):
-        selected=self.model if requested is None else requested
-        if not isinstance(selected,str) or not 0<len(selected)<=180:
-            raise Problem("Choose an installed Ollama model.")
-        names=self.models()
-        if selected not in names and ":" not in selected and selected+":latest" in names:
-            selected+=":latest"
-        if selected not in names:
-            raise Problem("The selected model is not installed on this computer.")
-        return selected
+        return self.model_identity(requested)[0]
 
-    def confirm_preset(self, selected, preset):
-        if preset == STANDARD_INFERENCE_PRESET:
-            return
-        details = self.ollama("/api/show", {"model": selected})
-        if not isinstance(details, dict) or details.get("remote_model") or details.get("remote_host"):
-            raise Problem("Performance presets require an installed local model.")
-        capabilities = details.get("capabilities")
-        if not isinstance(capabilities, list) or "completion" not in capabilities:
+    def verify_model_details(self, selected):
+        details=self.ollama("/api/show",{"model":selected})
+        if remote_metadata(details):
+            raise Problem("The selected model must run locally on this computer.")
+        capabilities=details.get("capabilities")
+        if not isinstance(capabilities,list) or "completion" not in capabilities:
             raise Problem("Ollama did not confirm conversation support for this installed model.")
+
+    def check_model_pin(self, selected, digest):
+        if self.model_identity(selected)!=(selected,digest):
+            raise Problem("The selected local model changed. End this conversation and start a new one.")
 
     def loaded(self, selected):
         return selected in {m.get("name") for m in self.ollama("/api/ps").get("models",[]) if isinstance(m,dict)}
@@ -191,7 +198,8 @@ class LiveBackend:
 class LiveSession:
     def __init__(self, character, backend, *, model=None, settings=None, recap="", no_history=False,
                  text_only=False, warm=False, synthetic=False, pinned_voice=None, capture_events=False,
-                 inference_preset=STANDARD_INFERENCE_PRESET, spelling=()):
+                 inference_preset=STANDARD_INFERENCE_PRESET, spelling=(), model_digest=None):
+        self.model_digest=model_digest
         self.spelling=tuple(spelling)
         self.character,self.backend=character,backend
         self.model,self.settings,self.recap=model,settings or {},recap
@@ -382,6 +390,8 @@ class LiveSession:
             spoken=[]
             count=0
             if isinstance(self.backend,LiveBackend):
+                if self.model_digest is not None:
+                    self.backend.check_model_pin(self.model,self.model_digest)
                 overrides={} if self.inference_preset==STANDARD_INFERENCE_PRESET else {"inference_preset": self.inference_preset}
                 parts=self.backend.generate(messages,stop,model=self.model,warm=self.warm,**overrides)
             else:
@@ -632,8 +642,9 @@ class LiveDesk:
                 raise Problem("End the current conversation before preparing another model.")
             self.preparing=True
         try:
-            model=self.backend.selected_model(requested)
-            self.backend.confirm_preset(model,inference_preset)
+            model,digest=self.backend.model_identity(requested)
+            self.backend.verify_model_details(model)
+            self.backend.check_model_pin(model,digest)
             warmed=self.backend.warm(model)
             return {**warmed,**effective} if warmed is not None else None
         finally:
@@ -649,12 +660,14 @@ class LiveDesk:
             raise Problem("Choose a character from the cast.")
         if inference_preset!=STANDARD_INFERENCE_PRESET and not isinstance(self.backend,LiveBackend):
             raise Problem("Performance presets require a compatible local model service.")
+        selected=digest=None
+        if isinstance(self.backend,LiveBackend):
+            selected,digest=self.backend.model_identity(model)
+            self.backend.verify_model_details(selected)
+            self.backend.check_model_pin(selected,digest)
         pinned=None
         if not text_only or not isinstance(self.backend,LiveBackend):
             pinned=self.backend.preflight(speaker)
-        selected=self.backend.selected_model(model) if isinstance(self.backend,LiveBackend) else None
-        if isinstance(self.backend,LiveBackend) and not warm:
-            self.backend.confirm_preset(selected,inference_preset)
         settings,recap=self.profiles.live_settings(speaker,None if no_history else recap_id) if self.profiles else ({}, "")
         no_history=no_history or settings.get("no_history",False)
         spelling=()
@@ -666,6 +679,7 @@ class LiveDesk:
                 raise Problem("Save a written name under Character settings → Pronunciations, or turn spelling hints off.")
         if warm and isinstance(self.backend,LiveBackend):
             self.prepare_model(selected,inference_preset=inference_preset)
+            self.backend.check_model_pin(selected,digest)
         sid=uuid.uuid4().hex
         with self.lock:
             if self.preparing:
@@ -679,7 +693,7 @@ class LiveDesk:
                 raise Problem("Close another live conversation first.")
             self.sessions[sid]=LiveSession(speaker,self.backend,model=selected,settings=settings,recap=recap,
                                            no_history=no_history,text_only=text_only,warm=warm,synthetic=self.synthetic,
-                                           pinned_voice=pinned,inference_preset=inference_preset,spelling=spelling)
+                                           pinned_voice=pinned,inference_preset=inference_preset,spelling=spelling,model_digest=digest)
         return {"session":sid,"model":selected,"text_only":text_only,"no_history":no_history,"idle_seconds":IDLE_SECONDS,"asr_vocabulary":bool(spelling),**effective}
 
     def close_character(self,speaker):

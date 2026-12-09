@@ -25,6 +25,7 @@ from .runtime import RuntimeStatus
 from .profiles import ProfileStore
 from .shelf import Shelf
 from .live import LiveBackend, LiveDesk, MAX_MIC, VoiceNotReady
+from .local_model import configured_name
 from .studio import Studio, Problem, cast_list, load_cast, MAX_WAV
 from .voice_integrity import VoiceIntegrityMonitor
 
@@ -171,7 +172,10 @@ class App:
                                        asr_vocabulary=a.get("asr_vocabulary",False))
             if action=="models":
                 backend=self.live.backend
-                return {"installed":backend.models(),"default":backend.model} if isinstance(backend,LiveBackend) and backend.model else {"installed":[],"default":None}
+                if not isinstance(backend,LiveBackend) or not backend.model:
+                    return {"installed":[],"default":None}
+                names=backend.models()
+                return {"installed":names,"default":backend.model if configured_name(backend.model,names) else None}
             if action=="prepare-model":return self.live.prepare_model(a.get("model"),inference_preset=a.get("inference_preset","standard"))
             if action=="close":return self.live.close(a["session"])
             session=self.live.get(a["session"])
@@ -333,8 +337,14 @@ class App:
             if not self.talking.acquire(blocking=False):
                 raise Problem("A Talk turn is still running.")
             try:
+                backend=self.live.backend
+                if not self.model or not isinstance(backend,LiveBackend):
+                    raise Problem("Choose a verified local model before starting typed speech.")
+                selected,digest=backend.model_identity(self.model)
+                backend.verify_model_details(selected)
                 settings=self.profiles.settings(a["speaker"])
-                reply, wav = s.turn(a["session"],a["speaker"],a["text"],self.model,settings=settings)
+                backend.check_model_pin(selected,digest)
+                reply, wav = s.turn(a["session"],a["speaker"],a["text"],selected,settings=settings)
                 return {"text": reply, "wav": base64.b64encode(wav).decode("ascii")}
             finally:
                 self.talking.release()

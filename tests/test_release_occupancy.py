@@ -54,7 +54,7 @@ class ReleaseOccupancyTests(unittest.TestCase):
 
     def test_model_preparation_is_visible_and_clears_after_failure(self):
         backend = LiveBackend(Mock(), "fixture", object())
-        backend.selected_model = Mock(return_value="fixture")
+        backend.ollama = Mock(side_effect=lambda path,*_: {"models":[{"name":"fixture","digest":"1"*64}]} if path=="/api/tags" else {"capabilities":["completion"]})
         self.desk.backend = backend
         entered, finish = Event(), Event()
 
@@ -90,7 +90,7 @@ class ReleaseOccupancyTests(unittest.TestCase):
 
     def test_pronunciation_rehearsal_does_not_share_inference_and_clears_after_error(self):
         backend = LiveBackend(Mock(), "fixture", object())
-        backend.selected_model = Mock(return_value="fixture")
+        backend.ollama = Mock(side_effect=lambda path,*_: {"models":[{"name":"fixture","digest":"1"*64}]} if path=="/api/tags" else {"capabilities":["completion"]})
         backend.warm = Mock()
         self.desk.backend = backend
         token = self.desk.start("codec", text_only=True, no_history=True)["session"]
