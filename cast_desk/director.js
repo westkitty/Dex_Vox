@@ -8,6 +8,8 @@
     send=$("directorSend"),pause=$("directorPause"),end=$("directorEnd");
   const states=new Set(["ready","thinking","paused","complete","cancelled"]);
   let snapshot=null,revision=0,replied=-1,pending=null,controller=null,timer=null,pollFailed=false;
+  const stoppingRounds=new Set();
+  const stoppingText="Round cleared here. Waiting for the previous text reply to stop…";
   const busyElsewhere=()=>window.voxLive.hasConversation()||window.voxLive.isCalibrating()||window.voxLive.isLegacyMicBusy();
   const text=value=>{status.textContent=value;};
   const castName=(id)=>snapshot?.speakers.find(s=>s.id===id)?.name||"next speaker";
@@ -28,7 +30,7 @@
     const blocked=busyElsewhere();
     $("directorRound").hidden=!snapshot;
     setup.hidden=!!snapshot;
-    $("directorStart").disabled=!!pending||blocked||speakers[0].options.length<3;
+    $("directorStart").disabled=!!pending||!!stoppingRounds.size||blocked||speakers[0].options.length<3;
     send.textContent=snapshot?.next_speaker?"Ask "+castName(snapshot.next_speaker):"Ask next speaker";
     send.disabled=!readyForTurn();
     prompt.readOnly=(!!pending&&pending!=="poll")||!!snapshot?.busy;
@@ -47,8 +49,33 @@
         return result;
       });
   }
-  function stopServer(round){
-    return read("cancel",{round},undefined,true).catch(()=>null);
+  async function stopServer(round,detail=""){
+    if(stoppingRounds.has(round))return;
+    stoppingRounds.add(round);
+    if(panel.open&&!snapshot&&!pending)text(stoppingText);
+    paint();
+    const signal=AbortSignal.timeout(8000);
+    let confirmed=false;
+    try{
+      let previous=await read("cancel",{round},signal,true);
+      for(;;){
+        validate(previous,round);
+        if(previous.state!=="cancelled"||typeof previous.busy!=="boolean")break;
+        if(!previous.busy){confirmed=true;break;}
+        // Only read this cancelled round's drain state; never retry a turn.
+        await new Promise(resolve=>setTimeout(resolve,300));
+        signal.throwIfAborted();
+        previous=await read("poll",{round},signal);
+      }
+    }catch{
+      // The backend still enforces the previous worker's gate after timeout.
+    }finally{
+      stoppingRounds.delete(round);
+      if(panel.open&&!snapshot&&!pending&&!stoppingRounds.size){
+        text(confirmed?detail:"Round cleared here. The host didn’t confirm it stopped. Wait before setting up another round.");
+      }
+      paint();
+    }
   }
   function validate(next,round){
     if(next?.schema!==1||!roundToken(next.round)||round&&next.round!==round||!states.has(next.state)
@@ -118,13 +145,13 @@
     snapshot=null;pending=null;replied=-1;pollFailed=false;
     prompt.value="";editor.value="";$("directorReply").hidden=true;$("directorOrder").textContent="";
     setup.reset();text(detail);paint();
-    if(round)stopServer(round);
+    if(round)stopServer(round,detail);
     return hadRound;
   }
   setup.onsubmit=e=>{
     e.preventDefault();
     if(busyElsewhere()){text("End the current conversation or microphone check before starting.");return;}
-    if(pending)return;
+    if(pending||stoppingRounds.size)return;
     const order=speakers.map(s=>s.value).filter(Boolean);
     if(order.length<2||new Set(order).size!==order.length){text("Choose two or three different characters.");return;}
     const limit=$("directorLimit").valueAsNumber;
@@ -146,8 +173,10 @@
   editor.oninput=paint;
   $("directorDiscard").onclick=()=>{editor.value="";$("directorReply").hidden=true;(turn.hidden?end:prompt).focus();};
   panel.addEventListener("toggle",()=>{
-    if(panel.open){refreshCast();paint();}
-    else clearRound();
+    if(panel.open){
+      if(stoppingRounds.size&&!snapshot&&!pending)text(stoppingText);
+      refreshCast();paint();
+    }else clearRound();
   });
   $("enterFocus").addEventListener("click",()=>{if(panel.open){panel.open=false;clearRound();}});
   window.addEventListener("vox:away",()=>{panel.open=false;clearRound();});
