@@ -12,6 +12,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 import uuid
 
 from .asr_vocabulary import spelling_hints
+from .engine_lifecycle import PASSIVE_TIMEOUT, resident_seconds
 from .engine_ports import LiveEnginePorts, local_engine_ports
 from .live_events import VoiceEvent, MAX_TRACE
 from .local_model import configured_name, local_catalog, remote_metadata
@@ -163,6 +164,16 @@ class LiveBackend:
 
     def loaded(self, selected):
         return selected in {m.get("name") for m in self.ollama("/api/ps").get("models",[]) if isinstance(m,dict)}
+
+    def reuse_warm(self, selected, digest):
+        try:
+            records = self.ollama("/api/ps", None, PASSIVE_TIMEOUT)
+        except Problem:
+            return None  # The explicit checked preload still works on older brokers.
+        seconds = resident_seconds(records, selected, digest, context=LIVE_CONTEXT_TOKENS)
+        if seconds is None:
+            return None
+        return {"loaded": selected, "idle_seconds": min(IDLE_SECONDS, seconds), "reused": True}
 
     def warm(self, selected):
         # An empty request loads only the selected installed model, with the
@@ -653,6 +664,10 @@ class LiveDesk:
             model,digest=self.backend.model_identity(requested)
             self.backend.verify_model_details(model)
             self.backend.check_model_pin(model,digest)
+            reused = self.backend.reuse_warm(model,digest)
+            if reused is not None:
+                self.backend.check_model_pin(model,digest)
+                return {**reused,**effective}
             warmed=self.backend.warm(model)
             return {**warmed,**effective} if warmed is not None else None
         finally:
