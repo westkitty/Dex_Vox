@@ -452,38 +452,61 @@
   alternateReview.append(el("h4","Alternative reply"),alternateText);
   const alternateActions=el("div");alternateActions.className="actions";alternateReview.append(alternateActions);
   const keepAlternate=button(alternateActions,"Keep alternative",()=>chooseAlternate(true));
-  button(alternateActions,"Keep original",()=>chooseAlternate(false));
+  const keepOriginal=button(alternateActions,"Keep original",()=>chooseAlternate(false));
   alternateBox.append(alternateReview);
-  const alternateAllowed=run=>run?.textOnly===true&&run.no_history===true;
+  const alternateAllowed=run=>run?.textOnly===true&&typeof run.no_history==="boolean";
   function syncTextActions(){
     const run=textRun;
     const current=alternateAllowed(run)&&run.lastTextReply;
-    send.disabled=!!(run?.sending||run?.pending||run?.cancellingAlternate||run?.alternateChoice);
+    send.disabled=!!(run?.sending||run?.pending||run?.cancellingAlternate||run?.choosingAlternate||run?.alternateChoice);
     syncFailed();
     alternateBox.hidden=!current;
+    alternateHelp.textContent=run?.no_history===false?
+      "Try one alternative to the last message without changing earlier turns. Only the reply you keep is used in this ongoing conversation.":
+      "One alternative for the last message. Keeping it replaces only the displayed reply. In a no-history conversation, neither reply is carried into the next turn.";
+    keepAlternate.disabled=keepOriginal.disabled=!!run?.choosingAlternate;
     makeAlternate.disabled=!current||!!(run.sending||run.pending||run.cancellingAlternate||run.alternateChoice||current.used);
     stopAlternate.hidden=run?.pending?.kind!=="alternate";
     stopAlternate.disabled=!!run?.cancellingAlternate;
     alternateReview.hidden=!current||!run.alternateChoice;
+    syncBookmarks();
   }
   function clearAlternateView(){
     alternateBox.open=false;alternateText.textContent="";alternateStatus.textContent="";
   }
-  function chooseAlternate(accept){
+  async function chooseAlternate(accept){
     const run=textRun,choice=run?.alternateChoice,last=run?.lastTextReply;
-    if(!alternateAllowed(run)||!choice||choice.originalTurn!==last?.turn)return;
-    if(accept)last.replyNode.textContent=choice.text;
-    run.alternateChoice=null;alternateText.textContent="";
-    alternateStatus.textContent=accept?"Alternative kept in this view.":"Original reply kept.";
-    syncTextActions();text.focus();
-  }
-  async function stopUncertainAlternate(run){
+    if(!alternateAllowed(run)||!choice||choice.originalTurn!==last?.turn||run.choosingAlternate)return;
+    run.choosingAlternate=true;syncTextActions();
     try{
-      const result=await api("live/interrupt",{session:run.session},AbortSignal.timeout(8000));
+      if(run.no_history===false){
+        const chosen=await api("live/text-alternate-choice",{session:run.session,turn:choice.turn,keep:accept},AbortSignal.timeout(8000));
+        if(run!==textRun)return;
+        if(chosen.kept!==accept||chosen.bookmark_turn!==(accept?choice.turn:last.turn))throw Error("The branch choice could not be confirmed.");
+        bookmarkTurn={session:run.session,turn:chosen.bookmark_turn};
+      }
+      if(accept)last.replyNode.textContent=choice.text;
+      run.alternateChoice=null;alternateText.textContent="";
+      alternateStatus.textContent=accept?(run.no_history?"Alternative kept in this view.":"Alternative kept for this conversation."):"Original reply kept.";
+    }catch{
+      if(run===textRun){
+        textStatus.textContent="Couldn’t verify the reply choice. This text chat was closed rather than continuing with the wrong reply.";
+        await endText(true);
+      }
+    }finally{
+      run.choosingAlternate=false;
+      if(run===textRun){syncTextActions();text.focus();}
+    }
+  }
+  async function stopUncertainAlternate(run,originalTurn){
+    try{
+      const result=run.no_history
+        ? await api("live/interrupt",{session:run.session},AbortSignal.timeout(8000))
+        : await api("live/text-alternate-cancel",{session:run.session,turn:originalTurn},AbortSignal.timeout(8000));
       if(run===textRun)run.generation=result.turn;
     }catch{
       if(run===textRun){
-        textStatus.textContent="Couldn’t confirm cancellation. The private conversation was closed here.";
+        textStatus.textContent="Couldn’t confirm cancellation. This text conversation was closed here.";
         await endText(true);
       }
     }
@@ -495,14 +518,16 @@
     last.used=true;run.sending=true;syncTextActions();
     alternateStatus.textContent="Requesting one alternative…";
     try{
-      const result=await api("live/text",{session:run.session,text:last.input},AbortSignal.timeout(10000));
+      const result=run.no_history
+        ? await api("live/text",{session:run.session,text:last.input},AbortSignal.timeout(10000))
+        : await api("live/text-alternate",{session:run.session,turn:last.turn},AbortSignal.timeout(10000));
       if(run!==textRun||run.lastTextReply!==last)return;
       if(!Number.isInteger(result.turn)||result.turn<=last.turn)throw Error("The alternative request could not be verified.");
       run.generation=result.turn;run.pending={kind:"alternate",turn:result.turn,originalTurn:last.turn};
       alternateStatus.textContent="Preparing one alternative. The original reply is unchanged.";
     }catch(error){
       if(run===textRun){
-        if(!error.httpStatus)await stopUncertainAlternate(run);
+        if(!error.httpStatus)await stopUncertainAlternate(run,run.lastTextReply?.turn);
         if(run===textRun)alternateStatus.textContent="Couldn’t get an alternative. The original reply is unchanged.";
       }
     }finally{
@@ -518,7 +543,7 @@
     const run=textRun;
     if(!alternateAllowed(run)||run.pending?.kind!=="alternate"||run.cancellingAlternate)return;
     run.cancellingAlternate=true;syncTextActions();
-    await stopUncertainAlternate(run);
+    await stopUncertainAlternate(run,run.lastTextReply?.turn);
     if(run!==textRun)return;
     run.pending=null;run.cancellingAlternate=false;
     alternateStatus.textContent="Alternative canceled. Original reply kept.";
@@ -533,7 +558,7 @@
   let bookmarkTurn=null, bookmarkEpoch=0, bookmarkBusy=false;
   const bookmarkSave=button(bookmarks,"Save last completed exchange",async()=>{
     const active=session||textRun;
-    if(!active||active.no_history!==false||bookmarkTurn?.session!==active.session||!bookmarkName.value.trim()||bookmarkBusy)return;
+    if(!active||active.no_history!==false||bookmarkSave.disabled)return;
     const who=character, name=bookmarkName.value, savedTurn=bookmarkTurn.turn;
     bookmarkBusy=true;syncBookmarks();
     try{
@@ -554,7 +579,8 @@
   function syncBookmarks(){
     const active=session||textRun, hidden=bookmarksPrivate()||textStarting||voiceStarting;
     bookmarkName.disabled=hidden||!active;
-    bookmarkSave.disabled=bookmarkName.disabled||bookmarkBusy||bookmarkTurn?.session!==active?.session||!bookmarkName.value.trim();
+    bookmarkSave.disabled=bookmarkName.disabled||bookmarkBusy||bookmarkTurn?.session!==active?.session||!bookmarkName.value.trim()||
+      !!(textRun?.pending?.kind==="alternate"||textRun?.alternateChoice||textRun?.choosingAlternate||textRun?.cancellingAlternate||textRun?.sending);
     if(hidden){bookmarkEpoch++;bookmarkList.replaceChildren();bookmarkName.value="";
       bookmarkStatus.textContent="Bookmarks are unavailable in no-history mode or while connecting.";}
     else if(bookmarkStatus.textContent.startsWith("Bookmarks are unavailable"))bookmarkStatus.textContent="";
@@ -694,7 +720,7 @@
     finally{textStarting=false;paintActivation();syncModelControls();}
   }
   form.onsubmit=async e=>{
-    e.preventDefault();const run=textRun;if(!run||run.sending||run.pending||run.alternateChoice)return;
+    e.preventDefault();const run=textRun;if(!run||run.sending||run.pending||run.alternateChoice||run.choosingAlternate||run.cancellingAlternate)return;
     const submitted=text.value;
     run.sending=true;syncTextActions();
     try{
@@ -730,7 +756,7 @@
               const last=run.lastTextReply;
               const preserveReviewFocus=document.activeElement===stopAlternate;
               if(alternateAllowed(run)&&last?.turn===completed.originalTurn&&event.input===last.input){
-                run.alternateChoice={originalTurn:last.turn,text:event.reply};
+                run.alternateChoice={originalTurn:last.turn,turn:event.turn,text:event.reply};
                 alternateText.textContent=event.reply;
                 alternateStatus.textContent="Choose which reply to keep here.";
               }
@@ -764,7 +790,7 @@
     if(textRun===run){textStatus.textContent="Text chat ended. Start a new conversation when you’re ready.";await endText(true);}
   }
   async function endText(keepStatus=false){
-    const run=textRun;textRun=null;if(run)mode.value="neutral";syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();
+    const run=textRun;textRun=null;if(run){mode.value="neutral";if(bookmarkTurn?.session===run.session)bookmarkTurn=null;}syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();
     if(keepStatus!==true)textStatus.textContent="";
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
@@ -783,7 +809,7 @@
     if(!textRun)return;
     const run=textRun;
     if(alternateAllowed(run)){
-      textRun=null;form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();
+      textRun=null;if(bookmarkTurn?.session===run.session)bookmarkTurn=null;form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();paintActivation();
     }
     fetch("/api/live/close",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:run.session})}).catch(()=>{});
   });

@@ -1,6 +1,7 @@
 """Continuous-mic browser transport. Text and audio stay on the host Mac."""
 from concurrent.futures import ThreadPoolExecutor
 from collections import deque
+from dataclasses import dataclass
 from contextlib import contextmanager
 import base64
 import json
@@ -207,6 +208,17 @@ class LiveBackend:
             return self.studio.renderer(speaker,sentence)
 
 
+@dataclass
+class _TextBranch:
+    original_turn: int
+    input: str
+    original: str
+    preceding: tuple
+    alternate_turn: int | None = None
+    alternate: str | None = None
+    delivered: bool = False
+
+
 class LiveSession:
     def __init__(self, character, backend, *, model=None, settings=None, recap="", no_history=False,
                  text_only=False, warm=False, synthetic=False, pinned_voice=None, capture_events=False,
@@ -227,6 +239,7 @@ class LiveSession:
         self.metrics={}
         self.latest_ack=None
         self.bookmark_passage=None
+        self._text_branch=None
         self.cv=Condition()
         self.events = deque(maxlen=8)
         if capture_events and not synthetic:
@@ -271,6 +284,9 @@ class LiveSession:
                     raise Problem("Playback stopped collecting audio. No reply was marked heard.")
                 if self.done or gen!=self.turn:
                     return
+            branch=self._text_branch
+            if kind in ("error","empty") and branch is not None and branch.alternate_turn == gen:
+                self._text_branch=None
             event=VoiceEvent.make(self.receipt_id,gen,self.seq+1,kind,data)
             self.seq=event.seq
             self.events.append(event)
@@ -285,6 +301,7 @@ class LiveSession:
         self._record_frame(("advance",self.turn,0))
         self.active=False
         self.events.clear()
+        self._text_branch=None
         self.pending=None
         self.review_turn=None
         self.review_ready=False
@@ -331,21 +348,60 @@ class LiveSession:
     def submit_text(self, text):
         return self._submit(dialogue(text))
 
+    def request_text_alternate(self, original_turn):
+        with self.cv:
+            branch=self._text_branch
+            if (self.done or not self.text_only or self.no_history or self.active
+                    or type(original_turn) is not int or branch is None or branch.alternate_turn is not None
+                    or branch.original_turn != original_turn
+                    or self.bookmark_passage != (original_turn, branch.input, branch.original)):
+                raise Problem("Only the latest displayed text reply can try one alternative.")
+            return self._submit(branch.input,branch=branch)
+
+    def choose_text_alternate(self, turn, keep):
+        with self.cv:
+            branch=self._text_branch
+            if (self.done or not self.text_only or self.no_history or type(keep) is not bool
+                    or type(turn) is not int or turn != self.turn or branch is None
+                    or branch.alternate_turn != turn or not branch.delivered or not branch.alternate
+                    or not self.heard or self.heard[-1] != (branch.input,branch.original)):
+                raise Problem("Only the current delivered alternative can be chosen once.")
+            if keep:
+                self.heard[-1]=(branch.input,branch.alternate)
+                self.bookmark_passage=(turn,branch.input,branch.alternate)
+            self._text_branch=None
+            self.events.clear()
+            self.last_use=time.monotonic()
+            self.cv.notify_all()
+            return {"kept":keep,"bookmark_turn":self.bookmark_passage[0]}
+
+    def cancel_text_alternate(self, turn):
+        with self.cv:
+            branch=self._text_branch
+            if (self.done or not self.text_only or self.no_history or type(turn) is not int
+                    or branch is None or branch.alternate_turn is None
+                    or turn not in (branch.original_turn,branch.alternate_turn)):
+                raise Problem("The requested text alternative is no longer active.")
+            self.last_use=time.monotonic()
+            return {"turn":self._interrupt()}
+
     def confirm_review(self, turn, text):
         if type(turn) is not int:
             raise Problem("Choose the current speech draft.")
         return self._submit(dialogue(text),confirmed=turn)
 
-    def _submit(self, value, *, review=False, confirmed=None):
+    def _submit(self, value, *, review=False, confirmed=None, branch=None):
         with self.cv:
             if self.done:raise Problem("Conversation is closed.")
             if self.held:raise Problem("Resume the conversation before speaking or sending text.")
+            if branch is None and self._text_branch is not None and self._text_branch.alternate_turn is not None:
+                raise Problem("Choose a reply or cancel the alternative before sending new text.")
             if confirmed is not None:
                 if self.text_only or self.review_turn!=confirmed or not self.review_ready:
                     raise Problem("This speech draft has expired or was already sent.")
             elif self.review_turn is not None:
                 raise Problem("Send or discard the current speech draft before speaking again.")
-            if confirmed is None and self.last_turn_mono is not None and time.monotonic()-self.last_turn_mono<.34:
+            if branch is None and confirmed is None and self.last_turn_mono is not None and time.monotonic()-self.last_turn_mono<.34:
                 raise Problem("Wait a moment before sending another utterance.")
             self.last_turn_mono=time.monotonic()
             gen=self._interrupt()
@@ -356,14 +412,17 @@ class LiveSession:
             self.metrics[gen]={"utterance": "typed" if isinstance(value,str) else "mic"}
             if len(self.metrics)>300:
                 del self.metrics[min(self.metrics)]
-            past=[] if self.no_history else list(self.heard)
+            if branch is not None:
+                branch.alternate_turn=gen
+                self._text_branch=branch
+            past=branch.preceding if branch is not None else () if self.no_history else tuple(self.heard)
             # Bound pending work: stop/cancel older queued futures, not the running ASR.
             prior=getattr(self,"future",None)
             if prior:prior.cancel()
-            self.future=self.work.submit(self._run,gen,stop,value,past,self.last_turn_mono,review)
+            self.future=self.work.submit(self._run,gen,stop,value,past,self.last_turn_mono,review,branch)
         return {"turn":gen}
 
-    def _run(self,gen,stop,pcm,past,received,review=False):
+    def _run(self,gen,stop,pcm,past,received,review=False,branch=None):
         then=time.monotonic()
         self._stat(gen,worker_wait_ms=round(1000*(then-received)))
         try:
@@ -442,10 +501,16 @@ class LiveSession:
             if not stop.is_set() and self.text_only and reply:
                 with self.cv:
                     if gen==self.turn and not self.done:
-                        if not self.no_history:
+                        if branch is not None:
+                            if self._text_branch is not branch:
+                                return
+                            branch.alternate=reply
+                        elif not self.no_history:
                             self.heard.append((text,reply))
+                            self._text_branch=_TextBranch(gen,text,reply,past)
                         self._terminal(gen,"transcript")
-                self._event("transcript",gen,input=text,reply=reply)
+                        self.active=False
+                        self._event("transcript",gen,input=text,reply=reply)
             elif not stop.is_set() and count:
                 with self.cv:
                     if gen==self.turn and not self.done:
@@ -459,6 +524,8 @@ class LiveSession:
             with self.cv:
                 if gen==self.turn and self.pending is None:
                     self.active=False
+                    if branch is not None and self._text_branch is branch and branch.alternate is None:
+                        self._text_branch=None
                     if review:
                         if not self.review_ready:self.review_turn=None
                         # Review-only timing is not a failed or completed voice reply.
@@ -546,6 +613,10 @@ class LiveSession:
             self.cv.wait_for(lambda:self.done or bool(self.events) or cursor<self.seq,timeout=wait_seconds)
             if not self.done and not self.no_history:
                 for event in self.events:
+                    branch=self._text_branch
+                    if event.kind == "transcript" and branch is not None and branch.alternate_turn == event.turn:
+                        branch.delivered=True
+                        continue
                     if event.kind == "transcript" and (
                         self.bookmark_passage is None or event.turn > self.bookmark_passage[0]
                     ):
@@ -581,6 +652,8 @@ class LiveSession:
                 raise Problem("Live session ended or expired. Start a new conversation.")
             if self.no_history:
                 raise Problem("Bookmarks are off in a no-history conversation.")
+            if self._text_branch is not None and self._text_branch.alternate_turn is not None:
+                raise Problem("Choose a reply before saving a bookmark.")
             if type(turn) is not int or self.bookmark_passage is None or turn != self.bookmark_passage[0]:
                 raise Problem("Only the latest acknowledged passage can be bookmarked.")
             _, spoken, reply = self.bookmark_passage

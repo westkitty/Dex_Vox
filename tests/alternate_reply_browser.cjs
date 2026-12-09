@@ -54,7 +54,7 @@ function within(promise,message){
       };
       await start.press("Enter");
       await type(history,"Original answer to "+history);
-      assert(await panel.isHidden(),"history-enabled session must not offer an alternate branch");
+      assert(await panel.isVisible(),"history-enabled text also offers a real branch");
       await end.press("Enter");
 
       await page.locator("#liveSettings > summary").press("Enter");
@@ -111,7 +111,7 @@ function within(promise,message){
       if(name==="narrow")await end.press("Enter");
       await page.unrouteAll({behavior:"ignoreErrors"});
       await page.close();
-      console.log(`PASS ${name}: alternate only in confirmed no-history text, chosen path displayed, no old model context, no mic.`);
+      console.log(`PASS ${name}: no-history text alternative, chosen path displayed, no old model context, no mic.`);
     }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

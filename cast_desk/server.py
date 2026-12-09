@@ -228,6 +228,9 @@ class App:
             if action=="utterance":return session.submit(base64.b64decode(a["pcm"],validate=True),review=a.get("review") is True)
             if action=="confirm-review":return session.confirm_review(a["turn"],a["text"])
             if action=="text":return session.submit_text(a["text"])
+            if action=="text-alternate":return session.request_text_alternate(a["turn"])
+            if action=="text-alternate-choice":return session.choose_text_alternate(a["turn"],a["keep"])
+            if action=="text-alternate-cancel":return session.cancel_text_alternate(a["turn"])
             if action=="transcript-mode":return session.transcript_mode()
             if action=="diagnostics":
                 result={**session.diagnostics(),"runtime":self.runtime.identity()}
