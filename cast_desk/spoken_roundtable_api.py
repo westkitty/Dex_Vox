@@ -21,6 +21,7 @@ _FIELDS = {
     "prepare": {"round", "speakers", "limit", "acknowledged"},
     "cue": {"round", "speaker", "pcm"}, "render": {"round", "generation", "text"},
     "draft-reply": {"round", "generation", "text"},
+    "type-cue": {"round", "generation", "speaker"},
     "status": {"round"}, "claim": {"round", "generation"},
     "heard": {"round", "generation", "samples", "sha256"},
     "interrupt": {"round", "generation"}, "drained": {"round", "generation"},
@@ -290,7 +291,7 @@ class SpokenRoundtableAPI:
             speaker = snapshot["next"]
             if (row.closed or row.phase != "review" or row.stop is not None
                     or row.drafted or not speaker):
-                raise Problem("Only the current reviewed microphone cue can receive one character draft.")
+                raise Problem("Only the current reviewed cue can receive one character draft.")
             stop = row.stop = Event()
             row.phase = "drafting"
             self._renew(row)
@@ -390,9 +391,18 @@ class SpokenRoundtableAPI:
                 return self._snapshot(row)
             if row.closed or not row.engine:
                 raise Problem("The spoken round has ended.")
-            if action == "render":
+            if action == "type-cue":
+                next_speaker = self._snapshot(row)["next"]
+                if (row.phase not in ("ready", "refused") or row.stop is not None
+                        or row.preparing or not next_speaker or payload["speaker"] != next_speaker):
+                    raise Problem("Cue only the next participant after previous work has drained.")
+                row.generation += 1
+                row.drafted = False
+                row.phase = "review"
+                self._renew(row)
+            elif action == "render":
                 if row.phase != "review" or row.stop is not None:
-                    raise Problem("Review the current microphone cue before rendering it.")
+                    raise Problem("Review the current cue before rendering it.")
                 row.turn = row.engine.start(row.engine.state()["next"], _cue_text(payload["text"]))
                 row.phase = "rendering"
                 self._renew(row)

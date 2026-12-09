@@ -6,7 +6,7 @@
   const [a,b,limit,approval,prepare,record,stop,transcribe,review,draft,render,play,interrupt,end,status]=
     ["SpeakerA","SpeakerB","Limit","Approval","Prepare","Record","Stop","Transcribe","Review","Draft","Render","Play","Interrupt","End","Status"].map(node);
   if(![a,b,limit,approval,prepare,record,stop,transcribe,review,draft,render,play,interrupt,end,status].every(Boolean))return;
-  const ask=node("Ask");
+  const ask=node("Ask"), typeCue=node("Type");
   const mic=get("liveMicDevice"), sink=get("liveOutputDevice"), ordinaryPlayer=get("player");
   if(!mic||!sink||!ordinaryPlayer)return;
   const MAX_SAMPLES=8*16000, MIN_SAMPLES=4160, WAV_LIMIT=4*1024*1024;
@@ -30,13 +30,17 @@
   const active=s=>round===s&&visible()&&matchingDevices(s)&&!needsRoutes();
   function phase(s,next,text){if(round===s){s.phase=next;message(text);paint();}}
   function choice(){return JSON.stringify([a.value,b.value,limit.value]);}
-  function usable(){return Boolean(navigator.mediaDevices?.getUserMedia&&window.AudioContext&&
-    window.AudioWorkletNode&&crypto.randomUUID&&crypto.subtle);}
+  function canRecord(){return Boolean(navigator.mediaDevices?.getUserMedia&&window.AudioWorkletNode);}
+  function usable(){return Boolean(window.AudioContext&&crypto.randomUUID&&crypto.subtle&&(typeCue||canRecord()));}
   function paint(){
     const s=round, stage=s?.phase;
     a.disabled=b.disabled=limit.disabled=approval.disabled=owned();
     prepare.disabled=owned()||!usable()||needsRoutes()||!a.value||!b.value||a.value===b.value||!approval.checked||approvedKey!==choice();
-    record.hidden=stage!=="ready";record.disabled=Boolean(permission)||busyElsewhere();
+    record.hidden=stage!=="ready"||!canRecord();record.disabled=Boolean(permission)||busyElsewhere();
+    if(typeCue){
+      typeCue.hidden=stage!=="ready";
+      typeCue.disabled=Boolean(permission)||busyElsewhere();
+    }
     stop.hidden=stage!=="recording";
     transcribe.hidden=stage!=="recorded";
     review.hidden=stage!=="review"&&stage!=="drafting";
@@ -57,7 +61,8 @@
   function clearApproval(){approvedKey="";approval.checked=false;}
   function nextCue(s){
     draft.value="";s.replyDrafted=false;
-    phase(s,"ready","Next: "+(names.get(s.next)||"the selected participant")+". Microphone off. Record one cue when ready.");
+    const choice=typeCue?(canRecord()?"Type or record a cue when ready.":"Type a cue when ready."):"Record one cue when ready.";
+    phase(s,"ready","Next: "+(names.get(s.next)||"the selected participant")+". Microphone off. "+choice);
   }
   function verify(s,r,states=phases){
     if(r?.round!==s.id||!states.has(r.state)||!Number.isSafeInteger(r.played)||r.played<0||r.played>s.limit||
@@ -427,7 +432,25 @@
       if(!current(s,op))return;
       turnState(s,r,new Set(["ready"]));
       if(r.next!==s.next)throw Error("The paired host did not confirm the selected speaking order.");
-      nextCue(s);record.focus({preventScroll:true});
+      nextCue(s);(record.hidden&&typeCue?typeCue:record).focus({preventScroll:true});
+    }catch(error){fail(s,op,error);}
+  };
+  if(typeCue)typeCue.onclick=async()=>{
+    const s=round;
+    if(!s||!active(s)||s.phase!=="ready"||typeCue.disabled||busyElsewhere())return;
+    const op=newOp(s), generation=s.generation;
+    phase(s,"preparing","Opening a typed cue. Microphone off.");
+    try{
+      const r=await net(s,"type-cue",{speaker:s.next,generation},op.signal);
+      if(!current(s,op))return;
+      verify(s,r,new Set(["review"]));
+      if(r.generation!==generation+1||r.played!==s.played||r.next!==s.next)
+        throw Error("The paired host did not confirm the typed cue. Nothing was spoken.");
+      s.generation=r.generation;
+      s.replyDrafted=false;
+      draft.value="";
+      phase(s,"review","Type your cue. Nothing is sent until you render it or ask for a character reply.");
+      draft.focus({preventScroll:true});
     }catch(error){fail(s,op,error);}
   };
   end.onclick=()=>{if(round)closeRound(round);else if(retiring)void finishRetired(retiring);};

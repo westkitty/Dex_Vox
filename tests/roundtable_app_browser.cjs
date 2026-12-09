@@ -59,13 +59,26 @@ assert(url,"point at the isolated roundtable App fixture");
       for(const who of ["codec","projector"]){
         const opened=await page.evaluate(()=>roundtableProof.opens);
         const played=await page.evaluate(()=>roundtableProof.audio);
-        await byId("Record").click();
-        await page.waitForFunction(n=>roundtableProof.tracks.length>n,opened);
-        await page.waitForTimeout(850);
-        await byId("Stop").click();
-        await byId("Transcribe").click();
-        await byId("Review").waitFor();
-        assert.equal(await byId("Draft").inputValue(),"Unreviewed fixture words.");
+        const typed=(width===390&&who==="codec")||(width===1280&&who==="projector");
+        if(typed){
+          const got=page.waitForResponse(r=>r.url().endsWith("/type-cue")&&r.ok());
+          await byId("Type").click();
+          await got;
+          await byId("Review").waitFor();
+          assert.equal(await byId("Draft").inputValue(),"");
+          assert.equal(await page.evaluate(()=>document.activeElement.id),"roundtableSpokenDraft");
+          assert.equal(await page.evaluate(()=>roundtableProof.opens),opened);
+          const payload=calls.filter(([action])=>action==="type-cue").at(-1)[1];
+          assert.deepEqual(Object.keys(payload).sort(),["generation","round","speaker"]);
+        }else{
+          await byId("Record").click();
+          await page.waitForFunction(n=>roundtableProof.tracks.length>n,opened);
+          await page.waitForTimeout(850);
+          await byId("Stop").click();
+          await byId("Transcribe").click();
+          await byId("Review").waitFor();
+          assert.equal(await byId("Draft").inputValue(),"Unreviewed fixture words.");
+        }
         await byId("Draft").fill("Reviewed words for "+who+".");
         if((width===390&&who==="codec")||(width===1280&&who==="projector")){
           const before=calls.filter(([action])=>action==="render").length;
@@ -85,6 +98,9 @@ assert(url,"point at the isolated roundtable App fixture");
         assert.equal(got.speaker,who);
         await reply;
       }
+      assert.equal(calls.filter(([m])=>m==="type-cue").length,1);
+      assert.equal(calls.filter(([m])=>m==="cue").length,1);
+      assert.equal(await page.evaluate(()=>roundtableProof.opens),1);
       assert.equal(calls.filter(([m])=>m==="heard").length,2);
       assert.equal(calls.filter(([m])=>m==="render").length,2);
       assert.equal(calls.filter(([m])=>m==="draft-reply").length,1);

@@ -103,6 +103,29 @@ class SpokenRoundtableAPIHTTPTest(TestCase):
             sleep(.015)
         self.assertEqual(result["state"], state)
 
+    def test_typed_turn_uses_no_recognition_and_never_speaks_before_explicit_play(self):
+        token = str(uuid4())
+        self.prepare(token)
+        for bad in ({"speaker": "projector", "generation": 0},
+                    {"speaker": "codec", "generation": 1},
+                    {"speaker": "codec", "generation": 0, "text": "Do not submit from this step."}):
+            self.post("type-cue", status=400, round=token, **bad)
+        ready = self.post("type-cue", round=token, speaker="codec", generation=0)
+        self.assertEqual((ready["state"], ready["generation"], ready["played"], ready["next"]),
+                         ("review", 1, 0, "codec"))
+        self.assertNotIn("text", ready)
+        self.assertEqual(self.inputs, [])
+        self.post("type-cue", status=400, round=token, speaker="codec", generation=1)
+        self.post("claim", status=400, round=token, generation=1)
+        self.post("render", round=token, generation=1, text="This exact typed line.")
+        self.state(token, "output_ready")
+        offer = self.post("claim", round=token, generation=1)
+        heard = self.post("heard", round=token, generation=1, samples=offer["samples"], sha256=offer["sha256"])
+        self.assertEqual((heard["state"], heard["next"], heard["played"]), ("ready", "projector", 1))
+        self.assertEqual(self.inputs, [])
+        self.post("close", round=token)
+        self.post("type-cue", status=400, round=token, speaker="projector", generation=1)
+
     def offer(self, token, participant):
         draft = self.cue(token, participant)
         gen = draft["generation"]
