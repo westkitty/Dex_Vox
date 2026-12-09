@@ -1,0 +1,57 @@
+[
+  {
+    "name": "literal flag classes, whole words, curly apostrophes and gated rules",
+    "contract": {"version":1,"rules":[
+      {"kind":"require","phrases":["Beacon Station","east gate"],"when":"signal"},
+      {"kind":"avoid","phrases":["king","north gate"]},
+      {"kind":"review","phrases":["Ruun’s oath"]},
+      {"kind":"require","phrases":["private code"],"when":"sirens"}
+    ]},
+    "draft":"Signal: ＢＥＡＣＯＮ station; walking to the north gate with RUUN'S OATH.",
+    "checked":3,
+    "findings":[{"rule":1,"finding":"required_phrase_missing","count":1},{"rule":2,"finding":"avoided_phrase_found","count":1},{"rule":3,"finding":"human_review","count":1}]
+  },
+  {
+    "name":"NFKC and full Unicode casefold boundaries",
+    "contract":{"version":1,"rules":[
+      {"kind":"avoid","phrases":["strasse","Ὀδυσσεύς","ffi","café","chr","kings"]},
+      {"kind":"review","phrases":["ὀδυσσεύσ","Ⅳ","𐐀","Ꭰ","ᾈ","2"]},
+      {"kind":"require","phrases":["only token","a''b","don't","a","b"]}
+    ]},
+    "draft":"STRASSE, ὈΔΥΣΣΕΎΣ, ﬃ, Café, Ⅳ, 𐐨, ꭰ, ἀι, ² chrone kingship only_token a''b DON’T",
+    "checked":3,
+    "findings":[{"rule":1,"finding":"avoided_phrase_found","count":4},{"rule":2,"finding":"human_review","count":6}]
+  },
+  {
+    "name":"irrelevant rules do not imply semantic fidelity",
+    "contract":{"version":1,"rules":[{"kind":"require","phrases":["beacon"],"when":"sirens"}]},
+    "draft":"An ordinary sentence.",
+    "checked":0,
+    "findings":[]
+  },
+  {
+    "name":"invalid phrase is rejected even when an unrelated gate is absent",
+    "contract":{"version":1,"rules":[{"kind":"avoid","phrases":["?!"],"when":"never present"}]},
+    "draft":"Something.",
+    "error":"Invalid phrase in canon rule 1."
+  },
+  {
+    "name":"casefold equivalence counts as a duplicate",
+    "contract":{"version":1,"rules":[{"kind":"avoid","phrases":["Straße","STRASSE"]}]},
+    "draft":"Something.",
+    "error":"Duplicate phrase in canon rule 1."
+  },
+  {
+    "name":"Python whitespace that is not matched by ECMAScript trim",
+    "contract":{"version":1,"rules":[{"kind":"avoid","phrases":["private marker"]}]},
+    "draft":"\u001c",
+    "error":"Expected a nonempty reply of at most 16,384 characters."
+  },
+  {
+    "name":"punctuated names count as literal words, not substrings",
+    "contract":{"version":1,"rules":[{"kind":"avoid","phrases":["a","b","geode"]}]},
+    "draft":"a''b geodes a'letter",
+    "checked":1,
+    "findings":[{"rule":1,"finding":"avoided_phrase_found","count":2}]
+  }
+]

@@ -10,6 +10,23 @@ from cast_desk.canon_checks import review
 
 
 class CanonChecksTest(unittest.TestCase):
+    def test_shared_browser_contract_vectors(self):
+        cases = json.loads((Path(__file__).parent / "fixtures" / "canon_contract_conformance.json").read_text())
+        for case in cases:
+            with self.subTest(case=case["name"]):
+                if "error" in case:
+                    with self.assertRaises(ValueError) as err:
+                        review(case["contract"], case["draft"])
+                    self.assertEqual(str(err.exception), case["error"])
+                else:
+                    findings = case["findings"]
+                    self.assertEqual(review(case["contract"], case["draft"]), {
+                        "version": 1, "rules_total": len(case["contract"]["rules"]),
+                        "rules_checked": case["checked"], "findings": findings,
+                        "verdict": "human_review_needed" if findings else "no_literal_flags",
+                        "semantic_verdict": "not_assessed",
+                    })
+
     def test_checks_literals_with_unicode_boundaries_and_manual_flags(self):
         rules = {"version": 1, "rules": [
             {"kind": "require", "phrases": ["Beacon Station", "east gate"], "when": "signal"},

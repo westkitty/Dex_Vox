@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark"><title>Dex Vox · Voice Chamber</title>
-<link rel="stylesheet" href="/desk.css"><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script><script defer src="/director.js"></script><script defer src="/blind-compare.js"></script><script defer src="/signature-ui.js"></script></head>
+<link rel="stylesheet" href="/desk.css"><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script><script defer src="/director.js"></script><script defer src="/blind-compare.js"></script><script defer src="/signature-ui.js"></script><script defer src="/canon-review.js"></script></head>
 <body>
 <a class="skip" href="#workspace">Skip to workspace</a>
 <header class="mast">
@@ -177,6 +177,23 @@
       </div>
     </div>
     <button type="button" id="comparisonClear" hidden>Stop and clear</button>
+  </details>
+  <details class="secondary" id="canonReview">
+    <summary>Check a draft against canon rules</summary>
+    <p class="hint">Paste your own checklist and one draft. This literal phrase check runs only in this tab. Nothing is sent, saved, or taken from Live Talk. It can’t judge meaning.</p>
+    <details>
+      <summary>Checklist format</summary>
+      <p>Version 1 JSON. Use <code>require</code> for phrases that must appear, <code>avoid</code> for terms to flag, and <code>review</code> for phrases to double-check yourself. Add <code>when</code> to apply a rule only if that phrase appears.</p>
+      <p><code style="overflow-wrap:anywhere">{"version":1,"rules":[{"kind":"require","phrases":["Signal Station"],"when":"beacon"}]}</code></p>
+    </details>
+    <form id="canonReviewForm" autocomplete="off" spellcheck="false">
+      <label class="full">Canon checklist JSON <textarea id="canonContract" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="65536" required></textarea></label>
+      <label class="full">Draft to check <textarea id="canonDraft" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="32768" required></textarea></label>
+      <button class="primary" type="submit">Check draft</button>
+      <button type="button" id="canonErase">Clear draft and checklist</button>
+    </form>
+    <p id="canonResult" role="status"></p>
+    <ul id="canonFindings" aria-label="Flagged canon rules" hidden></ul>
   </details>
   <details class="secondary" id="spokenText"><summary>Type a message and hear a spoken reply</summary><p>Optional. This route uses the assigned voice. For silent text, choose Chat by text above.</p>
     <form id="talk"><button id="newTalk" type="button">New text conversation</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send</button></form><p id="talkReply" aria-live="polite"></p></details>
