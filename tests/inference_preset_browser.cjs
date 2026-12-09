@@ -41,6 +41,7 @@ const assert=require("node:assert/strict");
     await page.getByRole("button",{name:"Send text",exact:true}).click();
     await page.getByText("Actual fixture reply budget: 56 tokens.",{exact:true}).waitFor();
     await page.getByRole("button",{name:"End text conversation",exact:true}).click();
+    await page.getByText("Text conversation closed.",{exact:true}).waitFor();
     assert.equal(await preset.isDisabled(),false);
     await preset.selectOption("extended");
     await page.getByText("test · Ready to talk · More room",{exact:true}).waitFor();

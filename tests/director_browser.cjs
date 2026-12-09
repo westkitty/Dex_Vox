@@ -62,9 +62,19 @@ function bounded(promise,message){
       await summary.press("Enter");
       assert(await setup.isDisabled(),"Director cannot start while a text chat is active");
       assert.deepEqual(calls,[]);
+      let releaseTextClose;
+      const holdTextClose=new Promise(resolve=>{releaseTextClose=resolve;});
+      await page.route("**/api/live/close",async route=>{await holdTextClose;await route.continue();},{times:1});
+      const textClose=page.waitForRequest(request=>request.url().endsWith("/api/live/close"));
       await page.getByRole("button",{name:"End text conversation",exact:true}).press("Enter");
-      // Re-open the disclosure to refresh the setup controls.
-      await summary.press("Enter");await summary.press("Enter");
+      await textClose;
+      assert(await setup.isDisabled(),"Director remains locked until the host actually closes the text chat");
+      assert.deepEqual(calls,[]);
+      const textClosed=page.waitForResponse(response=>response.url().endsWith("/api/live/close")&&response.ok());
+      releaseTextClose();
+      await textClosed;
+      await page.waitForFunction(()=>!document.getElementById("directorStart").disabled);
+      assert(await page.locator("#directorMode").evaluate(panel=>panel.open),"Director becomes ready without toggling it");
       await page.locator("#directorFirst").selectOption("mabel");
       await page.locator("#directorSecond").selectOption("mabel");
       await setup.press("Enter");

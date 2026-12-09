@@ -59,6 +59,7 @@ const assert=require("node:assert/strict");
     assert(await recap.isDisabled());
     assert.deepEqual(sent.map(s=>[s.no_history,s.recap_id]),[[false,saved],[true,null],[false,saved]]);
     await p.getByRole("button",{name:"End text conversation",exact:true}).click();
+    await p.getByText("Text conversation closed.",{exact:true}).waitFor();
     assert.equal(await recap.inputValue(),saved);
     assert.match(await state.textContent(),/apply to new conversations/);
     assert.deepEqual(errors,[]);

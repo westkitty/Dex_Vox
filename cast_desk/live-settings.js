@@ -26,7 +26,7 @@
   presetHint.className="hint";presetHint.id="liveInferenceHelp";presets.setAttribute("aria-describedby",presetHint.id);modelRoot.append(presetHint);
   const effectiveModel=el("p");effectiveModel.className="hint";effectiveModel.id="liveEffectiveInference";
   effectiveModel.setAttribute("role","status");effectiveModel.hidden=true;modelRoot.append(effectiveModel);
-  let character=null, session=null, textRun=null, textStarting=false, voiceStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
+  let character=null, session=null, textRun=null, textStarting=false, textClosing=null, voiceStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
   const modelInfo=el("p","Choose an installed model to load it before you speak.");
   modelInfo.className="hint";modelInfo.setAttribute("role","status");modelRoot.append(modelInfo);
   let defaultModel=null, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=0, expiryTimer;
@@ -35,9 +35,10 @@
     const model=currentModel(),preset=presets.value;
     return {model,preset,key:JSON.stringify([model,preset])};
   }
+  const textActivity=()=>window.dispatchEvent(new Event("vox:text-activity"));
   function syncModelControls(){
     const active=session||textRun;
-    models.disabled=presets.disabled=spelling.disabled=mode.disabled=!!active||textStarting||voiceStarting;
+    models.disabled=presets.disabled=spelling.disabled=mode.disabled=!!active||textStarting||!!textClosing||voiceStarting;
     modeEffective.hidden=!active;
     modeEffective.textContent=active?"Current purpose: "+(modeLabels[active.session_mode]||"Conversation")+".":"";
     loadAgain.hidden=models.disabled||!menuLoaded;
@@ -657,7 +658,7 @@
     syncRehearsal();syncBookmarks();
     const selected=loadedRecaps.find(r=>r.id===recap.value);
     const active=session||textRun;
-    const locked=!!active||textStarting||voiceStarting;
+    const locked=!!active||textStarting||!!textClosing||voiceStarting;
     noHistory.disabled=locked;
     recap.disabled=locked||noHistory.checked||!loadedRecaps.length;
     recapPreview.hidden=locked||!selected||noHistory.checked;
@@ -666,7 +667,8 @@
       ? (active.no_history===true ? "Active conversation: no history." : active.no_history===false
         ? "Active conversation: local context is available." : "Active conversation: privacy mode could not be confirmed.")
         +" End the conversation to change these settings."
-      : locked?"Opening a conversation. Settings are locked."
+      : textClosing?"Closing the text conversation. Settings are locked."
+        : locked?"Opening a conversation. Settings are locked."
         :"These choices apply to new conversations with this character. Clear the selected recap to stop using it.";
   }
   recap.onchange=paintActivation;
@@ -695,12 +697,13 @@
   async function startText(){
     if(window.voxLive.isCalibrating?.())throw Error("Finish or cancel the microphone check before starting a conversation.");
     if(textRun){text.focus();return;}
+    if(textClosing)throw Error("Wait for the previous text conversation to finish closing.");
     if(textStarting||voiceStarting)return;
     const speaker=needCharacter();
     const pane=byId("talkView");
     const revision=window.voxLive.handoffRevision();
     const stale=()=>speaker!==character||pane.hidden||revision!==window.voxLive.handoffRevision();
-    textStarting=true;paintActivation();syncModelControls();textStatus.textContent="Opening local text chat…";
+    textStarting=true;paintActivation();syncModelControls();textActivity();textStatus.textContent="Opening local text chat…";
     try{
       const result=session?.session && window.voxLive.toTranscript
         ? await window.voxLive.toTranscript()
@@ -717,7 +720,7 @@
       textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
       pollText(run);
     }catch(error){if(!stale())throw error;}
-    finally{textStarting=false;paintActivation();syncModelControls();}
+    finally{textStarting=false;paintActivation();syncModelControls();textActivity();}
   }
   form.onsubmit=async e=>{
     e.preventDefault();const run=textRun;if(!run||run.sending||run.pending||run.alternateChoice||run.choosingAlternate||run.cancellingAlternate)return;
@@ -790,16 +793,28 @@
     if(textRun===run){textStatus.textContent="Text chat ended. Start a new conversation when you’re ready.";await endText(true);}
   }
   async function endText(keepStatus=false){
-    const run=textRun;textRun=null;if(run){mode.value="neutral";if(bookmarkTurn?.session===run.session)bookmarkTurn=null;}syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();
-    if(keepStatus!==true)textStatus.textContent="";
-    if(run)await api("live/close",{session:run.session}).catch(()=>{});
+    const run=textRun;
+    if(!run&&textClosing)return textClosing.catch(()=>{});
+    if(run)textClosing=api("live/close",{session:run.session},AbortSignal.timeout(8000));
+    textRun=null;if(run){mode.value="neutral";if(bookmarkTurn?.session===run.session)bookmarkTurn=null;}syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();
+    if(keepStatus!==true)textStatus.textContent=run?"Closing the text conversation…":"";
+    if(!run)return;
+    textActivity();
+    try{
+      await textClosing;
+      if(keepStatus!==true)textStatus.textContent="Text conversation closed.";
+    }catch{
+      if(keepStatus!==true)textStatus.textContent="Text closed here, but the paired host couldn’t confirm it. If another conversation won’t open, check the host connection and try again.";
+    }finally{
+      textClosing=null;paintActivation();syncModelControls();textActivity();
+    }
   }
   window.addEventListener("vox:character",e=>{
     resetPortable();clearRehearsal(true);bookmarkEpoch++;bookmarkTurn=null;bookmarkName.value="";bookmarkStatus.textContent="";bookmarkList.replaceChildren();character=e.detail;endText();loadBookmarks();loadCharacterRevisions();loadedRecaps=[];recap.replaceChildren();
     recapSearch.value="";renderEditor("");paintRecap();paintActivation();
     loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{msg.textContent=error.message;});
   });
-  window.voxLive.isTextStarting=()=>textStarting;
+  window.voxLive.isTextStarting=()=>textStarting||!!textClosing;
   window.voxLive.isTextActive=()=>!!textRun;
   window.addEventListener("vox:opening",e=>{voiceStarting=e.detail;syncModelControls();paintActivation();});
   window.addEventListener("vox:live",e=>{if(session&&!e.detail)mode.value="neutral";session=e.detail;if(session)endText();syncModelControls();paintActivation();loadBookmarks();});

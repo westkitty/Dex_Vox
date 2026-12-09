@@ -29,6 +29,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
     await page.getByRole("button",{name:"Send text",exact:true}).click();
     await page.getByText("Local fixture reply.",{exact:true}).waitFor();
     await page.getByRole("button",{name:"End text conversation",exact:true}).click();
+    await page.getByText("Text conversation closed.",{exact:true}).waitFor();
     assert.equal(await mode.inputValue(),"neutral");
     assert.equal(await mode.isDisabled(),false);
     assert.equal(await page.evaluate(()=>micAttempts),0);

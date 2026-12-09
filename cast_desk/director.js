@@ -155,6 +155,10 @@
   for(const event of ["vox:opening","vox:live","vox:calibration"]){
     window.addEventListener(event,()=>{if(snapshot&&busyElsewhere())clearRound("Round ended. Microphone and text chats use a separate session.");paint();});
   }
+  window.addEventListener("vox:text-activity",()=>{
+    if(snapshot&&window.voxLive.isTextActive())clearRound("Round ended. Microphone and text chats use a separate session.");
+    paint();
+  });
   window.addEventListener("vox:character",()=>{if(panel.open&&!snapshot)refreshCast();paint();});
   refreshCast();paint();
 })();
