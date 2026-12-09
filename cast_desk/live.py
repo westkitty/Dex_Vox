@@ -371,8 +371,11 @@ class LiveSession:
     def caption_begin(self, turn):
         with self.cv:
             self._caption_gate(turn)
-            # Detect a pinned-voice change before admitting a fresh mic scope.
-            if self.backend.preflight(self.character) != self.pinned_voice:
+        # The voice shelf may be slow. A hold/interrupt/close cannot wait on it.
+        approved=self.backend.preflight(self.character)
+        with self.cv:
+            self._caption_gate(turn)
+            if approved != self.pinned_voice:
                 raise VoiceNotReady("The cast voice changed. Start a new conversation.")
             answer=self._caption.begin(turn)
             self.last_use=time.monotonic()

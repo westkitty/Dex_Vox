@@ -1,5 +1,6 @@
 """Real localhost HTTP/session fixture; only synthetic recognizers and PCM."""
 import base64
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 import json
 from threading import Event
@@ -137,6 +138,26 @@ class CaptionTransportFixture(unittest.TestCase):
         self.call("close",{"session":session})
         self.call("caption-read",scope,expected=400)
         with self.studio.connect() as db:self.assertEqual(tuple(db.iterdump()),baseline)
+
+    def test_slow_voice_recheck_does_not_block_hold_or_revive_capture(self):
+        session=self.start(caption_preview=True,no_history=True)
+        ready,release=Event(),Event()
+        def slow_pin(_speaker):
+            ready.set()
+            release.wait(4)
+            return None
+        self.backend.preflight=slow_pin
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            pending=pool.submit(self.call,"caption-begin",{"session":session,"turn":0},expected=400)
+            try:
+                self.assertTrue(ready.wait(2))
+                holding=pool.submit(self.call,"hold",{"session":session})
+                self.assertEqual(holding.result(timeout=1),{"turn":1,"held":True})
+            finally:
+                release.set()
+            self.assertIn("current listening voice turn",pending.result(timeout=2)["error"])
+        self.prefix_recognizer.assert_not_called()
+        self.model.assert_not_called()
 
     def test_prefix_cap_and_cancel_reopen_reject_old_capture_at_same_turn(self):
         session=self.start(caption_preview=True,no_history=True)
