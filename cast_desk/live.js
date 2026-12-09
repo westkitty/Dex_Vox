@@ -64,20 +64,6 @@
   const mute=$("liveMute"), callTranscript=$("callTranscript"), voiceLog=$("callTranscriptEntries"),
     emptyTranscript=$("callTranscriptEmpty"), textLog=$("callTextTranscriptLog"),
     waveform=$("liveWaveform"), waveLine=$("liveWaveformLine");
-  const portrait=$("magistratePortrait"), portraitImage=$("magistrateImage");
-  let portraitStarted=false, portraitReady=false;
-  function paintPortrait(){
-    if(!portrait||!portraitImage)return;
-    const selected=character==="dexgpt";
-    if(selected&&!portraitStarted){
-      portraitStarted=true;
-      portraitImage.addEventListener("load",()=>{portraitReady=true;paintPortrait();},{once:true});
-      portraitImage.addEventListener("error",()=>{portraitReady=false;paintPortrait();},{once:true});
-      portraitImage.src="/persona/dexgpt-magistrate.png";
-    }
-    portrait.hidden=!(selected&&portraitReady);
-    focusView.toggleAttribute("data-magistrate-ready",!portrait.hidden);
-  }
   const flatWave="0,22 320,22";
   function chamberMode(mode){
     const was=focusView.dataset.conversation;
@@ -264,7 +250,6 @@
   function refresh(keepStatus=false) {
     const c = cast.find(x => x.id === character);
     $("talkView").dataset.character=character||"";
-    paintPortrait();
     transport.toggleAttribute("data-active",!!run);
     const departingFocus=run&&document.activeElement?.closest(".castChoice");
     if(run)chamberMode("voice");
