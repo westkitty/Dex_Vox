@@ -378,7 +378,7 @@
       const result = await action("transcript-mode", {session:s.token});
       if (revision !== viewRevision) throw Error("View changed before the transfer.");
       show("Mic off","Microphone off. Continue in text below.");
-      return {session:s.token,turn:result.turn,cursor:s.cursor,model:s.model,text_only:true,no_history:result.no_history};
+      return {session:s.token,turn:result.turn,cursor:s.cursor,model:s.model,inference_preset:s.inference_preset,inference_options:s.inference_options,text_only:true,no_history:result.no_history};
     } catch (e) {
       action("close",{session:s.token},true).catch(() => {});
       if (revision === viewRevision) show("Mic off","The previous session disconnected. You can start a new text conversation.");
@@ -660,7 +660,7 @@
       if (audio.sampleRate < 16000) throw Error("This device’s microphone sample rate is not supported.");
       await audio.audioWorklet.addModule("/capture.js");
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
-      const s={token,model:live.model,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
+      const s={token,model:live.model,inference_preset:live.inference_preset,inference_options:live.inference_options,inputId,outputId,nodes:new Set(),cursor:0,generation:0,gate:0,block:false,
         control:Promise.resolve(),floor:.004,loud:0,turnTiming:null,pre:[],chunk:null,lastVoice:null,turnVoice:null,
         firstStart:null,received:0,finish:null,replayCache:null,replayParts:[],replaySamples:0,replaying:false};
       attachCapture(s,audio,stream);
@@ -668,7 +668,7 @@
       meter.value=0;$("micLevelState").textContent="Quiet";
       s.clockTimer=setInterval(()=>stamp(s),1000);
       run=s;
-      emit("live", {session:token,model:live.model,text_only:false,no_history:live.no_history});
+      emit("live", {session:token,model:live.model,inference_preset:live.inference_preset,inference_options:live.inference_options,text_only:false,no_history:live.no_history});
       show("Listening","Listening…"); pump(s); enumerateDevices();
     } catch (e) {
       cancel();

@@ -17,14 +17,33 @@
   const modelPane=byId("modelSettings"), modelRoot=byId("modelControls");
   const models=field(modelRoot,"Model for the next conversation","select","liveModel");
   const defaultOpt=el("option","Configured default");defaultOpt.value="";models.append(defaultOpt);
+  const presets=field(modelRoot,"Reply budget","select","liveInferencePreset");
+  const presetLabels={standard:"Standard",quick:"Quick",extended:"More room"};
+  for(const [value,label] of Object.entries(presetLabels)){
+    const option=el("option",label);option.value=value;presets.append(option);
+  }
+  const presetHint=el("p","Quick allows a shorter model reply; More room allows extra detail. The model and voice do not change.");
+  presetHint.className="hint";presetHint.id="liveInferenceHelp";presets.setAttribute("aria-describedby",presetHint.id);modelRoot.append(presetHint);
+  const effectiveModel=el("p");effectiveModel.className="hint";effectiveModel.id="liveEffectiveInference";
+  effectiveModel.setAttribute("role","status");effectiveModel.hidden=true;modelRoot.append(effectiveModel);
   let character=null, session=null, textRun=null, textStarting=false, voiceStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
   const modelInfo=el("p","Choose an installed model to load it before you speak.");
   modelInfo.className="hint";modelInfo.setAttribute("role","status");modelRoot.append(modelInfo);
   let defaultModel=null, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=0, expiryTimer;
   const currentModel=()=>models.value||defaultModel;
+  function currentPick(){
+    const model=currentModel(),preset=presets.value;
+    return {model,preset,key:JSON.stringify([model,preset])};
+  }
   function syncModelControls(){
-    models.disabled=!!session||!!textRun||textStarting||voiceStarting;
+    const active=session||textRun;
+    models.disabled=presets.disabled=!!active||textStarting||voiceStarting;
     loadAgain.hidden=models.disabled||!menuLoaded;
+    effectiveModel.hidden=!active;
+    const preset=presetLabels[active?.inference_preset],options=active?.inference_options;
+    effectiveModel.textContent=!active?"":(active.model?"Active model: "+active.model+". ":"")
+      +(preset&&Number.isInteger(options?.num_predict)?"Reply budget: "+preset+" ("+options.num_predict+" output tokens)."
+        :"The host did not confirm a reply budget.");
     window.voxLive.refreshInputCheck?.();
   }
   const loadAgain=button(modelRoot,"Load selected model",()=>prepare(true));
@@ -46,7 +65,7 @@
         }
         models.value=[...models.options].some(option=>option.value===old)?old:"";
         menuLoaded=!!defaultModel;
-        if(!preparing&&(!prepared||prepared!==currentModel()))modelInfo.textContent=menuLoaded
+        if(!preparing&&(!prepared||prepared!==currentPick().key))modelInfo.textContent=menuLoaded
           ?"Choose a model to load it before you speak.":"No local model is configured.";
         syncModelControls();
       }catch(error){modelInfo.textContent=error.message;}
@@ -54,42 +73,43 @@
     })();
     return listTask;
   }
-  async function prepare(force=false){
-    if(models.disabled)return;
-    const choice=currentModel();if(!choice)return;
-    if(!force&&prepared===choice&&Date.now()<expires)return;
+  async function prepare(force=false,duringStartup=false){
+    if(session||textRun||models.disabled&&!duringStartup)return;
+    const choice=currentPick();if(!choice.model)return;
+    if(!force&&prepared===choice.key&&Date.now()<expires)return;
     wanted=choice;
     if(preparing){
-      modelInfo.textContent="Preparing "+choice+"…";
+      modelInfo.textContent="Preparing "+choice.model+"…";
       return preparing;
     }
     preparing=(async()=>{
       while(wanted){
-        const name=wanted;wanted=null;
-        modelInfo.textContent="Preparing "+name+"…";
+        const {model,preset,key}=wanted;wanted=null;
+        modelInfo.textContent="Preparing "+model+"…";
         try{
-          const result=await api("live/prepare-model",{model:name});
-          if(result.loaded!==name&&result.loaded!==name+":latest")throw Error("The selected model was not confirmed.");
-          prepared=name;expires=Date.now()+80000;
+          const result=await api("live/prepare-model",{model,...(preset==="standard"?{}:{inference_preset:preset})});
+          if(result.loaded!==model&&result.loaded!==model+":latest")throw Error("The selected model was not confirmed.");
+          if(preset!=="standard"&&result.inference_preset!==preset)throw Error("The reply budget was not confirmed.");
+          prepared=key;expires=Date.now()+80000;
           clearTimeout(expiryTimer);
           expiryTimer=setTimeout(()=>{
-            if(currentModel()===name&&!preparing)modelInfo.textContent="The model may be idle. Load it again, or start a conversation.";
+            if(currentPick().key===key&&!preparing)modelInfo.textContent="The model may be idle. Load it again, or start a conversation.";
           },80000);
-          if(wanted===name)wanted=null;
-          if(currentModel()===name&&!wanted)modelInfo.textContent=name+" · Ready to talk";
+          if(wanted?.key===key)wanted=null;
+          if(currentPick().key===key&&!wanted)modelInfo.textContent=model+" · Ready to talk"+(preset==="standard"?"":" · "+presetLabels[preset]);
         }catch(error){
-          if(wanted===name)wanted=null;
-          if(currentModel()===name&&!wanted)modelInfo.textContent="Couldn’t load "+name+". "+error.message;
+          if(wanted?.key===key)wanted=null;
+          if(currentPick().key===key&&!wanted)modelInfo.textContent="Couldn’t load "+model+". "+error.message;
         }
       }
     })();
     try{await preparing;}finally{preparing=null;}
   }
-  models.onchange=()=>prepare();
+  models.onchange=presets.onchange=()=>prepare();
   modelPane.addEventListener("toggle",()=>{if(modelPane.open&&!menuLoaded)listModels();});
   window.voxLive.waitForModel=async onWait=>{
     if(preparing){onWait?.();await preparing;}
-    else if(prepared&&prepared===currentModel()&&Date.now()>=expires){onWait?.();await prepare();}
+    else if(prepared&&prepared===currentPick().key&&Date.now()>=expires){onWait?.();await prepare(false,true);}
   };
   const noHistory=field(root,"Use no history when starting a conversation","input","liveNoHistory");noHistory.type="checkbox";
   const recap=field(root,"Continuity notes for new conversations with this character","select","liveRecap");
@@ -452,7 +472,8 @@
     bookmarkTurn=event.detail;syncBookmarks();
   });
   root.append(msg);
-  window.voxLive.selectedOptions=()=>({model:models.value||null,recap_id:!noHistory.checked&&recap.value||null,no_history:noHistory.checked});
+  window.voxLive.selectedOptions=()=>({model:models.value||null,recap_id:!noHistory.checked&&recap.value||null,no_history:noHistory.checked,
+    ...(presets.value==="standard"?{}:{inference_preset:presets.value})});
   function needCharacter(){if(!character)throw Error("Choose a character first.");return character;}
   function wrap(fn){return async(e)=>{try{await fn(e);}catch(error){msg.textContent=error.message;}};}
   function addRecapChoice(select,name,value){
@@ -547,7 +568,8 @@
           return api("live/start",{speaker,...window.voxLive.selectedOptions(),text_only:true});
         })();
       if(speaker!==character||pane.hidden){await api("live/close",{session:result.session});return;}
-      const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null,no_history:result.no_history};
+      const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null,no_history:result.no_history,
+        model:result.model,inference_preset:result.inference_preset,inference_options:result.inference_options};
       textRun=run;syncModelControls();form.hidden=false;log.replaceChildren();
       textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
       pollText(run);

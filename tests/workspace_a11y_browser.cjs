@@ -14,16 +14,17 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       page.on("pageerror",e=>errors.push(e.message));
       page.on("request",request=>{
         const path=new URL(request.url()).pathname;
-        if(path==="/api/live/start"||path.startsWith("/api/shelf/")&&path.endsWith("bind"))calls.push(path);
+        if(path==="/api/render"||path==="/api/live/start"||path.startsWith("/api/shelf/")&&path.endsWith("bind"))calls.push(path);
       });
       await page.addInitScript(()=>{
         window.captureAttempts=0;
         navigator.mediaDevices.getUserMedia=()=>{window.captureAttempts++;throw Error("Unexpected microphone use");};
       });
+      let emptyShelf=false;
       await page.route("**/api/shelf/library",async route=>{
         const response=await route.fetch(),data=await response.json();
         const profile=data.profiles[0];
-        data.profiles=[
+        data.profiles=emptyShelf?[]:[
           {...profile,id:"fixture-c",name:"Cedar Studio"},
           {...profile,id:"fixture-g",name:"Granite Studio"},
           {...profile,id:"fixture-m",name:"Meadow Studio"},
@@ -41,6 +42,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await key("Enter");await focus("liveHeading");
       await key("Shift+Tab");await focus("sceneTab");
       await key("Enter");await focus("deskHeading");
+      await page.waitForFunction(()=>!document.querySelector("#scenes").disabled);
       await key("Tab");await focus("scenes");
       await key("Tab");await focus("create");
       await key("Enter");await focus("title");
@@ -54,6 +56,18 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       assert.equal(await page.locator("#create").getAttribute("aria-expanded"),"false");
       if(process.env.EVIDENCE_DIR)await page.screenshot({path:`${process.env.EVIDENCE_DIR}/workspace-recording-${label}.png`});
 
+      await page.locator("#sceneEmpty").waitFor();
+      assert.equal(await page.locator("#play").isDisabled(),true);
+      assert.equal(await page.locator("#fill").isDisabled(),true);
+      await page.locator("#firstLine").focus();await key("Enter");await focus("text");
+      await page.keyboard.type("First scripted line.");
+      await page.getByRole("button",{name:"Add to scene",exact:true}).click();
+      await page.locator("#sceneEmpty").waitFor({state:"hidden"});
+      assert.equal(await page.locator("#lines section").count(),1);
+      await page.getByText(/No take yet. Import a WAV/).waitFor();
+      assert.equal(await page.locator("#play").isDisabled(),true);
+      assert.equal(await page.locator("#fill").isEnabled(),true);
+      await page.locator("#sceneName").focus();
       await key("Control+k");await focus("commandSearch");
       await key("Escape");await focus("sceneName");
       await key("Control+k");await focus("commandSearch");
@@ -81,12 +95,19 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await page.getByText("No matching saved voices.",{exact:true}).waitFor();
       await key("Tab");await focus("bindSpeaker");
 
+      emptyShelf=true;
+      await page.locator("#shelfRefresh").click();
+      await page.getByText(/No saved voices yet/).waitFor();
+      await page.locator("#firstVoice").focus();await key("Enter");await focus("designName");
+      await page.locator("#designDetails[open]").waitFor();
+      assert.equal(await page.getByRole("button",{name:"Assign to cast",exact:true}).isDisabled(),true);
+
       assert.deepEqual(calls,[]);
       assert.equal(await page.evaluate(()=>window.captureAttempts),0);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       assert.deepEqual(errors,[]);
       await page.close();
-      console.log("PASS "+label+": actual keyboard navigation, recording creation focus, shelf traversal/selection, no capture or binding.");
+      console.log("PASS "+label+": actual keyboard navigation, recording creation and first line, shelf selection and first voice, no capture, rendering or binding.");
     }
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

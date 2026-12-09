@@ -31,7 +31,17 @@ function play(src,label,startAt=0){
 async function loadScenes(sid){
   const data=await request("/api/scenes");$("#scenes").replaceChildren();
   for(const s of data)option($("#scenes"),s.id,s.title);
-  await show(sid||data[0].id);
+  const haveScenes=data.length>0;
+  $("#noScenes").hidden=haveScenes;
+  $("#scenes").disabled=!haveScenes;
+  if(!haveScenes){
+    if(player.getAttribute("src")?.startsWith("/mix/"))stopAudio();
+    current=null;
+    $("#sheet").hidden=$("#lineEntry").hidden=true;
+    $("#play").disabled=$("#fill").disabled=$("#export").hidden=true;
+    return;
+  }
+  await show(data.some(s=>s.id===sid)?sid:data[0].id);
 }
 async function show(id=current?.id){
   const s=await request("/api/scene/"+id);
@@ -39,6 +49,10 @@ async function show(id=current?.id){
     stopAudio();
   }
   current=s;
+  $("#sheet").hidden=$("#lineEntry").hidden=false;
+  const empty=s.lines.length===0;
+  $("#sceneEmpty").hidden=!empty;
+  $("#sceneTiming").hidden=$("#time").hidden=$("#fill").hidden=$("#play").hidden=empty;
   $("#scenes").value=id;$("#sceneName").textContent=s.title;
   const ready=s.lines.filter(l=>l.ready).length;
   $("#time").textContent=ready+" / "+s.lines.length+" ready · "+(ready===s.lines.length&&ready?sec(s.samples)+" total":(s.lines.length-ready)+" missing");
@@ -210,7 +224,7 @@ function line(l){
   const draft=scriptDrafts.get(key);
   const input=node("textarea");input.value=draft?.text?.value??l.text;input.maxLength=700;input.setAttribute("aria-label","Dialogue for line "+(l.ord+1));
   const selected=l.takes.find(t=>t.id===l.active&&t.playable);
-  const info=node("p",sec(l.start_sample)+" start · "+(selected?sec(selected.n)+" · "+selected.source+" · SHA "+selected.sha.slice(0,12):(l.active?"Rejected or unapproved take; replace it":"No take selected")));
+  const info=node("p",sec(l.start_sample)+" start · "+(selected?sec(selected.n)+" · "+selected.source+" · SHA "+selected.sha.slice(0,12):(l.active?"This take cannot play. Import a WAV or render a replacement with an approved voice.":"No take yet. Import a WAV or render with an approved voice.")));
   info.className="line-meta";wrap.append(input,info);
   const row=node("div");row.className="actions";wrap.append(row);
   function button(label,fn){const b=node("button",label);b.onclick=()=>fn().catch(err);row.append(b);return b;}
@@ -420,6 +434,7 @@ $("#newScene").onsubmit=async e=>{
     if(shouldFocus)$("#sceneName").focus();
   }catch(e){err(e);}
 };
+$("#firstLine").onclick=()=>{$("#lineEntry").open=true;$("#text").focus();};
 $("#add").onsubmit=async e=>{e.preventDefault();if(busy)return;try{await request("/api/line",{scene_id:current.id,speaker:$("#speaker").value,text:$("#text").value,gap:Number($("#gap").value)});$("#text").value="";await show();}catch(e){err(e);}};
 $("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.ready)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
 $("#play").onclick=()=>play("/mix/"+current.id+"?rev="+current.timing.revision,current.title).catch(err);
@@ -512,7 +527,7 @@ $("#mic").onclick=async()=>{
   loadScenes().catch(err);
 })().catch(e=>{$("#selectedCharacter").textContent="Cast could not load";err(e);});
 
-let bindings={}, shelfProfiles=[], activeRound=null, shelfCheck=0, savedVoice="", shelfReturn="";
+let bindings={}, shelfProfiles=[], activeRound=null, shelfCheck=0, savedVoice="", shelfReturn="", shelfLoaded=false;
 const shelf=(action,args={})=>request("/api/shelf/"+action,args,AbortSignal.timeout(12000));
 const getVoice=()=>shelfProfiles.find(p=>p.id===savedVoice);
 function canAssign(p,slot){
@@ -532,7 +547,7 @@ function voiceStatus(){
   const available=profile?.ready&&profile.engine===bound.engine&&profile.fingerprint===bound.fingerprint;
   $("#selectedBinding").textContent=bound?"Current voice: "+(profile?.name||"Unavailable saved voice")+(available?"":" · unavailable")
       :"No assigned voice for this character.";
-  $("#voiceReadiness").textContent=!p?"Choose a saved voice by name."
+  $("#voiceReadiness").textContent=!p?(shelfLoaded&&!shelfProfiles.length?"Audition and approve a voice before assigning it.":"Choose a saved voice by name.")
       :canAssign(p,slot)?p.name+" · Listen and confirm before assigning."
       :slot==="tiger"&&p.approval!=="approved"?"Tiger needs an approved voice, not a draft."
       :canAudition?"Audition and approve this draft before assigning."
@@ -590,16 +605,21 @@ function applyVoiceFilter(selection=savedVoice){
   focusableVoice(active);
   if(focused)(active||$("#voiceSearch")).focus();
   $("#voiceKeys").hidden=profiles.length<2;
-  $("#voiceFilterCount").textContent=profiles.length?profiles.length+" saved "+(profiles.length===1?"voice":"voices"):"No matching saved voices.";
+  const empty=shelfLoaded&&!shelfProfiles.length;
+  $("#firstVoice").hidden=!empty;
+  $("#voiceFilterCount").textContent=!shelfLoaded?"":empty
+      ?"No saved voices yet. Design one to audition, or open DexDiffusion to find an existing voice."
+      :profiles.length?profiles.length+" saved "+(profiles.length===1?"voice":"voices"):"No matching saved voices.";
   voiceStatus();
 }
 $("#bindSpeaker").onchange=()=>applyVoiceFilter();
 $("#voiceSearch").oninput=()=>applyVoiceFilter();
+$("#firstVoice").onclick=()=>{$("#designDetails").open=true;$("#designName").focus();};
 async function refreshShelf(id,{recommend=false}={}){
   const check=++shelfCheck;
   const s=await shelf("library");if(check!==shelfCheck)return;
   bindings=s.bindings;
-  shelfProfiles=s.profiles;
+  shelfProfiles=s.profiles;shelfLoaded=true;
   const slot=$("#bindSpeaker").value;
   const suggestions=recommend&&slot==="tiger"?s.profiles.filter(recommendedTiger):[];
   const suggestion=suggestions.length===1?suggestions[0].id:"";

@@ -22,6 +22,10 @@ MIC_RATE = 16000
 MAX_MIC = MIC_RATE * 2 * 15
 IDLE_SECONDS = 90
 MAX_VOICE_CHUNKS = 5
+STANDARD_INFERENCE_PRESET = "standard"
+INFERENCE_OUTPUT_TOKENS = {STANDARD_INFERENCE_PRESET: 100, "quick": 56, "extended": 160}
+LIVE_CONTEXT_TOKENS = 2048
+
 REPLY_POLICY = {
     "brief": (
         "Response style: answer in one or two short, direct points. "
@@ -52,6 +56,14 @@ def _policy_text(parts, stop, limit):
             chunks.append(part)
             limit -= len(part)
     return "" if stop.is_set() else "".join(chunks).strip()
+
+
+def inference_selection(preset):
+    if not isinstance(preset, str) or preset not in INFERENCE_OUTPUT_TOKENS:
+        raise Problem("Choose a valid model performance preset.")
+    return {"inference_preset": preset, "inference_options": {
+        "num_predict": INFERENCE_OUTPUT_TOKENS[preset], "num_ctx": LIVE_CONTEXT_TOKENS,
+    }}
 
 
 class VoiceNotReady(Problem):
@@ -126,6 +138,16 @@ class LiveBackend:
             raise Problem("The selected model is not installed on this computer.")
         return selected
 
+    def confirm_preset(self, selected, preset):
+        if preset == STANDARD_INFERENCE_PRESET:
+            return
+        details = self.ollama("/api/show", {"model": selected})
+        if not isinstance(details, dict) or details.get("remote_model") or details.get("remote_host"):
+            raise Problem("Performance presets require an installed local model.")
+        capabilities = details.get("capabilities")
+        if not isinstance(capabilities, list) or "completion" not in capabilities:
+            raise Problem("Ollama did not confirm conversation support for this installed model.")
+
     def loaded(self, selected):
         return selected in {m.get("name") for m in self.ollama("/api/ps").get("models",[]) if isinstance(m,dict)}
 
@@ -134,19 +156,19 @@ class LiveBackend:
         # same context size as chat so the first turn does not reload it.
         answer=self.ollama("/api/generate",{
             "model":selected,"keep_alive":"90s","stream":False,
-            "options":{"num_ctx":2048},
+            "options":{"num_ctx":LIVE_CONTEXT_TOKENS},
         },timeout=75)
         if answer.get("error") or not self.loaded(selected):
             raise Problem("Ollama did not confirm a warm model.")
         return {"loaded":selected,"idle_seconds":IDLE_SECONDS}
 
-    def generate(self, messages, stop, model=None, warm=False):
+    def generate(self, messages, stop, model=None, warm=False, *, inference_preset=STANDARD_INFERENCE_PRESET):
         if stop.is_set():
             return
         yield from self.engines.stream({
             "model":model or self.model,"messages":messages,"stream":True,
             **({"keep_alive":"90s"} if warm else {}),
-            "options":{"num_predict":100,"num_ctx":2048},
+            "options":inference_selection(inference_preset)["inference_options"],
         },stop)
 
     def say(self, speaker, sentence, stop, pinned=None):
@@ -163,9 +185,11 @@ class LiveBackend:
 
 class LiveSession:
     def __init__(self, character, backend, *, model=None, settings=None, recap="", no_history=False,
-                 text_only=False, warm=False, synthetic=False, pinned_voice=None, capture_events=False):
+                 text_only=False, warm=False, synthetic=False, pinned_voice=None, capture_events=False,
+                 inference_preset=STANDARD_INFERENCE_PRESET):
         self.character,self.backend=character,backend
         self.model,self.settings,self.recap=model,settings or {},recap
+        self.inference_preset=inference_selection(inference_preset)["inference_preset"]
         self.no_history,self.text_only,self.warm=no_history,text_only,warm
         self.pinned_voice=pinned_voice
         self.synthetic=synthetic or platform.system()!="Darwin"
@@ -351,7 +375,11 @@ class LiveSession:
             messages.append({"role":"user","content":text})
             spoken=[]
             count=0
-            parts=self.backend.generate(messages,stop,model=self.model,warm=self.warm) if isinstance(self.backend,LiveBackend) else self.backend.generate(messages,stop)
+            if isinstance(self.backend,LiveBackend):
+                overrides={} if self.inference_preset==STANDARD_INFERENCE_PRESET else {"inference_preset": self.inference_preset}
+                parts=self.backend.generate(messages,stop,model=self.model,warm=self.warm,**overrides)
+            else:
+                parts=self.backend.generate(messages,stop)
             llm_started=time.monotonic()
             def observed_parts():
                 first=True
@@ -429,6 +457,7 @@ class LiveSession:
     def diagnostics(self):
         with self.cv:
             return {"model":self.model,"warm_requested":self.warm,"active":self.active,
+                    **inference_selection(self.inference_preset),
                     "turn_count":len(self.metrics),
                     "timings":[{"turn":number,**row} for number,row in list(self.metrics.items())[-12:]]}
 
@@ -585,7 +614,8 @@ class LiveDesk:
                 raise Problem("Live session ended or expired. Start a new conversation.")
             return s
 
-    def prepare_model(self, requested=None):
+    def prepare_model(self, requested=None, *, inference_preset=STANDARD_INFERENCE_PRESET):
+        effective=inference_selection(inference_preset)
         if not isinstance(self.backend,LiveBackend) or not self.backend.model:
             raise Problem("The local model service is not configured.")
         with self.lock:
@@ -596,22 +626,31 @@ class LiveDesk:
                 raise Problem("End the current conversation before preparing another model.")
             self.preparing=True
         try:
-            return self.backend.warm(self.backend.selected_model(requested))
+            model=self.backend.selected_model(requested)
+            self.backend.confirm_preset(model,inference_preset)
+            warmed=self.backend.warm(model)
+            return {**warmed,**effective} if warmed is not None else None
         finally:
             with self.lock:
                 self.preparing=False
 
-    def start(self,speaker,*,model=None,recap_id=None,no_history=False,text_only=False,warm=False):
+    def start(self,speaker,*,model=None,recap_id=None,no_history=False,text_only=False,warm=False,
+              inference_preset=STANDARD_INFERENCE_PRESET):
+        effective=inference_selection(inference_preset)
         if speaker not in CAST:
             raise Problem("Choose a character from the cast.")
+        if inference_preset!=STANDARD_INFERENCE_PRESET and not isinstance(self.backend,LiveBackend):
+            raise Problem("Performance presets require a compatible local model service.")
         pinned=None
         if not text_only or not isinstance(self.backend,LiveBackend):
             pinned=self.backend.preflight(speaker)
         selected=self.backend.selected_model(model) if isinstance(self.backend,LiveBackend) else None
+        if isinstance(self.backend,LiveBackend) and not warm:
+            self.backend.confirm_preset(selected,inference_preset)
         settings,recap=self.profiles.live_settings(speaker,None if no_history else recap_id) if self.profiles else ({}, "")
         no_history=no_history or settings.get("no_history",False)
         if warm and isinstance(self.backend,LiveBackend):
-            self.prepare_model(selected)
+            self.prepare_model(selected,inference_preset=inference_preset)
         sid=uuid.uuid4().hex
         with self.lock:
             if self.preparing:
@@ -624,8 +663,9 @@ class LiveDesk:
             if len(self.sessions)>=3:
                 raise Problem("Close another live conversation first.")
             self.sessions[sid]=LiveSession(speaker,self.backend,model=selected,settings=settings,recap=recap,
-                                           no_history=no_history,text_only=text_only,warm=warm,synthetic=self.synthetic,pinned_voice=pinned)
-        return {"session":sid,"model":selected,"text_only":text_only,"no_history":no_history,"idle_seconds":IDLE_SECONDS}
+                                           no_history=no_history,text_only=text_only,warm=warm,synthetic=self.synthetic,
+                                           pinned_voice=pinned,inference_preset=inference_preset)
+        return {"session":sid,"model":selected,"text_only":text_only,"no_history":no_history,"idle_seconds":IDLE_SECONDS,**effective}
 
     def close_character(self,speaker):
         with self.lock:

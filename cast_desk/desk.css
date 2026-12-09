@@ -138,3 +138,13 @@ body:has(#talkView[data-focus-mode]) :is(.mast,.skip,#listenDock),
 #inputCheckResults{margin-block:.55rem;font-variant-numeric:tabular-nums}
 #inputCheckStatus:empty{display:none}
 #echoDiagnostics .service-readout{margin-block:.45rem .65rem}
+
+/* Keep long owner-authored scene names inside both the picker and heading. */
+label :is(select,input:not([type="checkbox"]),textarea){min-inline-size:0}
+.deskbar label{min-inline-size:0}
+.deskbar select{max-inline-size:min(23rem,100%)}
+#sceneName,#voiceReadiness,#selectedBinding,#voiceTechnicalCopy{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere}
+@media(max-width:590px){
+  main{--compact-gutter:clamp(12px,4vw,18px);padding-inline:var(--compact-gutter)}
+  .castChoice{padding-inline:var(--compact-gutter)}
+}

@@ -122,9 +122,10 @@
 </section>
 <section id="sceneView" aria-labelledby="deskHeading">
   <div class="intro"><h2 id="deskHeading" tabindex="-1">Recording Desk</h2><p>Build a scene one performance at a time. Retake a line without replacing the rest.</p></div>
-  <div class="bar deskbar"><label for="scenes">Scene <select id="scenes"></select></label><button type="button" id="create" aria-controls="newScene" aria-expanded="false">New scene</button><button id="fill" class="primary">Render missing</button><button id="play" aria-describedby="time">Play scene</button><a id="export" hidden>Download WAV</a></div>
+  <div class="bar deskbar"><label for="scenes">Scene <select id="scenes" disabled></select></label><button type="button" id="create" aria-controls="newScene" aria-expanded="false">New scene</button><button id="fill" class="primary" disabled>Render missing</button><button id="play" aria-describedby="time" disabled>Play scene</button><a id="export" hidden>Download WAV</a></div>
   <form id="newScene" hidden><label>Scene title <input id="title" maxlength="90" required></label><button>Create</button></form>
-  <article id="sheet"><div id="head"><h3 id="sceneName" tabindex="-1"></h3><output id="time"></output></div><details id="sceneTiming" class="secondary">
+  <p id="noScenes" class="hint" hidden>No saved scenes. Choose New scene or import a script to start.</p>
+  <article id="sheet" hidden><div id="head"><h3 id="sceneName" tabindex="-1"></h3><output id="time"></output></div><details id="sceneTiming" class="secondary">
   <summary>Timeline and captions</summary>
   <p id="timingSummary" class="hint"></p>
   <svg id="timingRail" viewBox="0 0 1000 22" preserveAspectRatio="none" aria-hidden="true"></svg>
@@ -147,7 +148,7 @@
   <h3 id="interruptedHeading">Interrupted renders</h3><p>Completed takes are still available. Retry the exact interrupted take when ready.</p>
   <div id="interruptedList"></div>
   <p id="interruptedStatus" role="status"></p>
-</section><div id="lines"></div><button id="undoSceneEdit" type="button" hidden>Undo last script edit</button></article>
+</section><div id="sceneEmpty" hidden><p>This scene has no lines yet. Add the first line before recording or rendering.</p><button id="firstLine" type="button">Add first line</button></div><div id="lines"></div><button id="undoSceneEdit" type="button" hidden>Undo last script edit</button></article>
   <details class="secondary" id="scriptImport"><summary>Import a script</summary>
   <p>Preview a version 1 JSON script before creating a new scene. This does not render audio or change existing scenes.</p>
   <label class="full">Script JSON <textarea id="scriptSource" maxlength="51000" spellcheck="false" placeholder='{"version":1,"title":"Scene title","lines":[{"speaker":"dexgpt","text":"Opening line.","gap_ms":600}]}'></textarea></label>
@@ -155,7 +156,7 @@
   <div class="bar"><button type="button" id="previewScript">Preview script</button><button type="button" id="createScript" class="primary" disabled>Create scene from preview</button></div>
   <p id="scriptMessage" role="status"></p><ol id="scriptPreview"></ol>
 </details>
-<details class="secondary"><summary>Add a line</summary><form id="add"><label>Character <select id="speaker"></select></label>
+<details class="secondary" id="lineEntry" hidden><summary>Add a line</summary><form id="add"><label>Character <select id="speaker"></select></label>
   <label>Pause after (ms) <input id="gap" type="number" min="0" max="5000" value="600" required></label>
   <label class="full">Dialogue <textarea id="text" required maxlength="700"></textarea></label><button>Add to scene</button></form></details>
 </section>
@@ -164,6 +165,7 @@
   <section class="shelf-step"><h3>Pick a saved voice</h3>
     <label class="full">Find a saved voice <input id="voiceSearch" type="search" maxlength="100" autocomplete="off"></label>
     <p id="voiceFilterCount" class="hint" role="status"></p>
+    <button type="button" id="firstVoice" hidden>Design a voice</button>
     <p id="voiceKeys" class="hint" hidden>Use Up and Down to move through voices. Press Enter to select.</p>
     <div id="savedVoices" class="saved-voices" role="group" aria-label="Saved voices" aria-describedby="voiceKeys"></div>
     <form id="bindVoice"><label>Cast slot <select id="bindSpeaker"></select></label><label class="approval-check"><input type="checkbox" id="manualReview" required>I listened and approve this voice for this character.</label><button class="primary">Assign to cast</button></form>

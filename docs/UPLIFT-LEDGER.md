@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **24 verified**, **33 implemented with acceptance still open**, **23 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **26 verified**, **33 implemented with acceptance still open**, **21 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -22,9 +22,9 @@ Current source tally: **24 verified**, **33 implemented with acceptance still op
 | U13 | Contextual settings | implemented | Independent audio, model, character and privacy controls; persistence and accessibility re-audit remain. |
 | U14 | Keyboard command palette | verified | Keyboard navigation with central registry, native dialog, unavailable command gating, no mic action. |
 | U15 | Persistent low-stimulation Migraine Mode | verified | tests/viewport_browser.cjs: persists on reload; separate reduced-motion CSS. |
-| U16 | Responsive layout | implemented | tests/viewport_browser.cjs: four widths checked, zoom still pending. |
+| U16 | Responsive layout | verified | Chromium: four ordinary widths, 200% and 400% reflow equivalents, and doubled text at 390 px across workspaces. Long titles and cast options fit. Native Brave toolbar zoom and physical devices remain unverified. |
 | U17 | Typography and spacing hierarchy | pending | Preserve Chamber identity; readable controls and diagnostics |
-| U18 | Useful empty states | implemented | No-voice cold path: Chat by text, exact slot setup, no stand-in; other workspaces pending. |
+| U18 | Useful empty states | verified | No-voice cold path and service self-check preserved; Chromium desktop/narrow confirms first script line, missing-take guidance and first voice form. No recording or binding from any empty state. |
 | U19 | Structured actionable errors | implemented | Brave verifies a terminal model error preserves the failed message separately from newer typing without auto-resend. Full error catalog still open. |
 | U20 | Accessibility | implemented | Keyboard-only desktop and 390px semantics, skip/workspace focus, New Scene Escape and success focus, and Voice Shelf roving focus/explicit selection. VoiceOver and full-surface review remain. |
 | E01 | Voice integrity monitor/history | implemented | Shared exact fingerprint/engine/readiness predicate; longitudinal history pending. |
@@ -40,7 +40,7 @@ Current source tally: **24 verified**, **33 implemented with acceptance still op
 | E11 | Director Mode | pending | Manual order, turn limits, pause/resume; no runaway loops |
 | E12 | Script import | verified | JSON v1 preview is read-only; bounded validation, atomic commit and idempotent retry with rollback tests. |
 | E13 | Scene recovery | verified | Interrupted job listing, explicit exact pinned retry, stable retry ID, active take/voice gates and fixture browser playback. |
-| E14 | Performance presets | pending | Installed compatible models/options only; benchmark, no voice substitution |
+| E14 | Performance presets | implemented | Standard preserves 100 output tokens; Quick 56 and More room 160 require a compatible installed local model. Exact payload and active lock tested with fixtures; no download, voice change or real latency claim. |
 | E15 | Service readiness | implemented | Bounded isolated read-only service probes; ASR readiness is not a physical-audio assertion. |
 | E16 | Resource-aware inference | implemented | Installed-model preload is bounded, one at a time, and disallowed during calls; exact selected context size. A local count-only operations check includes held/text sessions, model prep and rehearsals. Hardware contention benchmark pending. |
 | E17 | Pronunciation rehearsal | implemented | Direct render with the exact approved and reviewed voice using saved pronunciation rules; leaves written text unchanged. Unit and narrow browser audio fixture pass; real saved-voice listening not verified. |
@@ -78,7 +78,7 @@ Current source tally: **24 verified**, **33 implemented with acceptance still op
 | 69 | Tentative/final live captions | pending | WhisperLiveKit; stable text distinguished from mutable partials |
 | 70 | Character ASR vocabulary | pending | WhisperLiveKit-inspired; benchmark difficult names and ordinary speech |
 | 71 | Optional speaker diarization | pending | WhisperLiveKit; test accuracy/resource cost; explicit consent and opt-in |
-| 72 | Concurrent ordered sentence synthesis | pending | RealtimeTTS; bounded lookahead, engine concurrency proof, no out-of-order audio |
+| 72 | Concurrent ordered sentence synthesis | implemented | Isolated scheduler proves actual overlap, bounded lookahead, ordered audio, stale cancellation and earlier-sentence failure semantics. Not enabled; live backend serializes TTS and still needs approved-engine concurrency and playback proof. |
 | 73 | Punctuation-aware segmentation | implemented | Stable phrase boundaries with abbreviations, versions, quotes and names; text bypasses the five-chunk speech cap. Fixture proof only; no timing claim. |
 | 74 | Adaptive playback buffering | pending | RealtimeTTS; measure gaps, latency and cancellation |
 | 75 | Data-driven character registry | pending | Open-LLM-VTuber; stable IDs, validated configuration, separate voice authority |

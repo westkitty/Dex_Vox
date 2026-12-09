@@ -164,11 +164,12 @@ class App:
                 if not isinstance(a["speaker"],str):raise Problem("Choose a cast member.")
                 return self.live.start(a["speaker"],model=a.get("model"),recap_id=a.get("recap_id"),
                                        no_history=a.get("no_history") is True,text_only=a.get("text_only") is True,
-                                       warm=a.get("warm") is True)
+                                       warm=a.get("warm") is True,
+                                       inference_preset=a.get("inference_preset","standard"))
             if action=="models":
                 backend=self.live.backend
                 return {"installed":backend.models(),"default":backend.model} if isinstance(backend,LiveBackend) and backend.model else {"installed":[],"default":None}
-            if action=="prepare-model":return self.live.prepare_model(a.get("model"))
+            if action=="prepare-model":return self.live.prepare_model(a.get("model"),inference_preset=a.get("inference_preset","standard"))
             if action=="close":return self.live.close(a["session"])
             session=self.live.get(a["session"])
             if action=="bookmark":return session.save_bookmark(self.profiles,a["name"],a["turn"])
