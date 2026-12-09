@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark"><title>Dex Vox · Voice Chamber</title>
-<link rel="stylesheet" href="/desk.css"><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script></head>
+<link rel="stylesheet" href="/desk.css"><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script><script defer src="/director.js"></script></head>
 <body>
 <a class="skip" href="#workspace">Skip to workspace</a>
 <header class="mast">
@@ -124,6 +124,37 @@
     <p id="speechReviewStatus" class="hint" role="status">New speech is paused while you edit.</p>
   </form>
   <div id="textConversation"></div>
+  <details class="secondary" id="directorMode">
+    <summary>Director mode</summary>
+    <p>Choose two or three characters. You cue one reply at a time. The microphone stays off and no transcript is saved.</p>
+    <p class="hint">End any active call or text chat before setting up a round.</p>
+    <form id="directorSetup">
+      <label>First speaker <select id="directorFirst" required></select></label>
+      <label>Second speaker <select id="directorSecond" required></select></label>
+      <label>Third speaker (optional) <select id="directorThird"></select></label>
+      <label>Turn limit <input id="directorLimit" type="number" min="2" max="9" value="4" required></label>
+      <button type="submit" id="directorStart">Set up round</button>
+    </form>
+    <p id="directorStatus" role="status"></p>
+    <section id="directorRound" aria-label="Current Director round" hidden>
+      <p id="directorOrder" class="hint"></p>
+      <form id="directorTurn">
+        <label class="full">Prompt for the next speaker <textarea id="directorPrompt" maxlength="700" required></textarea></label>
+        <button type="submit" id="directorSend" class="primary">Ask next speaker</button>
+      </form>
+      <div class="actions">
+        <button type="button" id="directorPause">Pause round</button>
+        <button type="button" id="directorEnd">End and clear round</button>
+      </div>
+      <div id="directorReply" hidden>
+        <label class="full"><span id="directorReplyLabel">Latest reply</span><textarea id="directorEdit" maxlength="700"></textarea></label>
+        <div class="actions">
+          <button type="button" id="directorReuse">Use as next prompt</button>
+          <button type="button" id="directorDiscard">Discard reply</button>
+        </div>
+      </div>
+    </section>
+  </details>
   <details class="secondary" id="spokenText"><summary>Type a message and hear a spoken reply</summary><p>Optional. This route uses the assigned voice. For silent text, choose Chat by text above.</p>
     <form id="talk"><button id="newTalk" type="button">New text conversation</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send</button></form><p id="talkReply" aria-live="polite"></p></details>
 </section>

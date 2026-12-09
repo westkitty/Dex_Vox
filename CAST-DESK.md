@@ -302,3 +302,10 @@ In **Voice Shelf → Check the assigned voice**, the named cast slot is inspecte
 
 
 Dex Vox verifies the local Ollama catalog and conversation capability before starting or preloading a model, including Standard and the legacy typed-to-voice path. It rejects names marked as cloud-backed and refuses a live reply if the installed model identity has changed. This is an app-level check, not a change to global Ollama cloud settings. [Ollama documents that its local API can also broker cloud models](https://docs.ollama.com/cloud).
+
+
+### Direct a private text roundtable
+
+Open **Director Mode** in Live Talk, choose two or three different characters in the order you want, and set a turn limit. **Set up round** generates nothing. Write a cue and select **Ask [character]** for each turn. The next character does not automatically receive the current reply; **Use as next prompt** copies it into the editable cue only when you choose. Pause stops the current reply without rerunning it on Resume. **End and clear round** removes the temporary display. This mode does not capture a microphone, play voice, or save a transcript.
+
+Use **Purpose of the next conversation** for Reflect, Challenge a premise, or Practice an exchange. The purpose is optional guidance, not a replacement for the selected character's instructions or voice, and resets after the conversation ends. Recording Desk jobs already in progress can finish; additional queued takes wait while a foreground conversation or voice check occupies the host.

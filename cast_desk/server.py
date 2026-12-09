@@ -25,6 +25,7 @@ from .runtime import RuntimeStatus
 from .profiles import ProfileStore
 from .shelf import Shelf
 from .live import LiveBackend, LiveDesk, MAX_MIC, VoiceNotReady
+from .director import DirectorDesk
 from .local_model import configured_name
 from .studio import Studio, Problem, cast_list, load_cast, MAX_WAV
 from .voice_integrity import VoiceIntegrityMonitor
@@ -88,6 +89,7 @@ class App:
         self.voice_integrity=VoiceIntegrityMonitor(studio)
         self.productions=ProductionGroups(studio)
         self.live=LiveDesk(LiveBackend(studio,model,whisper),self.profiles,synthetic=studio.test_voices)
+        self.director = DirectorDesk(self.live)
         self.wake = threading.Event()
         self.stop = threading.Event()
         self.talking = threading.Lock()
@@ -100,9 +102,19 @@ class App:
     def close(self):
         self.stop.set()
         self.wake.set()
+        self.director.shutdown()
         self.live.shutdown()
         self.runtime.close()
         self.worker_thread.join(timeout=2)
+
+    def foreground_busy(self):
+        return self.talking.locked() or self.director.busy() or any(self.live.release_occupancy().values())
+
+    def render_status(self, job):
+        row=self.studio.status(job)
+        if row.get("status")=="queued" and self.foreground_busy():
+            return {**row,"waiting_for_foreground":True}
+        return row
 
     def worker(self):
         while not self.stop.is_set():
@@ -110,9 +122,14 @@ class App:
             self.wake.clear()
             if self.stop.is_set():return
             self.live.reap()
+            self.director.reap()
             for job in self.studio.pending():
                 if self.stop.is_set():
                     return
+                # Foreground work takes the next engine slot. Do not cancel an
+                # already-started render or change the queued take's voice.
+                if self.foreground_busy():
+                    break
                 try:
                     self.studio.run(job)
                 except Problem as e:
@@ -157,6 +174,11 @@ class App:
         s = self.studio
         if path == "/api/release-occupancy":
             return self.live.release_occupancy()
+        if path.startswith("/api/director/"):
+            action=path.rsplit("/",1)[-1]
+            if action in ("start","turn") and self.talking.locked():
+                raise Problem("End the current voice or wording check before directing a turn.")
+            return self.director.routes(action,a)
         if path.startswith("/api/live/"):
             action=path.rsplit("/",1)[-1]
             if action=="voice-readiness":
@@ -164,12 +186,14 @@ class App:
                     return {"state":"unassigned"}
                 return self.live.backend.voice_readiness(a["speaker"])
             if action=="start":
+                if self.director.busy():raise Problem("Wait for the Director reply to finish, or pause it first.")
                 if not isinstance(a["speaker"],str):raise Problem("Choose a cast member.")
                 return self.live.start(a["speaker"],model=a.get("model"),recap_id=a.get("recap_id"),
                                        no_history=a.get("no_history") is True,text_only=a.get("text_only") is True,
                                        warm=a.get("warm") is True,
                                        inference_preset=a.get("inference_preset","standard"),
-                                       asr_vocabulary=a.get("asr_vocabulary",False))
+                                       asr_vocabulary=a.get("asr_vocabulary",False),
+                                       session_mode=a.get("session_mode","neutral"))
             if action=="models":
                 backend=self.live.backend
                 if not isinstance(backend,LiveBackend) or not backend.model:
@@ -334,6 +358,7 @@ class App:
         if path == "/api/transcribe":
             return {"text": transcribe(base64.b64decode(a["audio"], validate=True), self.whisper)}
         if path == "/api/talk":
+            if self.director.busy():raise Problem("Wait for the Director reply to finish, or pause it first.")
             if not self.talking.acquire(blocking=False):
                 raise Problem("A Talk turn is still running.")
             try:
@@ -463,7 +488,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(403, {"error": "Only the local app origin is allowed."})
         path = urlsplit(self.path).path
         app = self.server.app
-        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
+        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
         try:
             if path in static:
                 f, mime = static[path]
@@ -479,7 +504,7 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/api/scene/"):
                 return self.json(200, app.studio.scene(path.split("/")[-1]))
             if path.startswith("/api/status/"):
-                return self.json(200, app.studio.status(path.split("/")[-1]))
+                return self.json(200, app.render_status(path.split("/")[-1]))
             if path.startswith("/shelf-audio/") and app.studio.shelf:
                 b=app.studio.shelf.audio(path.split("/")[-1])
                 return self.payload(200,b,"audio/wav") if b else self.json(404,{"error":"Clip not found."})

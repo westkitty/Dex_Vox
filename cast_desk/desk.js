@@ -156,9 +156,11 @@ async function render(l,text,signal){
     if(signal?.cancelled){await request("/api/cancel",{render_id:args.render_id});return;}
     if(status.status==="complete")return;
     if(status.status==="failed"||status.status==="cancelled")throw new Error(status.error||"Render cancelled.");
+    if(status.waiting_for_foreground)notice("Render queued. It will start when the current voice or text work ends.");
     await wait(450);
     status=await request("/api/status/"+args.render_id);
   }
+  if(status.waiting_for_foreground)throw new Error("Your render is still queued. It will resume when the current voice or text work ends.");
   throw new Error("Render still pending. Refresh later; no duplicate was submitted. ID: "+args.render_id);
 }
 // Scratch dialogue belongs to a line, not its current number or textarea.

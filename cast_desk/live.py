@@ -16,6 +16,7 @@ from .engine_ports import LiveEnginePorts, local_engine_ports
 from .live_events import VoiceEvent, MAX_TRACE
 from .local_model import configured_name, local_catalog, remote_metadata
 from .profiles import DEFAULT_RESPONSE_POLICY, pronunciations_for
+from .session_modes import DEFAULT_SESSION_MODE, select_session_mode, session_mode_guidance
 from .speech_segments import sentences, text_reply
 from .studio import CAST, Problem, audio_info, dialogue
 
@@ -198,7 +199,10 @@ class LiveBackend:
 class LiveSession:
     def __init__(self, character, backend, *, model=None, settings=None, recap="", no_history=False,
                  text_only=False, warm=False, synthetic=False, pinned_voice=None, capture_events=False,
-                 inference_preset=STANDARD_INFERENCE_PRESET, spelling=(), model_digest=None):
+                 inference_preset=STANDARD_INFERENCE_PRESET, spelling=(), model_digest=None,
+                 session_mode=DEFAULT_SESSION_MODE, exclusive=False):
+        self.exclusive=exclusive
+        self.session_mode=select_session_mode(session_mode)
         self.model_digest=model_digest
         self.spelling=tuple(spelling)
         self.character,self.backend=character,backend
@@ -381,6 +385,8 @@ class LiveSession:
             if policy:
                 instruction,voice_limit,text_limit=policy
                 prompt+=" " + instruction
+            if self.session_mode!=DEFAULT_SESSION_MODE:
+                prompt+=session_mode_guidance(self.session_mode, CAST[self.character]["name"])
             if self.recap and not self.no_history:
                 prompt+="\nOwner-authored continuity notes: "+self.recap
             messages=[{"role":"system","content":prompt}]
@@ -468,11 +474,13 @@ class LiveSession:
                 raise Problem("Conversation is closed.")
             self.text_only=True
             self.held=False
-            return {"turn":self._interrupt(),"text_only":True,"no_history":self.no_history}
+            return {"turn":self._interrupt(),"text_only":True,"no_history":self.no_history,
+                    "session_mode":self.session_mode}
 
     def diagnostics(self):
         with self.cv:
             return {"model":self.model,"warm_requested":self.warm,"active":self.active,
+                    "session_mode":self.session_mode,
                     **inference_selection(self.inference_preset),
                     "turn_count":len(self.metrics),
                     "timings":[{"turn":number,**row} for number,row in list(self.metrics.items())[-12:]]}
@@ -652,7 +660,10 @@ class LiveDesk:
                 self.preparing=False
 
     def start(self,speaker,*,model=None,recap_id=None,no_history=False,text_only=False,warm=False,
-              inference_preset=STANDARD_INFERENCE_PRESET, asr_vocabulary=False):
+              inference_preset=STANDARD_INFERENCE_PRESET, asr_vocabulary=False, session_mode=DEFAULT_SESSION_MODE, exclusive=False):
+        session_mode=select_session_mode(session_mode)
+        if exclusive and (not text_only or not no_history or warm or recap_id is not None):
+            raise Problem("Director turns require private text only.")
         effective=inference_selection(inference_preset)
         if type(asr_vocabulary) is not bool:
             raise Problem("Choose whether to use spelling hints.")
@@ -689,12 +700,18 @@ class LiveDesk:
                 if v.expired(time.monotonic()):
                     v.close()
                     self.sessions.pop(k)
+            if any(s.exclusive for s in self.sessions.values()):
+                raise Problem("Wait for the Director turn to finish, or pause it first.")
+            if exclusive and self.sessions:
+                raise Problem("End the current conversation before starting a Director turn.")
             if len(self.sessions)>=3:
                 raise Problem("Close another live conversation first.")
             self.sessions[sid]=LiveSession(speaker,self.backend,model=selected,settings=settings,recap=recap,
                                            no_history=no_history,text_only=text_only,warm=warm,synthetic=self.synthetic,
-                                           pinned_voice=pinned,inference_preset=inference_preset,spelling=spelling,model_digest=digest)
-        return {"session":sid,"model":selected,"text_only":text_only,"no_history":no_history,"idle_seconds":IDLE_SECONDS,"asr_vocabulary":bool(spelling),**effective}
+                                           pinned_voice=pinned,inference_preset=inference_preset,spelling=spelling,model_digest=digest,
+                                           session_mode=session_mode,exclusive=exclusive)
+        return {"session":sid,"model":selected,"text_only":text_only,"no_history":no_history,
+                "idle_seconds":IDLE_SECONDS,"asr_vocabulary":bool(spelling),"session_mode":session_mode,**effective}
 
     def close_character(self,speaker):
         with self.lock:

@@ -378,7 +378,7 @@
       const result = await action("transcript-mode", {session:s.token});
       if (revision !== viewRevision) throw Error("View changed before the transfer.");
       show("Mic off","Microphone off. Continue in text below.");
-      return {session:s.token,turn:result.turn,cursor:s.cursor,model:s.model,inference_preset:s.inference_preset,inference_options:s.inference_options,text_only:true,no_history:result.no_history};
+      return {session:s.token,turn:result.turn,cursor:s.cursor,model:s.model,inference_preset:s.inference_preset,inference_options:s.inference_options,session_mode:result.session_mode,text_only:true,no_history:result.no_history};
     } catch (e) {
       action("close",{session:s.token},true).catch(() => {});
       if (revision === viewRevision) show("Mic off","The previous session disconnected. You can start a new text conversation.");
@@ -668,7 +668,7 @@
       meter.value=0;$("micLevelState").textContent="Quiet";
       s.clockTimer=setInterval(()=>stamp(s),1000);
       run=s;
-      emit("live", {session:token,asr_vocabulary:s.asrVocabulary,model:live.model,inference_preset:live.inference_preset,inference_options:live.inference_options,text_only:false,no_history:live.no_history});
+      emit("live", {session:token,asr_vocabulary:s.asrVocabulary,model:live.model,inference_preset:live.inference_preset,inference_options:live.inference_options,session_mode:live.session_mode,text_only:false,no_history:live.no_history});
       show("Listening","Listening…"); pump(s); enumerateDevices();
     } catch (e) {
       cancel();

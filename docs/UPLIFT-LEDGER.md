@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **32 verified**, **36 implemented with acceptance still open**, **12 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **33 verified**, **37 implemented with acceptance still open**, **10 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -36,8 +36,8 @@ Current source tally: **32 verified**, **36 implemented with acceptance still op
 | E07 | Echo diagnostics | implemented | Read only actual track settings after an explicit check or during a call; On/Off/Unknown supported without sending identifiers or changing audio safeguards. Physical echo/loopback remains open. |
 | E08 | Explicit conversation bookmarks | verified | Save only an explicitly named, delivered text or acknowledged voice exchange. Private character isolation, removal, no-history denial, and absence of automatic saving covered by Python and Chromium (fixture audio only). |
 | E09 | Continuity editor | verified | Search, preview, bounded revisions and restore tested in private profile/Chromium fixtures. Explicit recap selection for new sessions, with active privacy shown from the server and locked until the session ends. No-history never recalls notes. |
-| E10 | Multi-character roundtable | pending | One input and active speaker; isolated personas, global interrupt |
-| E11 | Director Mode | pending | Manual order, turn limits, pause/resume; no runaway loops |
+| E10 | Multi-character roundtable | implemented | Manual text-only roundtable with isolated character sessions and stop/pause. Simultaneous microphone and approved audio routing are not implemented or certified. |
+| E11 | Director Mode | verified | Manual text cue per named speaker, 2–9 turn limits, pause/resume without automatic retries, end/clear and stale-result rejection. Local browser and engine fixtures verify the Director control flow. |
 | E12 | Script import | verified | JSON v1 preview is read-only; bounded validation, atomic commit and idempotent retry with rollback tests. |
 | E13 | Scene recovery | verified | Interrupted job listing, explicit exact pinned retry, stable retry ID, active take/voice gates and fixture browser playback. |
 | E14 | Performance presets | implemented | Standard preserves 100 output tokens; Quick 56 and More room 160 require a compatible installed local model. Exact payload and active lock tested with fixtures; no download, voice change or real latency claim. |
@@ -55,14 +55,14 @@ Current source tally: **32 verified**, **36 implemented with acceptance still op
 | 46 | Character revision history | verified | Private, capped, previewed and stale-safe revisions; syntax/voice slot/current no-history unaffected. Browser confirms rollback changes instructions and pronunciation only. |
 | 47 | Character comparison arena | pending | Same inputs/settings, attributable revisions, blind review option |
 | 48 | Canon boundary checks | pending | Private contracts, deterministic checks, semantic flags for human review |
-| 49 | Situational character modes | pending | Explicit precedence; preserve protected identity and voice |
+| 49 | Situational character modes | implemented | One-conversation Reflect, Challenge and Practice guidance yields to owner instructions and privacy. Prompt and local browser fixtures confirm neutral default, mode reset and no voice substitution. Real response quality unverified. |
 | 50 | Signature performance library | pending | Private approved reference clips linked to exact revisions; no fake emotion controls |
 | 51 | Multi-scene productions | verified | Ordered production groups preserve existing scenes and takes; browser create/reorder/reopen/delete and exact read-only group chapter export/resume pass using fixtures. |
 | 52 | Nondestructive scene editing | verified | Chromium 390px and SQLite fixtures exercise reorder, script-only duplicate, revise, removal, one-step undo, stale revisions, render guards, and preserved takes. |
 | 53 | Audio finishing | verified | Immutable originals, browser trim revision invalidation, exact WAV frame counts and independent finished timing verified by timeline browser suite. |
 | 54 | Caption/timing export | verified | Revision-pinned JSON, SRT and WebVTT use the selected take boundaries; exact JSON samples, rounded captions, no word alignment. |
 | 55 | Portable production packages | verified | Actual browser download of a 30 MB, 3:34, 12-take production restored by CLI into a separate store. All 17 audio members, checksums, captions, selection and privacy isolation verified with fixtures; maximum limit and physical device not certified. |
-| 56 | Conversation-priority scheduler | pending | Interactive work prioritized; safe cancellation only; contention benchmark |
+| 56 | Conversation-priority scheduler | implemented | Existing render can finish; queued renders wait during foreground activity and an explicitly canceled queued job is not revived. Studio-worker fixture passes; real contention timing remains open. |
 | 57 | Recoverable local vault | verified | Owner-private SQLite backup and verified isolated restore rehearsal on the inference host; no restoration over live data. |
 | 58 | Local capability adapters | implemented | Narrow injectable recognition, streamed replies and exact-voice rendering protocols. Fixture parity keeps existing backends, bounded Ollama, lazy recognition and voice approval; real model performance unavailable. |
 | 59 | Automation API/MCP | implemented | Existing bearer-gated local MCP and production endpoints; comprehensive authorization and ChatGPT connector acceptance remain. |

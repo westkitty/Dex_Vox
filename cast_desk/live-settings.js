@@ -37,7 +37,9 @@
   }
   function syncModelControls(){
     const active=session||textRun;
-    models.disabled=presets.disabled=spelling.disabled=!!active||textStarting||voiceStarting;
+    models.disabled=presets.disabled=spelling.disabled=mode.disabled=!!active||textStarting||voiceStarting;
+    modeEffective.hidden=!active;
+    modeEffective.textContent=active?"Current purpose: "+(modeLabels[active.session_mode]||"Conversation")+".":"";
     loadAgain.hidden=models.disabled||!menuLoaded;
     effectiveModel.hidden=!active;
     const preset=presetLabels[active?.inference_preset],options=active?.inference_options;
@@ -125,6 +127,17 @@
     else if(usedSpelling){usedSpelling=false;spelling.checked=false;}
   });
   window.addEventListener("vox:character",()=>{spelling.checked=false;});
+  const mode=field(root,"Purpose of the next conversation","select","liveSessionMode");
+  const modeLabels={neutral:"Conversation",reflect:"Reflect",challenge:"Challenge a premise",rehearse:"Practice an exchange"};
+  for(const [id,label] of Object.entries(modeLabels)){
+    const option=el("option",label);option.value=id;mode.append(option);
+  }
+  const modeHelp=el("p","The purpose changes how the character responds, not their identity, voice, or privacy settings.");
+  modeHelp.className="hint";modeHelp.id="liveSessionModeHelp";mode.setAttribute("aria-describedby",modeHelp.id);
+  const modeEffective=el("p");modeEffective.className="hint";modeEffective.id="liveSessionModeEffective";
+  modeEffective.setAttribute("role","status");modeEffective.hidden=true;
+  root.append(modeHelp,modeEffective);
+  window.addEventListener("vox:character",()=>{mode.value="neutral";});
   const noHistory=field(root,"Use no history when starting a conversation","input","liveNoHistory");noHistory.type="checkbox";
   const recap=field(root,"Continuity notes for new conversations with this character","select","liveRecap");
   const privacyState=el("p");privacyState.className="hint";privacyState.id="livePrivacyState";
@@ -487,7 +500,8 @@
   });
   root.append(msg);
   window.voxLive.selectedOptions=()=>({model:models.value||null,recap_id:!noHistory.checked&&recap.value||null,no_history:noHistory.checked,
-    ...(presets.value==="standard"?{}:{inference_preset:presets.value})});
+    ...(presets.value==="standard"?{}:{inference_preset:presets.value}),
+    ...(mode.value==="neutral"?{}:{session_mode:mode.value})});
   function needCharacter(){if(!character)throw Error("Choose a character first.");return character;}
   function wrap(fn){return async(e)=>{try{await fn(e);}catch(error){msg.textContent=error.message;}};}
   function addRecapChoice(select,name,value){
@@ -586,7 +600,7 @@
       if(!result)return;
       if(stale()){await api("live/close",{session:result.session}).catch(()=>{});return;}
       const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null,no_history:result.no_history,
-        model:result.model,inference_preset:result.inference_preset,inference_options:result.inference_options};
+        model:result.model,inference_preset:result.inference_preset,inference_options:result.inference_options,session_mode:result.session_mode};
       textRun=run;syncModelControls();form.hidden=false;log.replaceChildren();
       textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
       pollText(run);
@@ -643,7 +657,7 @@
     if(textRun===run){textStatus.textContent="Text chat ended. Start a new conversation when you’re ready.";await endText(true);}
   }
   async function endText(keepStatus=false){
-    const run=textRun;textRun=null;syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";send.disabled=false;clearFailed();
+    const run=textRun;textRun=null;if(run)mode.value="neutral";syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";send.disabled=false;clearFailed();
     if(keepStatus!==true)textStatus.textContent="";
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
@@ -655,7 +669,7 @@
   window.voxLive.isTextStarting=()=>textStarting;
   window.voxLive.isTextActive=()=>!!textRun;
   window.addEventListener("vox:opening",e=>{voiceStarting=e.detail;syncModelControls();paintActivation();});
-  window.addEventListener("vox:live",e=>{session=e.detail;if(session)endText();syncModelControls();paintActivation();loadBookmarks();});
+  window.addEventListener("vox:live",e=>{if(session&&!e.detail)mode.value="neutral";session=e.detail;if(session)endText();syncModelControls();paintActivation();loadBookmarks();});
   window.addEventListener("vox:away",()=>{endText();});
   window.addEventListener("vox:receipt",e=>{if(Array.isArray(e.detail)){lastReceipt=e.detail;exportReceipt.disabled=false;}});
   window.addEventListener("pagehide",()=>{if(textRun)fetch("/api/live/close",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:textRun.session})}).catch(()=>{});});
