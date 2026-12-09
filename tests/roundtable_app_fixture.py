@@ -21,6 +21,16 @@ def hear(pcm, _):
     return "Unreviewed fixture words."
 
 
+def generate(payload, _):
+    one, two = payload["messages"]
+    assert (one["role"], two["role"]) == ("system", "user")
+    assert two["content"] in ("Reviewed words for codec.", "Reviewed words for projector.")
+    selected = "codec" if one["content"].startswith("Codec fixture only.") else "projector"
+    assert one["content"].startswith("Codec fixture only." if selected == "codec" else "Projector fixture only.")
+    assert selected in two["content"]
+    yield "Local draft from " + selected + "."
+
+
 if __name__ == "__main__":
     with TemporaryDirectory() as root, ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1])), Handler) as host:
         studio = Studio(root, renderer=forbid)
@@ -32,7 +42,9 @@ if __name__ == "__main__":
         recognizer = Path(root) / "fixture-asr"
         recognizer.mkdir()
         app = host.app = App(studio, model="fixture", whisper=recognizer)
-        app.live.backend.engines = LiveEnginePorts(hear, forbid, forbid)
+        app.profiles.update_settings("codec", {"prompt": "Codec fixture only."})
+        app.profiles.update_settings("projector", {"prompt": "Projector fixture only."})
+        app.live.backend.engines = LiveEnginePorts(hear, generate, forbid)
         app.live.backend.ollama = lambda path, *_: (
             {"models": [{"name": "fixture:latest", "digest": "a" * 64}]}
             if path == "/api/tags" else {"capabilities": ["completion"]}

@@ -67,6 +67,14 @@ assert(url,"point at the isolated roundtable App fixture");
         await byId("Review").waitFor();
         assert.equal(await byId("Draft").inputValue(),"Unreviewed fixture words.");
         await byId("Draft").fill("Reviewed words for "+who+".");
+        if((width===390&&who==="codec")||(width===1280&&who==="projector")){
+          const before=calls.filter(([action])=>action==="render").length;
+          await byId("Ask").click();
+          await page.waitForFunction(value=>document.getElementById("roundtableSpokenDraft").value===value,"Local draft from "+who+".");
+          assert.equal(calls.filter(([action])=>action==="render").length,before,"a reply remains an unspoken draft");
+          assert.equal(await page.evaluate(()=>roundtableProof.audio),played);
+          await byId("Draft").fill("Edited local draft from "+who+".");
+        }
         await byId("Render").click();
         await byId("Play").waitFor();
         assert.equal(await page.evaluate(()=>roundtableProof.audio),played);
@@ -79,6 +87,8 @@ assert(url,"point at the isolated roundtable App fixture");
       }
       assert.equal(calls.filter(([m])=>m==="heard").length,2);
       assert.equal(calls.filter(([m])=>m==="render").length,2);
+      assert.equal(calls.filter(([m])=>m==="draft-reply").length,1);
+      assert(calls.some(([m,b])=>m==="render"&&b.text.startsWith("Edited local draft")),"explicit render uses reviewed replacement");
       assert.equal(await page.evaluate(()=>roundtableProof.audio),2);
       if(await byId("End").isVisible())await byId("End").click();
       for(let i=0;i<20 && (await occupancy()).open_sessions>0;i++)await page.waitForTimeout(125);

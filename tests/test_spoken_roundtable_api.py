@@ -274,3 +274,130 @@ class SpokenRoundtableAPIHTTPTest(TestCase):
         self.assertNotIn("private lease failure", result["error"])
         self.assertTrue(self.api.busy())
         self.prepare(str(uuid4()), status=400)
+
+    def test_character_draft_optional_exact_current_review_and_never_synthesizes_implicitly(self):
+        token = str(uuid4())
+        self.prepare(token)
+        self.post("draft-reply", round=token, generation=0, text="Too early.", status=400)
+        draft = self.cue(token, "codec")
+        generation = draft["generation"]
+        self.post("draft-reply", round=token, generation=generation, text="Not configured.", status=400)
+        self.assertEqual(self.state(token, "review")["generation"], generation)
+        calls = []
+
+        def generate(speaker, cue, stop):
+            self.assertFalse(stop.is_set())
+            calls.append((speaker, cue))
+            return "An isolated character answer."
+
+        self.api._draft_reply = generate
+        self.post("draft-reply", round=token, generation=generation-1, text="Old.", status=400)
+        self.assertEqual(calls, [])
+        result = self.post("draft-reply", round=token, generation=generation, text="The edited cue.")
+        self.assertEqual((result["state"], result["generation"], result["text"]),
+                         ("review", generation, "An isolated character answer."))
+        self.assertEqual(calls, [("codec", "The edited cue.")])
+        self.assertNotIn("text", self.post("status", round=token))
+        self.assertEqual(self.fx.submitted, [], "drafting never hands text to synthesis")
+        self.post("draft-reply", round=token, generation=generation, text="Do not repeat.", status=400)
+        self.assertEqual(len(calls), 1)
+        self.post("render", round=token, generation=generation, text="The explicitly reviewed reply.")
+        self.state(token, "output_ready")
+        offer = self.post("claim", round=token, generation=generation)
+        self.post("heard", **{key: offer[key] for key in ("round", "generation", "samples", "sha256")})
+        following = self.cue(token, "projector")
+        result = self.post("draft-reply", round=token, generation=following["generation"], text="A different cue.")
+        self.assertEqual(result["state"], "review")
+        self.assertEqual(calls, [("codec", "The edited cue."), ("projector", "A different cue.")])
+        self.assertEqual(len(self.fx.submitted), 1)
+        self.assertIn("The explicitly reviewed reply.", str(self.fx.submitted))
+
+    def test_invalid_or_failed_draft_preserves_review_and_requires_explicit_retry(self):
+        token = str(uuid4())
+        self.prepare(token)
+        gen = self.cue(token, "codec")["generation"]
+        attempts = []
+
+        def generate(_speaker, cue, _stop):
+            attempts.append(cue)
+            if len(attempts) == 1:
+                raise Problem("private temporary engine message")
+            if len(attempts) == 2:
+                return "Bad output\x00"
+            return "One bounded draft."
+
+        self.api._draft_reply = generate
+        for count in (1, 2):
+            error = self.post("draft-reply", round=token, generation=gen, text="Keep this cue.", status=400)
+            self.assertIn("unchanged", error["error"])
+            self.assertNotIn("private", error["error"])
+            self.assertEqual(self.state(token, "review")["generation"], gen)
+            self.assertEqual(len(attempts), count)
+            self.assertEqual(self.fx.submitted, [])
+        result = self.post("draft-reply", round=token, generation=gen, text="Keep this cue.")
+        self.assertEqual(result["text"], "One bounded draft.")
+        self.assertEqual(attempts, ["Keep this cue."] * 3)
+        self.assertEqual(self.fx.submitted, [])
+
+    def exercise_draft_cancel(self, action):
+        token, other = str(uuid4()), str(uuid4())
+        self.prepare(token)
+        generation = self.cue(token, "codec")["generation"]
+        entered, release = Event(), Event()
+        calls = []
+
+        def generate(speaker, cue, stop):
+            calls.append((speaker, cue, stop))
+            entered.set()
+            if not release.wait(3):
+                raise AssertionError("fixture didn't release drafting")
+            return "This stale private draft must never return."
+
+        self.api._draft_reply = generate
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(self.post, "draft-reply", round=token, generation=generation,
+                                  text="Explicit current cue.", status=400)
+            try:
+                self.assertTrue(entered.wait(2))
+                self.assertEqual(self.state(token, "drafting")["generation"], generation)
+                self.post("draft-reply", round=token, generation=generation, text="Duplicate.", status=400)
+                self.post("render", round=token, generation=generation, text="Don't synthesize.", status=400)
+                if action == "interrupt":
+                    stopped = self.post("interrupt", round=token, generation=generation)
+                elif action == "close":
+                    stopped = self.post("close", round=token)
+                else:
+                    self.now += 121
+                    stopped = self.state(token, "draining")
+                self.assertEqual(stopped["state"], "draining")
+                self.assertTrue(calls[0][2].is_set())
+                self.post("drained", round=token, generation=generation)
+                self.cue(token, "codec", status=400)
+                self.prepare(other, status=400)
+                self.assertTrue(self.owner.locked())
+                self.assertTrue(self.api.busy())
+                self.assertEqual(len(calls), 1)
+            finally:
+                release.set()
+            result = pending.result(timeout=3)
+        self.assertNotIn("stale private draft", str(result))
+        self.assertEqual(self.fx.submitted, [])
+        if action == "interrupt":
+            self.assertEqual(self.state(token, "ready")["played"], 0)
+            fresh = self.cue(token, "codec")
+            self.assertEqual(fresh["generation"], generation + 1)
+            self.post("draft-reply", round=token, generation=generation, text="Superseded.", status=400)
+            self.assertEqual(len(calls), 1)
+        else:
+            self.assertEqual(self.state(token, "closed")["played"], 0)
+            self.assertFalse(self.owner.locked())
+            self.prepare(other)
+
+    def test_interrupt_during_draft_requires_new_cue_after_worker_drains(self):
+        self.exercise_draft_cancel("interrupt")
+
+    def test_close_during_draft_keeps_exclusive_reservation_until_worker_drains(self):
+        self.exercise_draft_cancel("close")
+
+    def test_expired_draft_retires_without_releasing_a_running_worker(self):
+        self.exercise_draft_cancel("expire")

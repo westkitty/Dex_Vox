@@ -40,6 +40,7 @@ from .voice_integrity import VoiceIntegrityMonitor
 from .text_translation import TRANSLATION_BODY_LIMIT, TextTranslation
 from .spoken_translation import SPOKEN_BODY_LIMIT, SpokenTranslation
 from .spoken_roundtable_api import ROUND_TABLE_BODY_LIMIT, SpokenRoundtableAPI
+from .roundtable_reply import draft_reply as draft_roundtable_reply
 from .canon_advisory import CANON_ADVISORY_BODY_LIMIT, advise as canon_advisory
 
 HERE = Path(__file__).resolve().parent
@@ -119,6 +120,8 @@ class App:
         self.spoken_roundtable=SpokenRoundtableAPI(
             studio, admission=self._spoken_roundtable_slot,
             recognize=lambda pcm, stop: self.live.backend.hear(pcm, stop),
+            draft_reply=lambda speaker, cue, stop: draft_roundtable_reply(
+                self.live.backend, self.profiles, speaker, cue, stop),
         )
         studio.recover()
         self.worker_thread=threading.Thread(target=self.worker,daemon=True)
@@ -677,7 +680,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/readiness":
                 return self.json(200, app.runtime.readiness())
             if path == "/api/cast":
-                return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "text_translation_enabled": app.translation.enabled, "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "caption_preview_available": app.live.caption_preview_available, "spoken_roundtable_available": app.spoken_roundtable_available, "live_requirements":{"model_configured":bool(app.model),"whisper_configured":bool(app.whisper)}, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
+                return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "text_translation_enabled": app.translation.enabled, "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "caption_preview_available": app.live.caption_preview_available, "spoken_roundtable_available": app.spoken_roundtable_available, "spoken_roundtable_replies_available": bool(app.spoken_roundtable_available and app.live.backend.model), "live_requirements":{"model_configured":bool(app.model),"whisper_configured":bool(app.whisper)}, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
             if path == "/api/scenes":
                 return self.json(200, app.studio.scenes())
             if path.startswith("/api/scene/"):

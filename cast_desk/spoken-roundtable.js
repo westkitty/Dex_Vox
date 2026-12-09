@@ -6,6 +6,7 @@
   const [a,b,limit,approval,prepare,record,stop,transcribe,review,draft,render,play,interrupt,end,status]=
     ["SpeakerA","SpeakerB","Limit","Approval","Prepare","Record","Stop","Transcribe","Review","Draft","Render","Play","Interrupt","End","Status"].map(node);
   if(![a,b,limit,approval,prepare,record,stop,transcribe,review,draft,render,play,interrupt,end,status].every(Boolean))return;
+  const ask=node("Ask");
   const mic=get("liveMicDevice"), sink=get("liveOutputDevice"), ordinaryPlayer=get("player");
   if(!mic||!sink||!ordinaryPlayer)return;
   const MAX_SAMPLES=8*16000, MIN_SAMPLES=4160, WAV_LIMIT=4*1024*1024;
@@ -22,7 +23,7 @@
   const busyElsewhere=()=>live.hasConversation?.()||live.isCalibrating?.()||live.isLegacyMicBusy?.()||
     !ordinaryPlayer.paused||Boolean(get("spokenTranslation")?.open);
   const matchingDevices=s=>s.inputId===mic.value&&s.outputId===sink.value;
-  let round=null, retiring=null, permission=null, approvedKey="", names=new Map();
+  let round=null, retiring=null, permission=null, approvedKey="", names=new Map(), repliesAvailable=false;
   function owned(){return Boolean(round||retiring||permission);}
   live.isRoundtableBusy=owned;
   const active=s=>round===s&&visible()&&matchingDevices(s);
@@ -37,8 +38,13 @@
     record.hidden=stage!=="ready";record.disabled=Boolean(permission)||busyElsewhere();
     stop.hidden=stage!=="recording";
     transcribe.hidden=stage!=="recorded";
-    review.hidden=stage!=="review";
+    review.hidden=stage!=="review"&&stage!=="drafting";
+    draft.readOnly=stage==="drafting";
     render.disabled=stage!=="review"||!draft.value.trim()||[...draft.value.trim()].length>700;
+    if(ask){
+      ask.hidden=!repliesAvailable||Boolean(s?.replyDrafted);
+      ask.disabled=ask.hidden||render.disabled;
+    }
     play.hidden=stage!=="output_ready";
     interrupt.hidden=!s||["preparing","ready","stopping","complete"].includes(stage);
     interrupt.disabled=stage==="stopping";
@@ -49,7 +55,7 @@
   function reportOwnership(){paint();live.refreshInputCheck?.();}
   function clearApproval(){approvedKey="";approval.checked=false;}
   function nextCue(s){
-    draft.value="";
+    draft.value="";s.replyDrafted=false;
     phase(s,"ready","Next: "+(names.get(s.next)||"the selected participant")+". Microphone off. Record one cue when ready.");
   }
   function verify(s,r,states=phases){
@@ -252,8 +258,29 @@
         throw Error("The paired host could not confirm the transcript for this cue.");
       s.generation=r.generation;
       draft.value=r.text;
-      phase(s,"review","Review or correct this cue. Nothing will be spoken unless you render and play it.");
+      phase(s,"review",repliesAvailable&&ask
+        ?"Review the cue. Render these words, or ask the private local model to draft a character reply."
+        :"Review or correct this cue. Nothing will be spoken unless you render and play it.");
       draft.focus({preventScroll:true});
+    }catch(error){fail(s,op,error);}
+  };
+  if(ask)ask.onclick=async()=>{
+    const s=round,text=draft.value.trim();
+    if(!s||!active(s)||s.phase!=="review"||!repliesAvailable||s.replyDrafted||ask.disabled||!text||busyElsewhere())return;
+    const op=newOp(s), generation=s.generation, original=draft.value;
+    phase(s,"drafting","Drafting one reply as the selected character on the private paired host. Microphone and playback are off.");
+    try{
+      const r=await net(s,"draft-reply",{generation,text},op.signal,78000);
+      if(!current(s,op))return;
+      turnState(s,r,new Set(["review"]));
+      if(r.next!==s.next||draft.value!==original||typeof r.text!=="string"||!r.text.trim()||
+         [...r.text].length>700||/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u.test(r.text))
+        throw Error("The paired host did not confirm a reply draft for this cue. Nothing was spoken.");
+      s.replyDrafted=true;
+      draft.value=r.text;
+      phase(s,"review","Generated reply draft for "+(names.get(s.next)||"the selected character")+
+        ". Check or edit it. Nothing plays unless you choose Render, then Play.");
+      if([ask,draft,document.body].includes(document.activeElement))draft.focus({preventScroll:true});
     }catch(error){fail(s,op,error);}
   };
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -356,7 +383,7 @@
     const s=round;
     if(!s||!active(s)||s.phase==="stopping")return;
     const before=s.phase;
-    if(before==="recognizing"||before==="acking"){
+    if(before==="recognizing"||before==="drafting"||before==="acking"){
       closeRound(s,"Cue interrupted. This round was closed because its last step was unconfirmed.");return;
     }
     const quiet=clearTurn(s);
@@ -430,6 +457,7 @@
     if(!response.ok)return;
     const config=await response.json();
     if(config.spoken_roundtable_available!==true||!Array.isArray(config.cast))return;
+    repliesAvailable=config.spoken_roundtable_replies_available===true;
     for(const entry of config.cast)if(typeof entry?.id==="string"&&typeof entry?.name==="string")
       names.set(entry.id,entry.name);
     if(names.size<2)return;

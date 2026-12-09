@@ -20,6 +20,7 @@ _RETIRED_COUNT = 64
 _FIELDS = {
     "prepare": {"round", "speakers", "limit", "acknowledged"},
     "cue": {"round", "speaker", "pcm"}, "render": {"round", "generation", "text"},
+    "draft-reply": {"round", "generation", "text"},
     "status": {"round"}, "claim": {"round", "generation"},
     "heard": {"round", "generation", "samples", "sha256"},
     "interrupt": {"round", "generation"}, "drained": {"round", "generation"},
@@ -40,6 +41,7 @@ class _Round:
     stop: Event | None = None
     turn: TurnID | None = None
     claim_in_flight: bool = False
+    drafted: bool = False
     closed: bool = False
 
 
@@ -80,8 +82,9 @@ class SpokenRoundtableAPI:
     Browser receipts prove lifecycle/sample identity, not physical acoustics.
     """
 
-    def __init__(self, studio, *, admission, recognize, clock=monotonic):
+    def __init__(self, studio, *, admission, recognize, draft_reply=None, clock=monotonic):
         self.studio, self._admission, self._recognize = studio, admission, recognize
+        self._draft_reply = draft_reply
         self._clock = clock
         self._lock = Lock()
         self._active = None
@@ -255,6 +258,7 @@ class SpokenRoundtableAPI:
                     or not snapshot["next"] or speaker != snapshot["next"]):
                 raise Problem("Cue only the next participant after previous work has drained.")
             row.generation += 1
+            row.drafted = False
             stop = row.stop = Event()
             row.phase = "recognizing"
             self._renew(row)
@@ -271,6 +275,43 @@ class SpokenRoundtableAPI:
                 if not row.closed and not stop.is_set():
                     row.phase = "refused"
             raise Problem("The local microphone cue could not be reviewed. Nothing was spoken. Try again if the round is open.") from None
+        finally:
+            with self._guard():
+                row.stop = None
+
+    def _draft(self, identifier, generation, text):
+        if not callable(self._draft_reply):
+            raise Problem("Local character drafting is unavailable. Keep the reviewed cue or close the round.")
+        cue = _cue_text(text)
+        with self._guard():
+            row = self._current(identifier)
+            self._check_generation(row, generation)
+            snapshot = self._snapshot(row)
+            speaker = snapshot["next"]
+            if (row.closed or row.phase != "review" or row.stop is not None
+                    or row.drafted or not speaker):
+                raise Problem("Only the current reviewed microphone cue can receive one character draft.")
+            stop = row.stop = Event()
+            row.phase = "drafting"
+            self._renew(row)
+        try:
+            try:
+                # Deliberately only a speaker and this one approved cue. No
+                # prior assistant wording or conversation state is retained.
+                answer = _cue_text(self._draft_reply(speaker, cue, stop))
+            except Exception:
+                with self._guard():
+                    if row.closed or stop.is_set():
+                        raise Problem("The spoken draft was stopped. Nothing was spoken.") from None
+                    row.phase = "review"
+                    self._renew(row)
+                raise Problem("The local character draft did not finish. Nothing was spoken; your reviewed cue is unchanged.") from None
+            with self._guard():
+                if row.closed or stop.is_set():
+                    raise Problem("The spoken draft was stopped. Nothing was spoken.")
+                row.phase, row.drafted = "review", True
+                self._renew(row)
+                return {**self._snapshot(row), "text": answer}
         finally:
             with self._guard():
                 row.stop = None
@@ -322,6 +363,8 @@ class SpokenRoundtableAPI:
             if type(payload["speaker"]) is not str or payload["speaker"] not in CAST:
                 raise Problem("Choose the next named participant.")
             return self._capture(identifier, payload["speaker"], _pcm(payload["pcm"]))
+        if action == "draft-reply":
+            return self._draft(identifier, payload["generation"], payload["text"])
         if action == "claim":
             return self._claim(identifier, payload["generation"])
         with self._guard():

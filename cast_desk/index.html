@@ -224,7 +224,7 @@
   </details>
   <details class="secondary" id="spokenRoundtable" hidden>
     <summary>Spoken roundtable</summary>
-    <p>Take turns cueing two approved voices. Record a short line in English, review the words, then play it in the selected voice. The characters don’t write their own replies in this mode.</p>
+    <p>Take turns with two approved voices. Record and review a short cue in English. Use those words as the line, or ask the character to draft a reply when a local model is available. Nothing plays until you choose Play.</p>
     <p class="hint">The mic is off except while recording a cue. Dex Vox doesn’t keep a round transcript or add clips to your scenes.</p>
     <div class="actions">
       <label>First speaker <select id="roundtableSpokenSpeakerA"></select></label>
@@ -244,7 +244,10 @@
     </div>
     <section id="roundtableSpokenReview" hidden aria-label="Review recorded cue">
       <label>Words the character will say <textarea id="roundtableSpokenDraft" maxlength="700"></textarea></label>
-      <button type="button" id="roundtableSpokenRender" class="primary">Render these words</button>
+      <div class="actions">
+        <button type="button" id="roundtableSpokenRender" class="primary">Render these words</button>
+        <button type="button" id="roundtableSpokenAsk" hidden>Draft a reply as the character</button>
+      </div>
     </section>
     <div class="actions">
       <button type="button" id="roundtableSpokenPlay" class="primary" hidden>Play this line</button>

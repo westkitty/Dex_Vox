@@ -23,10 +23,10 @@ const html='<script src="/boot.js"></script><main id="talkView"><audio id="playe
   '<select id="'+id("SpeakerA")+'"></select><select id="'+id("SpeakerB")+'"></select>'+
   '<select id="'+id("Limit")+'"><option>2</option></select><input type="checkbox" id="'+id("Approval")+'">'+
   ["Prepare","Record","Stop","Transcribe"].map(button).join("")+'<div id="'+id("Review")+'"><textarea id="'+id("Draft")+
-  '"></textarea>'+button("Render")+'</div>'+["Play","Interrupt","End"].map(button).join("")+
+  '"></textarea>'+button("Ask")+button("Render")+'</div>'+["Play","Interrupt","End"].map(button).join("")+
   '<p role="status" id="'+id("Status")+'"></p></details></main><script src="/spoken-roundtable.js"></script>';
 const calls=[],errors=[],rounds=new Map();
-let wrongDigest=false,expireNextStatus=false;
+let wrongDigest=false,expireNextStatus=false,replySupport=true,replyGate=null,wrongReplyGeneration=false;
 const server=createServer(async(req,res)=>{
   const send=(value,status=200,mime="application/json")=>{
     res.writeHead(status,{"Content-Type":mime,"Cache-Control":"no-store"});
@@ -37,7 +37,7 @@ const server=createServer(async(req,res)=>{
     if(req.url==="/boot.js")return send("window.voxLive={hasConversation:()=>false,isCalibrating:()=>false,isLegacyMicBusy:()=>false};",200,"text/javascript");
     if(["/capture.js","/spoken-roundtable.js"].includes(req.url))
       return send(readFileSync("cast_desk"+req.url),200,"text/javascript");
-    if(req.url==="/api/cast")return send({spoken_roundtable_available:true,cast:[{id:"one",name:"First Voice"},{id:"two",name:"Second Voice"}]});
+    if(req.url==="/api/cast")return send({spoken_roundtable_available:true,spoken_roundtable_replies_available:replySupport,cast:[{id:"one",name:"First Voice"},{id:"two",name:"Second Voice"}]});
     if(!req.url.startsWith("/api/spoken-roundtable/"))return send({},404);
     assert.equal(req.headers["x-dex-vox"],"desk");
     const action=req.url.split("/").at(-1);
@@ -59,9 +59,19 @@ const server=createServer(async(req,res)=>{
       assert(pcm.length>=8320&&pcm.length<=256000&&pcm.some(b=>b!==0));
       r.generation++;r.state="review";return send({...r,text:"Fixture cue, before edit."});
     }
-    if(action==="render"){
+    if(action==="draft-reply"){
       assert.equal(r.state,"review");assert.equal(body.generation,r.generation);
       assert.equal(body.text,"Reviewed fixture cue.");
+      assert.deepEqual(Object.keys(body).sort(),["generation","round","text"]);
+      const result={...r,text:"Fixture character reply, before edit."};
+      if(wrongReplyGeneration){wrongReplyGeneration=false;result.generation++;}
+      const hold=replyGate;replyGate=null;
+      if(hold){hold.arrive();await hold.wait;}
+      return send(result);
+    }
+    if(action==="render"){
+      assert.equal(r.state,"review");assert.equal(body.generation,r.generation);
+      assert(["Reviewed fixture cue.","Corrected fixture character reply."].includes(body.text));
       r.state="output_ready";return send(r);
     }
     if(action==="claim"){
@@ -137,7 +147,7 @@ const server=createServer(async(req,res)=>{
       await say("Next: First Voice");
       assert(await page.evaluate(()=>spokenProof.streams.every(s=>s.getTracks().every(t=>t.readyState==="ended"))));
     }
-    async function recordReview(){
+    async function recordDraft(){
       await act("Record").press("Enter");
       await say("Microphone on for one cue");
       // The live worklet needs at least 260 ms of real browser capture.
@@ -149,8 +159,12 @@ const server=createServer(async(req,res)=>{
       assert.equal(calls.slice(previous).filter(row=>row[0]==="cue").length,1);
       assert.equal(await act("Draft").inputValue(),"Fixture cue, before edit.");
       await act("Draft").fill("Reviewed fixture cue.");
+    }
+    async function renderReviewed(){
       await act("Render").press("Enter");await act("Play").waitFor();
     }
+    async function recordReview(){await recordDraft();await renderReviewed();}
+    const allAudio=()=>page.evaluate(()=>[spokenProof.starts,spokenProof.capture]);
     await start();await recordReview();
     assert.equal(await page.evaluate(()=>spokenProof.starts),0,"nothing plays after rendering");
     await act("Play").press("Enter");await say("Playing First Voice");
@@ -191,8 +205,62 @@ const server=createServer(async(req,res)=>{
     assert.equal(await page.evaluate(()=>spokenProof.worklets),workletsBefore,
       "a late grant cannot create a PCM worklet after the short capture permit expires");
     assert(await page.evaluate(()=>spokenProof.streams.every(s=>s.getTracks().every(t=>t.readyState==="ended"))));
+
+    // Reply drafting is optional, keeps a reviewed prompt pending, and has no
+    // side effects until separate explicit actions after its editable receipt.
+    await start();await recordDraft();
+    assert.equal(calls.filter(row=>row[0]==="draft-reply").length,0);
+    const beforeAudio=await allAudio(), beforeDraft=calls.length;
+    await act("Ask").press("Enter");await say("Generated reply draft for First Voice");
+    assert.deepEqual(calls.slice(beforeDraft).map(row=>row[0]),["draft-reply"]);
+    assert.deepEqual(await allAudio(),beforeAudio);
+    assert.equal(await act("Draft").inputValue(),"Fixture character reply, before edit.");
+    assert(await act("Ask").isHidden(),"no re-drafting an already generated reply for this cue");
+    assert(await act("Play").isHidden());
+    await act("Draft").fill("Corrected fixture character reply.");
+    await renderReviewed();
+    assert.deepEqual(await allAudio(),beforeAudio,"approved render still cannot play automatically");
+    await act("Play").press("Enter");await say("Next: Second Voice");
+    assert.equal((await allAudio())[0],beforeAudio[0]+1);
+
+    await recordDraft();
+    let release,arrive;
+    const wait=new Promise(r=>release=r), held=new Promise(r=>arrive=r);
+    replyGate={wait,arrive};
+    try{
+      await act("Ask").press("Enter");
+      const pending=AbortSignal.timeout(7500);
+      await Promise.race([held,new Promise((_,reject)=>pending.addEventListener("abort",
+        ()=>reject(Error("Synthetic reply request did not arrive.")),{once:true}))]);
+      await say("Drafting one reply");
+      assert(await act("Render").isDisabled());
+      assert(await act("Draft").evaluate(e=>e.readOnly));
+      assert(await act("Play").isHidden());
+      const beforeStop=calls.length;
+      await act("Interrupt").press("Enter");await say("round was closed");
+      assert.equal(await act("Draft").inputValue(),"");
+      assert.deepEqual(calls.slice(beforeStop).map(row=>row[0]),["close"]);
+      await start();await recordDraft();
+      release();
+      assert.equal(await act("Draft").inputValue(),"Reviewed fixture cue.","a stopped reply cannot populate another round");
+      assert(await act("Play").isHidden());
+      wrongReplyGeneration=true;
+      const invalid=calls.length;
+      await act("Ask").press("Enter");await say("did not confirm this cue");
+      assert.deepEqual(calls.slice(invalid).map(row=>row[0]),["draft-reply","close"]);
+      assert.equal(await act("Draft").inputValue(),"");
+    }finally{release();}
+
+    // Discovery is explicit. With no capability advertisement the reviewed cue
+    // can still be rendered manually, and no Ask action appears.
+    replySupport=false;
+    await page.reload();await summary.waitFor();await summary.press("Enter");
+    await start();await recordDraft();
+    assert(await act("Ask").isHidden());
+    assert.equal(calls.filter(row=>row[0]==="draft-reply").length,3);
+    await act("End").press("Enter");await say("Spoken round ended.");
     assert.deepEqual(errors,[]);
-    console.log("PASS: explicit synthetic cue/edited render, checked WAV, one output, local Interrupt/drain, exact completion, late/expired capture teardown, host recheck before capture, and no playback on checksum mismatch.");
+    console.log("PASS: explicit synthetic cue/edited render, checked WAV, one output, local Interrupt/drain, exact completion, late/expired capture teardown, host recheck before capture, and no playback on checksum mismatch; manual model draft, separate editing/render/Play, no stale reply or hidden-capability request.");
   }finally{
     await browser.close();
     await new Promise(resolve=>server.close(resolve));
