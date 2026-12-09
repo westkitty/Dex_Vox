@@ -31,3 +31,20 @@ A metadata “ready” result is not voice likeness. A synthetic or file-fed bro
 - The manual spoken pilot now holds the shared foreground lane while an operator records a bounded cue, reviews what the recognizer heard, then renders and explicitly plays it in one of two distinct approved voices. Nothing auto-advances until exact playback acknowledgement; Interrupt invalidates the current cue. The cue can be read as written, or the selected character can draft a single response on explicit request with the paired local model; the response can be edited before a separate Render and Play. No conversation history is supplied to the draft or written by this path, and Dex Vox does not write the cue or playback clip to its scenes. The existing exact-voice rendering service retains its existing artifact policy. The synthetic browser fixture is not physical device acceptance.
 - The one-way call-send pilot adds an explicit BlackHole 2ch route for a reviewed English-to-Spanish phrase. The preview and call send use separate outputs; the pilot does not open, configure or receive audio from the call app. Physical device routing and the reverse direction remain open. See the [call-send guide](ONE-WAY-CALL-TRANSLATION.md).
 - The separate return pilot lets the operator arm and record one consented Spanish phrase from an explicitly named BlackHole 2ch input, then review and play English only on distinct named physical headphones. The single installed bus cannot send and receive simultaneously; actual meeting audio and participant consent are not proved by fixtures.
+
+### Re-run the paired text-only proof
+
+With the installed Dex Vox app open on the MacBook, from its verified checkout:
+
+```sh
+python3 -m scripts.voice_paired_text_smoke --build "$(git rev-parse HEAD)"
+```
+
+Only run this when it is appropriate to generate one neutral test reply on the
+paired host. The check requires a single SSH listener on the app's loopback port
+and the exact non-fixture release. It skips a busy host, verifies the
+already-installed default model and private text-only mode, sends one neutral
+message, then closes only its own session. Success is a reply through the tunnel
+without audio, not a physical microphone or playback test. It prints no reply,
+session token, audio, or model name. Failure does not change models or resend the
+message.
