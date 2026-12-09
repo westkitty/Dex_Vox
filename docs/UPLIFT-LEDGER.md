@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **34 verified**, **43 implemented with acceptance still open**, **3 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **35 verified**, **42 implemented with acceptance still open**, **3 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -48,7 +48,7 @@ Current source tally: **34 verified**, **43 implemented with acceptance still op
 | E19 | Bidirectional translation conversation | pending | Explicit languages; verify ASR/translation/TTS support; disabled until proven |
 | E20 | Versioned diagnostics | implemented | Build SHA and diagnostic schema in /api/health and live diagnostics. |
 | 41 | Character response length, initiative, cadence policies | implemented | Validated per-character reply style; Standard unchanged and opt-in styles bound replies. Browser persistence and fixture policy enforcement pass; human likeness/cadence remains open. |
-| 42 | Alternate replies | implemented | One optional alternative for the last no-history text reply. Keep/discard changes only this view; local engine and browser fixtures confirm cancellation, handoff and no carryover. History-enabled branching remains open. |
+| 42 | Alternate replies | verified | One alternate to the latest text turn reuses the preceding context. Engine and Chromium fixtures confirm only the chosen reply carries forward or can be bookmarked. No-history view retains neither for future context; voice branching is not enabled. |
 | 43 | Hold/resume conversation | verified | Chromium fixture proves immediate track stop, explicit reacquisition, focus and ending on hold. Unit tests preserve acknowledged context, reject new input while held, and refuse a changed voice on resume. Physical mic remains unverified. |
 | 44 | Replay last reply | verified | Brave fixture verifies replay of identical acknowledged audio buffers, no new inference or ACK, local interruption, and disposal on End. Hardware not certified. |
 | 45 | Editable recognition confirmation | verified | Chromium and unit fixtures prove opt-in transcript edits are confirmed before generation, discard sends nothing, and stale confirmations fail. Physical recognition quality unverified. |
@@ -56,7 +56,7 @@ Current source tally: **34 verified**, **43 implemented with acceptance still op
 | 47 | Character comparison arena | verified | Same cue, exact installed local model and standardized response settings for independent private text turns. Browser and engine fixtures verify randomized A/B, choice-to-reveal attribution, and stale-pair rejection. Real character quality remains a listening/reading judgment. |
 | 48 | Canon boundary checks | implemented | Optional local owner-only checklist flags required, avoided and review phrases without retaining text or claiming semantic fidelity. Unit and CLI fixtures pass; in-app and owner-canon acceptance remain open. |
 | 49 | Situational character modes | implemented | One-conversation Reflect, Challenge and Practice guidance yields to owner instructions and privacy. Prompt and local browser fixtures confirm neutral default, mode reset and no voice substitution. Real response quality unverified. |
-| 50 | Signature performance library | implemented | Local CLI stores owner-reviewed existing imported takes as private references to exact WAV and character revision. Shared/synthetic/stale sources refused. In-app playback and owner acceptance remain open. |
+| 50 | Signature performance library | implemented | Recording Desk picks by name, plays an exact imported take, and requires a fresh listening confirmation before saving its private SHA/revision reference. Browser and local fixtures verify playback and save; real-recording acceptance remains open. |
 | 51 | Multi-scene productions | verified | Ordered production groups preserve existing scenes and takes; browser create/reorder/reopen/delete and exact read-only group chapter export/resume pass using fixtures. |
 | 52 | Nondestructive scene editing | verified | Chromium 390px and SQLite fixtures exercise reorder, script-only duplicate, revise, removal, one-step undo, stale revisions, render guards, and preserved takes. |
 | 53 | Audio finishing | verified | Immutable originals, browser trim revision invalidation, exact WAV frame counts and independent finished timing verified by timeline browser suite. |
@@ -74,7 +74,7 @@ Current source tally: **34 verified**, **43 implemented with acceptance still op
 | 65 | Semantic end-of-turn detection | implemented | Offline synthetic comparison finds both preserved and cut-off pauses using partial text. Prototype not enabled; requires streaming ASR and physical timing evidence. |
 | 66 | False-interruption classification | implemented | Offline sustained-speech prototype cut synthetic false trips from 3 to 1 but added 60 ms on clear interruptions and missed short speech. Not enabled; requires physical and echo/replay proof. |
 | 67 | Explicit character handoff protocol | verified | Chromium waits out old poll, voice readiness, pending capture and text responses; selecting a different cast slot ends old audio, does not start capture, and retains exact voice approval. Physical equipment and any LiveKit migration remain separate. |
-| 68 | Incremental speech recognition | pending | WhisperLiveKit; optional Big Mac MLX adapter, compare existing ASR benchmark |
+| 68 | Incremental speech recognition | pending | Pinned local MLX source and cancellation probe available; cancelled async task does not stop decoder compute. Offline process quiescence and exact-installed-model quality/latency proof still required. |
 | 69 | Tentative/final live captions | implemented | Portable reducer and fixtures discard obsolete actor/turn partials and require explicit final confirmation. Not yet wired to live ASR or a caption surface. |
 | 70 | Character ASR vocabulary | implemented | Explicit local MLX option borrows only the selected character’s written pronunciation terms, always requires speech review, and preserves ordinary defaults. Real names and accuracy benchmarking still pending. |
 | 71 | Optional speaker diarization | pending | WhisperLiveKit; test accuracy/resource cost; explicit consent and opt-in |
