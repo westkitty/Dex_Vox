@@ -7,6 +7,10 @@
   const start = $("signaturePlay"), stop = $("signatureStop"), save = $("signatureSave"), saved = $("signatureSaved");
   const statusText = value => {status.textContent = value;};
   const api = (action, body, signal) => request("/api/signature/" + action, body, signal);
+  const validTicket = value => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+  function cancelTicket(value) {
+    if (validTicket(value)) api("cancel", {ticket:value}, AbortSignal.timeout(2500)).catch(() => {});
+  }
   let epoch = 0, controller, revision, candidates = [], ticket, pin, mediaURL;
   let reviewComplete = false, ownerChecked = false, playingKind = null;
 
@@ -22,7 +26,7 @@
     if (mediaURL) URL.revokeObjectURL(mediaURL);
     mediaURL = null;
     start.disabled = !take.value;
-    if (previous) api("cancel", {ticket:previous}, AbortSignal.timeout(2500)).catch(() => {});
+    cancelTicket(previous);
     return epoch;
   }
   function tracked() {
@@ -129,11 +133,15 @@
     playingKind = "candidate"; start.disabled = true; stop.hidden = false;
     statusText("Loading the exact original take…");
     try {
-      const result = await api("preview",pin,tracked());
+      // A preview can already have issued a host ticket when the view retires.
+      // Keep this bounded response readable so a stale ticket can be canceled
+      // without decoding its audio or making it eligible for review.
+      const result = await api("preview",pin,AbortSignal.timeout(10000));
       if (!current(stamp)) {
-        api("cancel",{ticket:result.ticket},AbortSignal.timeout(2500)).catch(() => {});
+        cancelTicket(result.ticket);
         return;
       }
+      if (!validTicket(result.ticket)) throw Error("The exact listening review could not be confirmed.");
       ticket = result.ticket;
       if (await attach(result,pin.sha256,stamp) && !reviewComplete) statusText("Playing the exact take. Listen to the end.");
     } catch (error) {
