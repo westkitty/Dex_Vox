@@ -230,6 +230,7 @@ jobs:
           node tests/wording_browser.cjs
           node tests/scene_wording_browser.cjs
           node tests/wording_followthrough_browser.cjs
+          node tests/pronunciation_saved_rules_browser.cjs
           node tests/scene_edit_browser.cjs
           node tests/timeline_browser.cjs
           node tests/production_groups_browser.cjs
