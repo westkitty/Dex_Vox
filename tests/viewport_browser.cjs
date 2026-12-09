@@ -67,6 +67,9 @@ async function chamberLayout(page,width){
     };
   });
   assert(layout.stageFirst&&layout.stageHasReview&&layout.routeInSettings);
+  assert.equal(await page.locator("#chamberSettings").innerText(),"Quick Settings");
+  assert(await page.locator("#callTranscript").isHidden(),"Dialogue is not shown before a call.");
+  assert(await page.locator("#liveWaveform").isHidden(),"No waveform claims activity before a call.");
   for(const card of [layout.identity,layout.status,layout.text]){
     assert(card.left>=layout.stage.left&&card.right<=layout.stage.right,
       "The character, status and text conversation stay with the speaker.");
@@ -115,6 +118,59 @@ async function chamberLayout(page,width){
     if(process.env.EVIDENCE_DIR)await page.screenshot({path:process.env.EVIDENCE_DIR+"/after-1440-expanded.png",fullPage:true});
     await page.locator("#liveSettings > summary").press("Enter");
     console.log("PASS: left speaker/right settings, mobile speaker-first and independent desktop positioning.");
+    for(const width of [390,1440]){
+      await page.setViewportSize({width,height:900});
+      // Supply only the documented view-state contract. The actual mic, speaker
+      // attribution and cleanup are exercised by the live browser fixture.
+      await page.evaluate(()=>{
+        const $=id=>document.getElementById(id);
+        $("talkView").dataset.conversation="voice";
+        $("callTranscript").hidden=false;
+        $("liveWaveform").removeAttribute("hidden");
+        $("callTranscriptEmpty").hidden=true;
+        $("liveMute").hidden=false;
+        $("liveEnd").hidden=false;
+        $("voiceTransport").dataset.active="";
+        const line=(name,text)=>{
+          const row=document.createElement("li"),speaker=document.createElement("strong"),copy=document.createElement("p");
+          speaker.textContent=name;copy.textContent=text;row.append(speaker,copy);return row;
+        };
+        $("callTranscriptEntries").replaceChildren(
+          line("You","The visible transcript is only a fixture."),
+          line("DexGPT","SeparateDialogueLane ".repeat(15).trim()+ "X".repeat(65))
+        );
+      });
+      assert(await page.locator("#chamberSettings").isHidden());
+      assert(await page.locator("#callTranscript").isVisible());
+      await fit(page,width+"px active stage",
+        ["#liveIdentity","#liveStatus","#liveWaveform","#liveMute","#liveEnd","#callTranscriptEntries"]);
+      const geometry=await page.evaluate(()=>{
+        const box=selector=>document.querySelector(selector).getBoundingClientRect();
+        const stage=box(".channel-work"),title=box("#liveIdentity"),
+          mark=box(".channel-art"),wave=box("#liveWaveform"),
+          script=box("#callTranscript"),stop=box("#liveEnd");
+        return {
+          centered:Math.abs((title.left+title.right)-(stage.left+stage.right))<2&&
+            Math.abs((mark.left+mark.right)-(stage.left+stage.right))<2,
+          high:title.top-stage.top<180&&mark.top<title.top,
+          waveformUnderName:title.bottom<=wave.top,
+          right:stage.right<=script.left,
+          below:script.top>=stage.bottom,
+          stopFits:stop.left>=stage.left&&stop.right<=stage.right,
+        };
+      });
+      assert(geometry.centered&&geometry.high&&geometry.waveformUnderName&&geometry.stopFits);
+      assert(width>768?geometry.right:geometry.below,"Dialogue follows the stage visually.");
+      if(process.env.EVIDENCE_DIR)await page.screenshot({path:process.env.EVIDENCE_DIR+"/active-"+width+".png",fullPage:true});
+      await page.evaluate(()=>{
+        const $=id=>document.getElementById(id);
+        delete $("talkView").dataset.conversation;delete $("voiceTransport").dataset.active;
+        $("callTranscriptEntries").replaceChildren();
+        for(const id of ["callTranscript","liveMute","liveEnd","liveWaveform"])$(id).setAttribute("hidden","");
+        $("callTranscriptEmpty").hidden=false;
+      });
+    }
+    console.log("PASS: active conversation layout replaces settings with the dialogue pane, with centered character and readable waveform and controls.");
     console.log("PASS: named workspace targets and mast height ("+mastHeights.join(", ")+").");
     await page.locator("#quietDisplay").check();
     assert.equal(await page.locator(".channel-art").isVisible(),false);

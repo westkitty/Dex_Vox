@@ -22,8 +22,11 @@ async function pinned(page, label, target) {
       active:bar.hasAttribute("data-active"), barTop:rect.top,
       interrupt:measure("liveInterrupt"), end:measure("liveEnd")};
   }, target);
-  assert(geometry.active && geometry.max >= 100 && geometry.scrollY > 0,
-    `${label}: test did not reach an active, scrolled conversation: ${JSON.stringify(geometry)}`);
+  assert(geometry.active, `${label}: transport is not active: ${JSON.stringify(geometry)}`);
+  if(geometry.max>=100)assert(geometry.scrollY>0, `${label}: expected to scroll the page.`);
+  // The right-hand dialogue now scrolls independently. With a short exchange
+  // the desktop page may not need to scroll at all; safety controls must still
+  // be visible and clickable at every reachable outer-page position.
   assert(geometry.scrollWidth <= geometry.width, `${label}: horizontal overflow`);
   for (const name of ["interrupt", "end"]) {
     const control = geometry[name];

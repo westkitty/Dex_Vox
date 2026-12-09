@@ -89,7 +89,6 @@
     <button type="button" id="enterFocus">Focus mode</button>
     <button type="button" id="exitFocus" aria-describedby="focusHint" aria-keyshortcuts="Escape" hidden>Exit focus mode</button>
   </div>
-  <div class="channel-actions" id="voiceTransport" role="region" aria-label="Conversation controls"><button id="liveStart" class="primary" aria-describedby="liveStatus" disabled>Start conversation</button><button id="openLiveText" type="button" disabled>Chat by text</button><button id="openVoiceShelf" type="button" aria-describedby="liveStatus" hidden>Set up voice</button><button id="liveFinishTurn" hidden>Finish turn</button><button id="liveHold" type="button" hidden>Hold conversation</button><button id="liveResume" type="button" hidden>Resume microphone</button><button id="liveReplay" type="button" hidden>Replay last reply</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button><span id="focusMicState" aria-hidden="true" hidden>Mic off</span></div>
   <div class="chamber">
     <div class="channel-work">
       <section class="channel" aria-label="Live conversation" data-phase="Mic off">
@@ -102,6 +101,9 @@
         </div>
         <div class="channel-copy"><h3 id="liveIdentity">Choose a character</h3>
          <p id="liveStatus" role="status" aria-live="polite" data-phase="Mic off">Mic off. Start when you’re ready.</p>
+         <svg id="liveWaveform" viewBox="0 0 320 44" aria-hidden="true" hidden>
+           <polyline id="liveWaveformLine" points="0,22 320,22"/>
+         </svg>
          <section id="liveCaptionDraft" aria-labelledby="liveCaptionTitle" hidden>
            <h4 id="liveCaptionTitle">Draft caption</h4>
            <p id="liveCaptionText" class="hint"></p>
@@ -112,6 +114,19 @@
          </div>
         </div>
       </section>
+      <div class="channel-actions" id="voiceTransport" role="region" aria-label="Conversation controls">
+        <button id="liveStart" class="primary" aria-describedby="liveStatus" disabled>Start conversation</button>
+        <button id="openLiveText" type="button" disabled>Chat by text</button>
+        <button id="openVoiceShelf" type="button" aria-describedby="liveStatus" hidden>Set up voice</button>
+        <button id="liveMute" type="button" aria-pressed="false" hidden>Mute microphone</button>
+        <button id="liveFinishTurn" hidden>Finish turn</button>
+        <button id="liveHold" type="button" hidden>Hold conversation</button>
+        <button id="liveResume" type="button" hidden>Resume microphone</button>
+        <button id="liveReplay" type="button" hidden>Replay last reply</button>
+        <button id="liveInterrupt" hidden>Interrupt</button>
+        <button id="liveEnd" class="danger" hidden>End conversation</button>
+        <span id="focusMicState" aria-hidden="true" hidden>Mic off</span>
+      </div>
       <form id="speechReview" class="secondary" hidden>
         <label class="full">Review what Dex Vox heard
           <textarea id="speechReviewText" maxlength="700" required></textarea>
@@ -124,99 +139,107 @@
       </form>
       <div id="textConversation"></div>
     </div>
-    <section class="castChoice" aria-labelledby="chamberSettings">
-      <h3 id="chamberSettings">Settings</h3>
-      <details id="characterPicker">
-        <summary>Character: <span id="selectedCharacter">Loading cast…</span></summary>
-        <p class="hint" id="characterHandoffHint">Choosing a different character ends the current conversation. The microphone stays off until you start again.</p>
-        <div id="characterOptions" role="group" aria-label="Choose a character" aria-describedby="characterHandoffHint"></div>
-      </details>
-      <p id="liveVoice"></p>
-      <details class="privacy" id="serviceReadiness"><summary>Check local services</summary>
-        <dl id="serviceResults" class="service-readout" aria-live="polite"></dl><p id="serviceLimits" class="hint" hidden></p><button type="button" id="serviceRefresh">Refresh checks</button>
-      </details><p id="liveVoiceSource"></p><p id="runtimeRequirements" class="hint" role="status"></p>
+    <div class="chamber-side">
+      <section class="castChoice" aria-labelledby="chamberSettings">
+        <h3 id="chamberSettings">Quick Settings</h3>
+        <details id="characterPicker">
+          <summary>Character: <span id="selectedCharacter">Loading cast…</span></summary>
+          <p class="hint" id="characterHandoffHint">Choosing a different character ends the current conversation. The microphone stays off until you start again.</p>
+          <div id="characterOptions" role="group" aria-label="Choose a character" aria-describedby="characterHandoffHint"></div>
+        </details>
+        <p id="liveVoice"></p>
+        <details class="privacy" id="serviceReadiness"><summary>Check local services</summary>
+          <dl id="serviceResults" class="service-readout" aria-live="polite"></dl><p id="serviceLimits" class="hint" hidden></p><button type="button" id="serviceRefresh">Refresh checks</button>
+        </details><p id="liveVoiceSource"></p><p id="runtimeRequirements" class="hint" role="status"></p>
 
-      <details class="privacy" id="modelSettings">
-        <summary>Conversation model</summary>
-        <div id="modelControls" class="live-settings"></div>
-      </details>
-      <button id="spokenOpen" type="button" aria-haspopup="dialog">Translate spoken turn</button>
-      <details class="privacy" id="translateTextPanel">
-        <summary>Translate text</summary>
-        <p class="hint">English and Spanish, text only. The text you submit goes to the configured local model. Check the draft before using it.</p>
-        <form class="live-settings" id="translationForm" autocomplete="off" hidden>
-          <label for="translationDirection">Translation direction</label>
-          <select id="translationDirection" required>
-            <option value="">Choose a direction</option>
-            <option value="en-es">English to Spanish</option>
-            <option value="es-en">Spanish to English</option>
-          </select>
-          <label class="full" for="translationInput">Text to translate
-            <textarea id="translationInput" dir="auto" autocomplete="off" spellcheck="false" maxlength="800" rows="3" required aria-describedby="translationLimit"></textarea>
-          </label>
-          <p class="hint" id="translationLimit">Up to 400 characters.</p>
-          <div class="actions">
-            <button class="primary" id="translationSubmit" type="submit" disabled>Translate</button>
-            <button type="button" id="translationStop" hidden>Clear text</button>
-          </div>
-        </form>
-        <p class="hint" id="translationStatus" role="status"></p>
-        <label class="full" id="translationDraft" for="translationOutput" hidden>Draft translation
-          <textarea id="translationOutput" dir="auto" rows="3" readonly></textarea>
-        </label>
-      </details>
-      <label class="headphone"><input id="quietDisplay" type="checkbox">Migraine mode</label>
-      <label class="headphone"><input id="liveHeadphones" type="checkbox">I’m using headphones</label>
-      <p class="hint">Headphones let you interrupt by speaking. On speakers, use the Interrupt button to avoid echo.</p>
-      <details class="privacy" id="liveSettings">
-        <summary>Audio, conversation and privacy settings</summary>
-        <div class="live-settings">
-          <label><input id="reviewSpeech" type="checkbox"> Review what was heard before sending</label>
-          <div id="liveCaptionOption" hidden>
-            <label><input id="liveCaptionPreview" type="checkbox" autocomplete="off" aria-describedby="liveCaptionHelp"> Preview words while I speak</label>
-            <p id="liveCaptionHelp" class="hint">Only in private conversations with spelling hints off. Nothing is sent to the character until you review the final text.</p>
-          </div>
-          <label for="liveTurnEnd">Wait after speaking</label>
-          <select id="liveTurnEnd" aria-describedby="liveTurnEndHint"><option value="300">Quick · 0.3 s</option><option value="560" selected>Balanced · 0.56 s</option><option value="1000">Relaxed · 1 s</option><option value="adaptive">Adaptive · experimental</option></select>
-          <p id="liveTurnEndHint" class="hint">Adaptive allows 0.64 to 1 second of silence, based on pauses in the current turn. Balanced is the default. You can always finish a turn manually.</p>
-          <label for="liveMicDevice">Microphone</label>
-          <select id="liveMicDevice" aria-describedby="liveDeviceHint"><option value="">System default</option></select>
-          <section id="inputCheck" aria-labelledby="inputCheckHeading">
-            <h3 id="inputCheckHeading">Check microphone levels</h3>
-            <p class="hint" id="inputCheckHint">Stay quiet, then speak when prompted. This tab measures your microphone for four seconds. No audio is sent, saved, or played.</p>
+        <details class="privacy" id="modelSettings">
+          <summary>Conversation model</summary>
+          <div id="modelControls" class="live-settings"></div>
+        </details>
+        <button id="spokenOpen" type="button" aria-haspopup="dialog">Translate spoken turn</button>
+        <details class="privacy" id="translateTextPanel">
+          <summary>Translate text</summary>
+          <p class="hint">English and Spanish, text only. The text you submit goes to the configured local model. Check the draft before using it.</p>
+          <form class="live-settings" id="translationForm" autocomplete="off" hidden>
+            <label for="translationDirection">Translation direction</label>
+            <select id="translationDirection" required>
+              <option value="">Choose a direction</option>
+              <option value="en-es">English to Spanish</option>
+              <option value="es-en">Spanish to English</option>
+            </select>
+            <label class="full" for="translationInput">Text to translate
+              <textarea id="translationInput" dir="auto" autocomplete="off" spellcheck="false" maxlength="800" rows="3" required aria-describedby="translationLimit"></textarea>
+            </label>
+            <p class="hint" id="translationLimit">Up to 400 characters.</p>
             <div class="actions">
-              <button type="button" id="startInputCheck" aria-describedby="inputCheckHint">Check microphone</button>
-              <button type="button" id="cancelInputCheck" hidden>Cancel check</button>
+              <button class="primary" id="translationSubmit" type="submit" disabled>Translate</button>
+              <button type="button" id="translationStop" hidden>Clear text</button>
             </div>
-            <p class="hint" id="inputCheckStatus" role="status"></p>
-            <dl class="service-readout" id="inputCheckResults" hidden>
-              <dt>Background level</dt><dd id="inputQuiet"></dd>
-              <dt>Speech level</dt><dd id="inputSpeech"></dd>
-              <dt>Peak level</dt><dd id="inputPeak"></dd>
-              <dt>Full-scale samples</dt><dd id="inputClip"></dd>
-            </dl>
-            <p class="hint" id="inputCheckScale" hidden>Levels are measured after browser audio processing.</p>
-          </section>
-          <label for="liveOutputDevice">Playback</label>
-          <select id="liveOutputDevice" aria-describedby="liveDeviceHint"><option value="">System default</option></select>
-          <p class="hint" id="liveDeviceHint" role="status" aria-atomic="true">Device names may appear only after microphone permission. If audio disconnects, pick a device and start again.</p>
-          <button id="liveUseDefaultRoutes" type="button" hidden>Use System default for disconnected devices</button>
-          <details class="privacy" id="echoDiagnostics">
-            <summary>Microphone processing</summary>
-            <p class="hint" id="echoEvidence" role="status">Not checked. Start a conversation or use Check microphone to see what your browser reports.</p>
-            <dl class="service-readout" id="echoSettings" hidden>
-              <dt>Echo cancellation</dt><dd id="echoSetting"></dd>
-              <dt>Noise suppression</dt><dd id="noiseSetting"></dd>
-              <dt>Automatic gain control</dt><dd id="gainSetting"></dd>
-            </dl>
-            <p class="hint">These settings don’t measure how much echo is in the room.</p>
-            <p class="hint" id="echoHeadphones"></p>
-          </details>
-          <div id="liveAdvancedSettings"></div>
-        </div>
-        <p class="hint">Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips. An unavailable assigned voice is never silently replaced.</p>
-      </details>
-    </section>
+          </form>
+          <p class="hint" id="translationStatus" role="status"></p>
+          <label class="full" id="translationDraft" for="translationOutput" hidden>Draft translation
+            <textarea id="translationOutput" dir="auto" rows="3" readonly></textarea>
+          </label>
+        </details>
+        <label class="headphone"><input id="quietDisplay" type="checkbox">Migraine mode</label>
+        <label class="headphone"><input id="liveHeadphones" type="checkbox">I’m using headphones</label>
+        <p class="hint">Headphones let you interrupt by speaking. On speakers, use the Interrupt button to avoid echo.</p>
+        <details class="privacy" id="liveSettings">
+          <summary>Audio, conversation and privacy settings</summary>
+          <div class="live-settings">
+            <label><input id="reviewSpeech" type="checkbox"> Review what was heard before sending</label>
+            <div id="liveCaptionOption" hidden>
+              <label><input id="liveCaptionPreview" type="checkbox" autocomplete="off" aria-describedby="liveCaptionHelp"> Preview words while I speak</label>
+              <p id="liveCaptionHelp" class="hint">Only in private conversations with spelling hints off. Nothing is sent to the character until you review the final text.</p>
+            </div>
+            <label for="liveTurnEnd">Wait after speaking</label>
+            <select id="liveTurnEnd" aria-describedby="liveTurnEndHint"><option value="300">Quick · 0.3 s</option><option value="560" selected>Balanced · 0.56 s</option><option value="1000">Relaxed · 1 s</option><option value="adaptive">Adaptive · experimental</option></select>
+            <p id="liveTurnEndHint" class="hint">Adaptive allows 0.64 to 1 second of silence, based on pauses in the current turn. Balanced is the default. You can always finish a turn manually.</p>
+            <label for="liveMicDevice">Microphone</label>
+            <select id="liveMicDevice" aria-describedby="liveDeviceHint"><option value="">System default</option></select>
+            <section id="inputCheck" aria-labelledby="inputCheckHeading">
+              <h3 id="inputCheckHeading">Check microphone levels</h3>
+              <p class="hint" id="inputCheckHint">Stay quiet, then speak when prompted. This tab measures your microphone for four seconds. No audio is sent, saved, or played.</p>
+              <div class="actions">
+                <button type="button" id="startInputCheck" aria-describedby="inputCheckHint">Check microphone</button>
+                <button type="button" id="cancelInputCheck" hidden>Cancel check</button>
+              </div>
+              <p class="hint" id="inputCheckStatus" role="status"></p>
+              <dl class="service-readout" id="inputCheckResults" hidden>
+                <dt>Background level</dt><dd id="inputQuiet"></dd>
+                <dt>Speech level</dt><dd id="inputSpeech"></dd>
+                <dt>Peak level</dt><dd id="inputPeak"></dd>
+                <dt>Full-scale samples</dt><dd id="inputClip"></dd>
+              </dl>
+              <p class="hint" id="inputCheckScale" hidden>Levels are measured after browser audio processing.</p>
+            </section>
+            <label for="liveOutputDevice">Playback</label>
+            <select id="liveOutputDevice" aria-describedby="liveDeviceHint"><option value="">System default</option></select>
+            <p class="hint" id="liveDeviceHint" role="status" aria-atomic="true">Device names may appear only after microphone permission. If audio disconnects, pick a device and start again.</p>
+            <button id="liveUseDefaultRoutes" type="button" hidden>Use System default for disconnected devices</button>
+            <details class="privacy" id="echoDiagnostics">
+              <summary>Microphone processing</summary>
+              <p class="hint" id="echoEvidence" role="status">Not checked. Start a conversation or use Check microphone to see what your browser reports.</p>
+              <dl class="service-readout" id="echoSettings" hidden>
+                <dt>Echo cancellation</dt><dd id="echoSetting"></dd>
+                <dt>Noise suppression</dt><dd id="noiseSetting"></dd>
+                <dt>Automatic gain control</dt><dd id="gainSetting"></dd>
+              </dl>
+              <p class="hint">These settings don’t measure how much echo is in the room.</p>
+              <p class="hint" id="echoHeadphones"></p>
+            </details>
+            <div id="liveAdvancedSettings"></div>
+          </div>
+          <p class="hint">Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips. An unavailable assigned voice is never silently replaced.</p>
+        </details>
+      </section>
+      <section id="callTranscript" aria-labelledby="callTranscriptHeading" hidden>
+        <h3 id="callTranscriptHeading">Dialogue</h3>
+        <p class="hint" id="callTranscriptEmpty">Dialogue appears here as it happens.</p>
+        <ol id="callTranscriptEntries" role="log" aria-label="Spoken dialogue" aria-live="polite" aria-relevant="additions" tabindex="0"></ol>
+        <div id="callTextTranscriptLog" role="log" aria-label="Typed dialogue" aria-live="polite" tabindex="0"></div>
+      </section>
+    </div>
   </div>
   <details class="secondary" id="directorMode">
     <summary>Director mode</summary>
