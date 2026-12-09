@@ -100,6 +100,13 @@
           <circle cx="62" cy="110" r="2" fill="currentColor"/><circle cx="558" cy="110" r="2" fill="currentColor"/><circle cx="310" cy="110" r="10" class="channel-core" fill="currentColor"/><circle cx="310" cy="110" r="18" stroke="currentColor"/>
          </svg>
         </div>
+        <div id="magistratePortrait" class="magistrate-portrait" aria-hidden="true" hidden>
+          <div class="magistrate-rig">
+            <img id="magistrateImage" alt="" width="1254" height="1254" decoding="async">
+            <div class="magistrate-lamp"></div>
+            <div class="magistrate-scan"></div>
+          </div>
+        </div>
         <div class="channel-copy"><h3 id="liveIdentity">Choose a character</h3>
          <p id="liveStatus" role="status" aria-live="polite" data-phase="Mic off">Mic off. Start when you’re ready.</p>
          <svg id="liveWaveform" viewBox="0 0 320 44" aria-hidden="true" hidden>
@@ -240,6 +247,11 @@
         <p class="hint" id="callTranscriptEmpty">Completed exchanges appear here and clear when you end.</p>
         <ol id="callTranscriptEntries" role="log" aria-label="Spoken dialogue" aria-live="polite" aria-relevant="additions" tabindex="0"></ol>
         <div id="callTextTranscriptLog" role="log" aria-label="Typed dialogue" aria-live="polite" tabindex="0"></div>
+        <div id="callRoundtableTranscript" hidden>
+          <p class="hint" id="callRoundtableEmpty">Lines appear here after they play. Drafts aren’t shown or saved.</p>
+          <ol id="callRoundtableEntries" role="log" aria-label="Spoken roundtable dialogue" aria-live="polite" aria-relevant="additions" tabindex="0"></ol>
+          <button type="button" id="callRoundtableClear" hidden>Clear round dialogue</button>
+        </div>
       </section>
     </div>
   </div>
@@ -277,7 +289,7 @@
   <details class="secondary" id="spokenRoundtable" hidden>
     <summary>Spoken roundtable</summary>
     <p>Take turns with two approved voices. Type a cue or record a short cue in English, then review it. Use those words as the line, or ask the character to draft a reply when a local model is available. Nothing plays until you choose Play.</p>
-    <p class="hint">The mic is off except while recording a cue. Dex Vox doesn’t keep a round transcript or add clips to your scenes.</p>
+    <p class="hint">The mic is off except while recording a cue. Played lines appear in this window only. Dex Vox doesn’t save the dialogue or add clips to your scenes.</p>
     <div class="actions">
       <label>First speaker <select id="roundtableSpokenSpeakerA"></select></label>
       <label>Second speaker <select id="roundtableSpokenSpeakerB"></select></label>

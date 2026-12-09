@@ -7,6 +7,28 @@
     ["SpeakerA","SpeakerB","Limit","Approval","Prepare","Record","Stop","Transcribe","Review","Draft","Render","Play","Interrupt","End","Status"].map(node);
   if(![a,b,limit,approval,prepare,record,stop,transcribe,review,draft,render,play,interrupt,end,status].every(Boolean))return;
   const ask=node("Ask"), typeCue=node("Type");
+  const lines=get("callRoundtableEntries"), empty=get("callRoundtableEmpty"), clear=get("callRoundtableClear");
+  function clearDialogue(){
+    lines?.replaceChildren();
+    if(empty)empty.hidden=false;
+    if(clear)clear.hidden=true;
+    if(view.dataset.conversation==="roundtable")live.chamberMode(null);
+  }
+  function markPlayed(line, count){
+    if(!lines||!line||lines.lastElementChild?.dataset.turn===String(count))return;
+    const follow=lines.scrollHeight-lines.scrollTop-lines.clientHeight<52;
+    const row=document.createElement("li"), name=document.createElement("strong"), words=document.createElement("p");
+    row.dataset.speaker=line.speaker;row.dataset.turn=String(count);
+    name.textContent=names.get(line.speaker)||"Character";
+    words.textContent=line.text;
+    row.append(name,words);lines.append(row);
+    if(empty)empty.hidden=true;
+    if(follow)lines.scrollTop=lines.scrollHeight;
+  }
+  clear?.addEventListener("click",()=>{
+    clearDialogue();
+    if(visible())(prepare.disabled?panel.querySelector("summary"):prepare)?.focus({preventScroll:true});
+  });
   const mic=get("liveMicDevice"), sink=get("liveOutputDevice"), ordinaryPlayer=get("player");
   if(!mic||!sink||!ordinaryPlayer)return;
   const MAX_SAMPLES=8*16000, MIN_SAMPLES=4160, WAV_LIMIT=4*1024*1024;
@@ -60,7 +82,7 @@
   function reportOwnership(){paint();live.refreshInputCheck?.();}
   function clearApproval(){approvedKey="";approval.checked=false;}
   function nextCue(s){
-    draft.value="";s.replyDrafted=false;
+    draft.value="";s.line=null;s.replyDrafted=false;
     const choice=typeCue?(canRecord()?"Type or record a cue when ready.":"Type a cue when ready."):"Record one cue when ready.";
     phase(s,"ready","Next: "+(names.get(s.next)||"the selected participant")+". Microphone off. "+choice);
   }
@@ -105,7 +127,7 @@
   }
   function clearTurn(s){
     s.operation?.abort();s.operation=null;
-    s.pcm=null;s.count=0;draft.value="";
+    s.pcm=null;s.count=0;s.line=null;draft.value="";
     return silence(s);
   }
   function newOp(s){s.operation?.abort();return s.operation=new AbortController();}
@@ -128,23 +150,28 @@
           }
         }catch{/* Still send terminal close. If ownership was ambiguous, retry below. */}
       }
-      const closingStates=new Set(["closed","draining"]);
+      // The host releases the lease on the final exact ACK and can return
+      // its cached complete receipt to a later close for the same round.
+      const closingStates=new Set(["closed","draining","complete"]);
       let reply=verify(job.s,await net(job.s,"close"),closingStates);
       const expires=performance.now()+8000;
       while(reply.state==="draining"&&performance.now()<expires){
         await delay(400);
         reply=verify(job.s,await net(job.s,"status",{},undefined,3500),closingStates);
       }
-      if(reply.state!=="closed"||!quiet)
+      const complete=reply.state==="complete"&&reply.generation===job.s.generation;
+      if((reply.state!=="closed"&&!complete)||!quiet)
         throw Error("The previous spoken round has not been confirmed closed.");
       if(retiring===job){retiring=null;message(job.text);reportOwnership();}
     }catch{
       if(retiring===job)message("Microphone and playback are off. Host cleanup wasn’t confirmed. Retry cleanup before another round.");
     }finally{job.pending=false;paint();}
   }
-  function closeRound(s,text="Spoken round ended. Microphone and playback are off."){
+  function closeRound(s,text="Spoken round ended. Microphone and playback are off.", keepDialogue=false){
     if(round!==s)return;
     round=null;clearApproval();
+    if(keepDialogue&&clear&&lines?.childElementCount)clear.hidden=false;
+    else clearDialogue();
     // Catch immediately, but never attest output drain when local close was uncertain.
     const quiet=clearTurn(s);quiet.catch(()=>{});
     const job=retiring={s,quiet,text,pending:false};
@@ -294,6 +321,7 @@
     const s=round,text=draft.value.trim();
     if(!s||!active(s)||s.phase!=="review"||!text||render.disabled||busyElsewhere())return;
     const op=newOp(s), generation=s.generation;
+    s.line={generation,speaker:s.next,text};
     draft.value="";
     phase(s,"rendering","Rendering with the assigned voice. No playback has started.");
     try{
@@ -331,7 +359,8 @@
   play.onclick=async()=>{
     const s=round;
     if(!s||!active(s)||s.phase!=="output_ready"||busyElsewhere())return;
-    const op=newOp(s), generation=s.generation;
+    const op=newOp(s), generation=s.generation, line=s.line;
+    if(line?.generation!==generation||line.speaker!==s.next){closeRound(s,"The rendered line no longer matches this cue.");return;}
     phase(s,"claiming","Checking the selected playback device before claiming this cue…");
     try{
       const audio=s.audio=new AudioContext();
@@ -374,8 +403,9 @@
           if(!current(s,op))return;
           if(done.generation!==generation||done.played!==s.played+1)throw Error("The paired host did not confirm completed playback.");
           s.mayOwnOutput=false;
+          markPlayed(line,done.played);
           s.played=done.played;s.next=done.next;s.lease=receiptRequested;
-          if(done.state==="complete")closeRound(s,"Spoken round complete. Microphone and playback are off.");
+          if(done.state==="complete")closeRound(s,"Spoken round complete. Microphone and playback are off.",true);
           else if(s.next)nextCue(s);
           else throw Error("The paired host did not confirm the next participant.");
         }catch(error){fail(s,op,error);}
@@ -432,6 +462,8 @@
       if(!current(s,op))return;
       turnState(s,r,new Set(["ready"]));
       if(r.next!==s.next)throw Error("The paired host did not confirm the selected speaking order.");
+      clearDialogue();
+      if(lines&&empty&&clear)live.chamberMode("roundtable");
       nextCue(s);(record.hidden&&typeCue?typeCue:record).focus({preventScroll:true});
     }catch(error){fail(s,op,error);}
   };
@@ -459,7 +491,7 @@
   draft.addEventListener("input",paint);
   const leave=()=>{
     if(round)closeRound(round);
-    else clearApproval();
+    else{clearApproval();clearDialogue();}
     draft.value="";paint();
   };
   const scope=new MutationObserver(records=>{
@@ -475,7 +507,11 @@
   window.addEventListener("vox:audio-routing",routeChanged);
   for(const e of ["vox:away","vox:character","pagehide"])window.addEventListener(e,leave);
   for(const e of ["vox:opening","vox:live","vox:calibration","vox:text-activity"])
-    window.addEventListener(e,()=>{if(round&&busyElsewhere())closeRound(round,"Other audio activity started. The spoken round stopped.");paint();});
+    window.addEventListener(e,()=>{
+      if(round&&busyElsewhere())closeRound(round,"Other audio activity started. The spoken round stopped.");
+      else if(!round&&busyElsewhere())clearDialogue();
+      paint();
+    });
   document.addEventListener("play",()=>{if(round&&busyElsewhere())closeRound(round,"Other playback started. The spoken round stopped.");},true);
   document.addEventListener("visibilitychange",()=>{if(document.hidden)leave();});
   paint();

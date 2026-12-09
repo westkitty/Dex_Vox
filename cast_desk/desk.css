@@ -52,7 +52,7 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 #voiceTransport[data-active]{position:sticky;z-index:2;top:.45rem;padding:.45rem .6rem;background:var(--stone);border:1px solid var(--line);border-radius:7px}
 #voiceTransport #liveEnd{border-color:var(--warning)}
 #liveMute[aria-pressed="true"]{color:var(--gold);border-color:var(--gold)}
-#talkView[data-conversation] .castChoice,#talkView[data-conversation] > :is(#directorMode,#spokenRoundtable,#blindComparison,#canonReview,#spokenText){display:none}
+#talkView[data-conversation] .castChoice,#talkView[data-conversation] > :is(#directorMode,#blindComparison,#canonReview,#spokenText),#talkView[data-conversation]:not([data-conversation="roundtable"]) > #spokenRoundtable{display:none}
 #talkView[data-conversation="voice"] #textConversation{display:none}
 #liveWaveform{display:block;inline-size:min(100%,19rem);block-size:2.75rem;margin:.15rem auto .55rem;color:var(--cool)}
 #liveWaveformLine{fill:none;stroke:currentColor;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
@@ -60,7 +60,7 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 :root[data-quiet-display] #liveWaveform{display:none}
 #callTranscript h3{margin:0 0 1rem}
 #talkView[data-conversation="voice"] #callTextTranscriptLog,#talkView[data-conversation="text"] #callTranscriptEntries{display:none}
-#callTranscriptEntries,#callTextTranscriptLog{display:grid;gap:0;margin:0;padding:0;list-style:none;max-block-size:min(55svh,38rem);overflow:auto;overscroll-behavior:contain;scrollbar-color:var(--line) transparent}
+#callTranscriptEntries,#callTextTranscriptLog,#callRoundtableEntries{display:grid;gap:0;margin:0;padding:0;list-style:none;max-block-size:min(55svh,38rem);overflow:auto;overscroll-behavior:contain;scrollbar-color:var(--line) transparent}
 #callTranscript :is(li, #callTextTranscriptLog > p, #callTextTranscriptLog > div){border-top:1px solid var(--line);padding:.8rem 0;min-inline-size:0}
 #callTranscript li :is(strong,p),#callTextTranscriptLog strong{display:block}
 #callTranscript strong{margin-block-end:.2rem;color:var(--gold)}
@@ -240,3 +240,34 @@ label :is(select,input:not([type="checkbox"]),textarea){min-inline-size:0}
 
 /* The JSON example must wrap even when inline styles are denied by CSP. */
 .canon-example { overflow-wrap: anywhere; }
+
+/* The approved raster stays intact; the cabinet, lamp and screen scan move
+   on separate tracks. Never present animation as microphone readiness. */
+#talkView[data-magistrate-ready] .channel-art{display:none}
+.magistrate-portrait{inline-size:clamp(6.2rem,14vw,8.75rem);aspect-ratio:1;margin-inline:auto;isolation:isolate}
+.magistrate-portrait[hidden]{display:none}
+.magistrate-rig{position:relative;inline-size:100%;block-size:100%;transform-origin:50% 84%;animation:magistrate-hover 3.3s ease-in-out infinite}
+.magistrate-rig img{display:block;inline-size:100%;block-size:100%;border-radius:12%;object-fit:contain}
+.magistrate-lamp{position:absolute;inset:18.2% auto auto 26.1%;inline-size:7.3%;block-size:4%;border-radius:20%;background:#ffc375;mix-blend-mode:screen;opacity:0;pointer-events:none}
+.magistrate-scan{position:absolute;inset:28.5% 20% 39% 18%;overflow:hidden;border-radius:3%;mix-blend-mode:multiply;pointer-events:none;opacity:0}
+.magistrate-scan::after{content:"";display:block;block-size:15%;background:linear-gradient(transparent,#b28a55aa,transparent);transform:translateY(-110%)}
+.channel[data-phase="Listening"] .magistrate-rig{animation:magistrate-listen 2.15s ease-in-out infinite}
+.channel[data-phase="Thinking"] .magistrate-rig{animation:magistrate-think 1.7s ease-in-out infinite}
+.channel:is([data-phase="Speaking"],[data-phase="Replay"]) .magistrate-rig{animation:magistrate-reply .88s ease-in-out infinite}
+.channel:is([data-phase="Listening"],[data-phase="Thinking"],[data-phase="Speaking"],[data-phase="Replay"]) .magistrate-lamp{opacity:.36;animation:magistrate-lamp 1.7s ease-in-out infinite}
+.channel:is([data-phase="Thinking"],[data-phase="Speaking"],[data-phase="Replay"]) .magistrate-scan{opacity:.5}
+.channel:is([data-phase="Thinking"],[data-phase="Speaking"],[data-phase="Replay"]) .magistrate-scan::after{animation:magistrate-scan 2.05s linear infinite}
+@keyframes magistrate-hover{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-5%) rotate(1.6deg)}}
+@keyframes magistrate-listen{0%,100%{transform:translateY(-2%) rotate(-3deg)}50%{transform:translateY(-5%) rotate(-1deg)}}
+@keyframes magistrate-think{0%,100%{transform:rotate(2deg)}42%,62%{transform:translateY(-3%) rotate(5deg)}}
+@keyframes magistrate-reply{0%,100%{transform:rotate(-2deg)}24%{transform:translateY(-6%) rotate(2.4deg)}58%{transform:translateY(-1%) rotate(-1deg)}78%{transform:translateY(-3%) rotate(1.1deg)}}
+@keyframes magistrate-lamp{50%{opacity:.64}}
+@keyframes magistrate-scan{to{transform:translateY(700%)}}
+:root[data-quiet-display] .magistrate-portrait{display:none}
+@media(prefers-reduced-motion:reduce){
+  .magistrate-rig,.magistrate-lamp,.magistrate-scan::after{animation:none!important}
+  .magistrate-scan{display:none}
+}
+
+#callRoundtableEntries{min-block-size:1px}
+#callRoundtableClear{margin-block-start:.8rem}

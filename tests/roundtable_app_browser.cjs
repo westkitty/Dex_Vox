@@ -50,12 +50,16 @@ assert(url,"point at the isolated roundtable App fixture");
       assert.deepEqual(calls,[]);
       await byId("Prepare").click();
       await byId("Record").waitFor();
+      const dialogue=page.getByRole("log",{name:"Spoken roundtable dialogue",exact:true});
+      await dialogue.waitFor({state:"visible",timeout:1500});
+      assert.equal(await dialogue.locator("li").count(),0);
       assert.equal(await page.evaluate(()=>roundtableProof.opens),0);
       const occupancy=async()=>{
         const r=await page.request.post(url+"/api/release-occupancy",{headers:{"X-Dex-Vox":"desk"},data:{}});
         return r.json();
       };
       assert((await occupancy()).open_sessions>0);
+      let playedTurns=0;
       for(const who of ["codec","projector"]){
         const opened=await page.evaluate(()=>roundtableProof.opens);
         const played=await page.evaluate(()=>roundtableProof.audio);
@@ -88,15 +92,22 @@ assert(url,"point at the isolated roundtable App fixture");
           assert.equal(await page.evaluate(()=>roundtableProof.audio),played);
           await byId("Draft").fill("Edited local draft from "+who+".");
         }
+        const finalWords=await byId("Draft").inputValue();
         await byId("Render").click();
         await byId("Play").waitFor();
         assert.equal(await page.evaluate(()=>roundtableProof.audio),played);
+        assert.equal(await dialogue.locator("li").count(),playedTurns,"a render alone never becomes a dialogue line");
         const reply=page.waitForResponse(r=>r.url().endsWith("/heard")&&r.ok());
         const claim=page.waitForResponse(r=>r.url().endsWith("/claim")&&r.ok());
         await byId("Play").click();
         const got=await (await claim).json();
         assert.equal(got.speaker,who);
         await reply;
+        const row=dialogue.getByRole("listitem").nth(playedTurns++);
+        await row.waitFor();
+        assert.equal(await row.getAttribute("data-speaker"),who);
+        assert.equal(await row.locator("p").textContent(),finalWords,"the exact edited and played line is shown once");
+        assert.equal(await dialogue.locator("li").count(),playedTurns);
       }
       assert.equal(calls.filter(([m])=>m==="type-cue").length,1);
       assert.equal(calls.filter(([m])=>m==="cue").length,1);
@@ -106,9 +117,42 @@ assert(url,"point at the isolated roundtable App fixture");
       assert.equal(calls.filter(([m])=>m==="draft-reply").length,1);
       assert(calls.some(([m,b])=>m==="render"&&b.text.startsWith("Edited local draft")),"explicit render uses reviewed replacement");
       assert.equal(await page.evaluate(()=>roundtableProof.audio),2);
-      if(await byId("End").isVisible())await byId("End").click();
+      assert.equal(await dialogue.locator("li").count(),2,"the completed round remains readable");
+      assert(await page.evaluate(()=>![...Object.values(localStorage),...Object.values(sessionStorage)].some(x=>x.includes("Edited local draft"))));
+      await page.getByRole("button",{name:"Clear round dialogue",exact:true}).click();
+      assert(await dialogue.isHidden());
+      assert.equal(await dialogue.locator("li").count(),0);
       for(let i=0;i<20 && (await occupancy()).open_sessions>0;i++)await page.waitForTimeout(125);
       assert.equal((await occupancy()).open_sessions,0);
+      if(width===390){
+        // Hold the final host receipt after it counted the cue, then leave.
+        // A delayed success cannot repopulate a closed dialogue panel.
+        await byId("Approval").check();
+        await byId("Prepare").click();
+        await byId("Type").waitFor();
+        await byId("Type").click();
+        await byId("Draft").fill("Do not show this unconfirmed line.");
+        await byId("Render").click();
+        await byId("Play").waitFor();
+        let release, notify;
+        const held=new Promise(r=>{release=r;});
+        const arrived=new Promise(r=>{notify=r;});
+        await page.route("**/api/spoken-roundtable/heard",async route=>{
+          const response=await route.fetch();
+          notify(response.ok());await held;
+          await route.fulfill({response}).catch(()=>{});
+        });
+        await byId("Play").click();
+        assert(await arrived);
+        assert.equal(await dialogue.locator("li").count(),0);
+        await byId("Interrupt").click();
+        assert(await dialogue.isHidden());
+        release();
+        await page.waitForTimeout(150);
+        assert.equal(await dialogue.locator("li").count(),0);
+        for(let i=0;i<20&&(await occupancy()).open_sessions>0;i++)await page.waitForTimeout(125);
+        assert.equal((await occupancy()).open_sessions,0);
+      }
       assert.deepEqual(external,[]);
       assert.deepEqual(errors,[]);
       console.log("PASS "+width+": actual App routes, bounded capture/review, explicitly played distinct synthetic voices, no network escape.");

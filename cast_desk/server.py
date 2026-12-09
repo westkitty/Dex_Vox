@@ -24,6 +24,7 @@ from .take_metrics import measure_take
 from .spoken_check import check_scene_review_step, check_selected_take, plan_scene_review
 from .scene_package import export_package
 from .production_groups import ProductionGroups
+from .persona_portrait import magistrate
 from .signature_performance import SignatureLibrary
 from .signature_review import SignatureReview
 from .finishing import scene_finish, save_finish
@@ -647,7 +648,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+        self.send_header("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; media-src 'self' blob:; img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
         for h, v in headers:
             self.send_header(h, v)
         self.end_headers()
@@ -677,6 +678,13 @@ class Handler(BaseHTTPRequestHandler):
             if path in static:
                 f, mime = static[path]
                 return self.payload(200, (HERE / f).read_bytes(), mime + ("; charset=utf-8" if mime.startswith("text/") else ""))
+            if path == "/persona/dexgpt-magistrate.png":
+                if self.headers.get("Sec-Fetch-Site") not in (None, "none", "same-origin"):
+                    return self.json(403, {"error":"Open this portrait in Dex Vox."})
+                image = magistrate(app.studio.root)
+                if image is None:
+                    return self.json(404, {"error":"Approved portrait is not installed."})
+                return self.payload(200, image, "image/png", [("Cross-Origin-Resource-Policy", "same-origin")])
             if path == "/api/health":
                 return self.json(200, app.runtime.identity())
             if path == "/api/readiness":
