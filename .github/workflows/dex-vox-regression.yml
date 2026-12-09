@@ -73,6 +73,7 @@ jobs:
           node tests/caption_resident_timing_browser.cjs
           DEX_SPOKEN_REAL_PROTOCOL=1 bash scripts/voice_browser_ci.sh tests/spoken_translation_browser.cjs
           DEX_LONG_REPLY=1 bash scripts/voice_browser_ci.sh tests/sticky_transport_browser.cjs
+          DEX_SPEECH_REVIEW_TEST=1 DEX_LONG_REPLY=1 bash scripts/voice_browser_ci.sh tests/chamber_phase_geometry_browser.cjs
           bash scripts/voice_browser_ci.sh tests/response_policy_browser.cjs
           bash scripts/voice_browser_ci.sh tests/calibration_browser.cjs
           bash scripts/voice_browser_ci.sh tests/echo_diagnostics_browser.cjs
