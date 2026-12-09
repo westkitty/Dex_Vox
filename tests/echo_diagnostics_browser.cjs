@@ -16,19 +16,25 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       page.on("request",request=>{if(request.method()==="POST")posts.push(new URL(request.url()).pathname);});
       await page.addInitScript(()=>{
         const media=navigator.mediaDevices,original=media.getUserMedia.bind(media);
-        window.proof={calls:0,readings:0,streams:[]};
+        window.proof={calls:0,readings:0,streams:[],micAvailable:true,extraOutput:false,holdGrant:false,readerOverride:null};
+        media.enumerateDevices=async()=>[
+          ...(proof.micAvailable?[{kind:"audioinput",deviceId:"fixture-mic",label:"Fixture microphone"}]:[]),
+          ...(proof.extraOutput?[{kind:"audiooutput",deviceId:"fixture-unused-output",label:"Unused speaker"}]:[]),
+        ];
         media.getUserMedia=async options=>{
           const attempt=++proof.calls;
-          const stream=await original(options);
+          // Record the explicit logical route but use only Chromium’s simulated source.
+          const stream=await original({audio:{...options.audio,deviceId:undefined}});
           proof.streams.push(stream);
           const track=stream.getAudioTracks()[0];
           Object.defineProperty(track,"getSettings",{value:()=>{
             proof.readings++;
             if(attempt>=3)throw TypeError("Browser privacy restrictions");
-            const data=attempt===1 ? {echoCancellation:true,noiseSuppression:false}
-              :{echoCancellation:false,noiseSuppression:true,autoGainControl:false};
+            const data=proof.readerOverride??(attempt===1 ? {echoCancellation:true,noiseSuppression:false}
+              :{echoCancellation:false,noiseSuppression:true,autoGainControl:false});
             return {...data,deviceId:"fixture-private-device-id",groupId:"fixture-private-group-id"};
           }});
+          if(proof.holdGrant)await new Promise(resolve=>{proof.releaseGrant=resolve;});
           return stream;
         };
       });
@@ -54,8 +60,15 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await page.getByRole("button",{name:"Check microphone",exact:true}).press("Enter");
       await evidence.filter({hasText:"settings from the microphone check"}).waitFor();
       await state({echoSetting:"On",noiseSetting:"Off",gainSetting:"Unknown"});
+      await page.evaluate(()=>{
+        proof.extraOutput=true;
+        navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+      });
+      await page.locator("#liveOutputDevice option[value=fixture-unused-output]").waitFor({state:"attached"});
+      await evidence.filter({hasText:"settings from the microphone check"}).waitFor();
+      await state({echoSetting:"On",noiseSetting:"Off",gainSetting:"Unknown"});
       await page.locator("#inputCheckStatus").filter({hasText:"Microphone off."}).waitFor();
-      assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[1,1]);
+      assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[1,2]);
       assert(await page.evaluate(()=>proof.streams[0].getTracks().every(t=>t.readyState==="ended")));
       assert(await results.isVisible(),"completed mic check keeps only the transient settings");
       assert.deepEqual(posts.filter(path=>path.startsWith("/api/live/")),[]);
@@ -65,15 +78,31 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       if(process.env.EVIDENCE_DIR)await details.screenshot({path:`${process.env.EVIDENCE_DIR}/echo-check-${kind}.png`});
 
-      await page.locator("#liveMicDevice").dispatchEvent("change");
+      await page.evaluate(()=>{
+        proof.extraOutput=false;
+        navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+      });
+      await page.locator("#liveOutputDevice option[value=fixture-unused-output]").waitFor({state:"detached"});
       await evidence.filter({hasText:"Not checked"}).waitFor();
       assert(await results.isHidden());
-      assert.equal(await page.evaluate(()=>proof.calls),1);
+      assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[1,2]);
 
       if(kind==="desktop"){
+        await page.locator("#liveMicDevice").selectOption("fixture-mic");
         await page.getByRole("button",{name:"Start conversation",exact:true}).press("Enter");
         await evidence.filter({hasText:"current conversation"}).waitFor();
         await state({echoSetting:"Off",noiseSetting:"On",gainSetting:"Off"});
+        await page.evaluate(()=>{
+          proof.extraOutput=true;
+          proof.readerOverride={echoCancellation:"remote-only",noiseSuppression:true,autoGainControl:false};
+          navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+        });
+        await page.locator("#liveOutputDevice option[value=fixture-unused-output]").waitFor({state:"attached"});
+        await evidence.filter({hasText:"current conversation"}).waitFor();
+        await state({echoSetting:"On \\(remote audio only\\)",noiseSetting:"On",gainSetting:"Off"});
+        assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[2,4]);
+        assert.doesNotMatch(await details.textContent(),/fixture-private-/);
+        assert.equal(await page.evaluate(()=>proof.streams[1].getAudioTracks()[0].readyState),"live");
         await page.getByRole("button",{name:"Hold conversation",exact:true}).press("Enter");
         await evidence.filter({hasText:"Not checked"}).waitFor();
         assert(await results.isHidden());
@@ -82,7 +111,41 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
         await resume.press("Enter");
         await evidence.filter({hasText:"current conversation"}).waitFor();
         await state({echoSetting:"Unknown",noiseSetting:"Unknown",gainSetting:"Unknown"});
-        assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[3,3]);
+        assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[3,5]);
+
+        // Removing the selected mic revokes the foreground capture and must
+        // not paint privacy-restricted values, another track, or a default route.
+        await page.evaluate(()=>{
+          proof.micAvailable=false;
+          navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+        });
+        await page.getByText("Microphone disconnected. Choose a device and start again.",{exact:true}).waitFor();
+        await evidence.filter({hasText:"Not checked"}).waitFor();
+        assert(await results.isHidden());
+        assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[3,5]);
+
+        // A grant returning after automatic route removal is discarded before
+        // any settings read or display. Device changes do not request another mic.
+        await page.evaluate(()=>{
+          proof.micAvailable=true;
+          proof.holdGrant=true;
+          navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+        });
+        await page.locator("#liveMicDevice").selectOption("fixture-mic");
+        await page.getByRole("button",{name:"Start conversation",exact:true}).press("Enter");
+        await page.waitForFunction(()=>!!proof.releaseGrant);
+        await page.evaluate(()=>{
+          proof.micAvailable=false;
+          navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+        });
+        await page.getByText(/Dismiss any open microphone prompt/).waitFor();
+        await evidence.filter({hasText:"Not checked"}).waitFor();
+        await page.evaluate(()=>proof.releaseGrant());
+        await page.waitForFunction(()=>proof.streams.at(-1).getTracks().every(t=>t.readyState==="ended"));
+        await page.getByText("Audio selection changed. Start again to use it.",{exact:true}).waitFor();
+        assert(await results.isHidden());
+        assert.deepEqual(await page.evaluate(()=>[proof.calls,proof.readings]),[4,5]);
+
         await page.getByRole("button",{name:"Recording Desk",exact:true}).press("Enter");
         assert(await page.evaluate(()=>proof.streams.every(s=>s.getTracks().every(t=>t.readyState==="ended"))));
         await page.getByRole("button",{name:"Live Talk",exact:true}).press("Enter");
@@ -91,7 +154,8 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       }
       assert.deepEqual(errors,[]);
       await page.close();
-      console.log(`PASS ${kind}: explicit capture only, actual track settings, missing/false distinguished, no private IDs or acoustic claims, evidence clears and tracks stop.`);
+      console.log(`PASS ${kind}: explicit capture only, actual track settings, idle device changes hide stale values, no private IDs or acoustic claims.`);
+      if(kind==="desktop")console.log("PASS foreground: unaffected live route rechecked; Hold, selected device removal and late grant clear reports and close revoked tracks.");
     }
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

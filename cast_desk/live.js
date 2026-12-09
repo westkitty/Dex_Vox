@@ -69,7 +69,7 @@
   const trackedSettings=[
     ["echoCancellation",$("echoSetting")],["noiseSuppression",$("noiseSetting")],["autoGainControl",$("gainSetting")],
   ];
-  let echoSource=null;
+  let echoSource=null, echoRouteRefresh=false;
   function clearEchoEvidence(expectedSource){
     if(expectedSource&&echoSource!==expectedSource)return;
     echoSource=null;
@@ -461,6 +461,13 @@
       outputDevice.disabled = !outputSupported();
       paintDeviceHint();
       if (removed) trackEnd(s, removed + " disconnected. Choose a device and start again.");
+      if (echoRouteRefresh) {
+        echoRouteRefresh=false;
+        // Re-read only the current foreground track after resolving device
+        // removal. A completed check, held call or pending grant has none.
+        if(run?.stream)showEchoEvidence(run.stream,"call");
+        else if(calibration?.tap&&!calibration.cancelled&&calibration.stream)showEchoEvidence(calibration.stream,"check");
+      }
       if (routingChanged) {
         // Removing a choice via enumeration doesn't dispatch the select's change event.
         // Invalidate the pending grant before the browser can attach the missing device.
@@ -958,6 +965,7 @@
   paintDeviceHint();
   media?.addEventListener("devicechange",()=>{
     clearEchoEvidence();
+    echoRouteRefresh=true;
     enumerateDevices();
   });
   $("liveSettings").addEventListener("toggle", () => {
