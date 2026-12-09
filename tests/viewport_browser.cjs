@@ -50,6 +50,36 @@ async function fit(page,label,selectors){
   assert.deepEqual(result,[],label+": "+result.join("; "));
 }
 
+async function chamberLayout(page,width){
+  const layout=await page.evaluate(()=>{
+    const box=selector=>{
+      const {left,top,right,bottom}=document.querySelector(selector).getBoundingClientRect();
+      return {left,top,right,bottom};
+    };
+    const stage=document.querySelector(".channel-work");
+    const settings=document.querySelector(".castChoice");
+    return {
+      stage:box(".channel-work"),settings:box(".castChoice"),identity:box("#liveIdentity"),
+      status:box("#liveStatus"),text:box("#textConversation"),
+      stageFirst:!!(stage.compareDocumentPosition(settings)&Node.DOCUMENT_POSITION_FOLLOWING),
+      stageHasReview:stage.contains(document.querySelector("#speechReview")),
+      routeInSettings:settings.contains(document.querySelector("#liveSettings")),
+    };
+  });
+  assert(layout.stageFirst&&layout.stageHasReview&&layout.routeInSettings);
+  for(const card of [layout.identity,layout.status,layout.text]){
+    assert(card.left>=layout.stage.left&&card.right<=layout.stage.right,
+      "The character, status and text conversation stay with the speaker.");
+  }
+  if(width>=768){
+    assert(layout.stage.right<=layout.settings.left&&layout.stage.top===layout.settings.top,
+      `${width}px: speaker sits to the left of settings.`);
+  }else{
+    assert(layout.stage.bottom<=layout.settings.top,
+      `${width}px: speaker precedes settings on a single column.`);
+  }
+}
+
 (async()=>{
   const browser=await chromium.launch({executablePath:h?await h.executablePath():process.env.CHROMIUM,
     args:[...(h?.args??[]),"--no-sandbox"]});
@@ -67,7 +97,8 @@ async function fit(page,label,selectors){
     const mastHeights=[];
     for(const width of [390,768,1024,1440]){
       await page.setViewportSize({width,height:900});
-      await fit(page,width+"px default",["#enterFocus","#openLiveText"]);
+      await fit(page,width+"px default",["#enterFocus","#openLiveText","#liveIdentity","#liveStatus","#chamberSettings"]);
+      await chamberLayout(page,width);
       const mast=await page.locator("header.mast").evaluate(e=>e.getBoundingClientRect().height);
       assert(mast<=(width===390?101:62),`Workspace bar occupied ${mast}px at ${width}px`);
       mastHeights.push(width+"px: "+mast+"px");
@@ -75,6 +106,15 @@ async function fit(page,label,selectors){
       if(process.env.EVIDENCE_DIR&&(width===390||width===1440))
         await page.screenshot({path:process.env.EVIDENCE_DIR+"/after-"+width+".png",fullPage:true});
     }
+    const title=page.locator("#liveIdentity");
+    const topBefore=await title.evaluate(e=>e.getBoundingClientRect().top+scrollY);
+    await page.locator("#liveSettings > summary").press("Enter");
+    await chamberLayout(page,1440);
+    assert.equal(await title.evaluate(e=>e.getBoundingClientRect().top+scrollY),topBefore,
+      "Expanding the right settings must not move the left character/status downward.");
+    if(process.env.EVIDENCE_DIR)await page.screenshot({path:process.env.EVIDENCE_DIR+"/after-1440-expanded.png",fullPage:true});
+    await page.locator("#liveSettings > summary").press("Enter");
+    console.log("PASS: left speaker/right settings, mobile speaker-first and independent desktop positioning.");
     console.log("PASS: named workspace targets and mast height ("+mastHeights.join(", ")+").");
     await page.locator("#quietDisplay").check();
     assert.equal(await page.locator(".channel-art").isVisible(),false);
