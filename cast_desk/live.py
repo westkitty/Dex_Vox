@@ -78,6 +78,10 @@ class VoiceNotReady(Problem):
     """A live start must not request the microphone for this voice."""
 
 
+class ModelCatalogUnavailable(Problem):
+    """Recoverable read-only transport failure, not a model mismatch."""
+
+
 class LiveBackend:
     def __init__(self, studio, model, whisper, *, engines: LiveEnginePorts | None = None, prefix_recognizer=None):
         self.studio, self.model, self.whisper = studio, model, whisper
@@ -148,6 +152,7 @@ class LiveBackend:
                 raise Problem("The local MLX Whisper model could not transcribe the turn.") from e
 
     def ollama(self, path, data=None, timeout=4):
+        catalog_read=path=="/api/tags" and data is None
         req=Request("http://127.0.0.1:11434"+path, data=None if data is None else json.dumps(data).encode(),
                     headers={"Content-Type":"application/json"})
         try:
@@ -159,8 +164,13 @@ class LiveBackend:
             # are constrained. Only the explicit empty preload uses this.
             if path=="/api/generate" and e.code in (429,503,507):
                 raise Problem("Ollama is busy or short on resources. Wait for other model jobs to finish, then try Load selected model again.") from e
+            if catalog_read and e.code in (408,429,500,502,503,504,507):
+                raise ModelCatalogUnavailable("The local Ollama service could not confirm the model.") from e
             raise Problem("The local Ollama service could not confirm the model.") from e
-        except (OSError, ValueError) as e:
+        except OSError as e:
+            failure=ModelCatalogUnavailable if catalog_read else Problem
+            raise failure("The local Ollama service could not confirm the model.") from e
+        except ValueError as e:
             raise Problem("The local Ollama service could not confirm the model.") from e
 
     def local_catalog(self):
@@ -190,8 +200,21 @@ class LiveBackend:
         if not isinstance(capabilities,list) or "completion" not in capabilities:
             raise Problem("Ollama did not confirm conversation support for this installed model.")
 
-    def check_model_pin(self, selected, digest, *, preparing=False):
-        if self.model_identity(selected)!=(selected,digest):
+    def check_model_pin(self, selected, digest, *, preparing=False, text_turn_stop=None):
+        try:
+            observed=self.model_identity(selected)
+        except ModelCatalogUnavailable:
+            if text_turn_stop is None:
+                raise
+            # After accepting text, recover one transient catalog read only.
+            # No chat request has been issued, and the exact pin must still match.
+            if text_turn_stop.wait(.15):
+                return
+            try:
+                observed=self.model_identity(selected)
+            except ModelCatalogUnavailable as e:
+                raise Problem("Ollama on the Dex Vox host did not answer the model check. No reply was requested.") from e
+        if observed!=(selected,digest):
             if preparing:
                 raise Problem("The selected local model changed while preparing. Refresh installed models and choose the model again.")
             raise Problem("The selected local model changed. End this conversation and start a new one.")
@@ -615,7 +638,12 @@ class LiveSession:
             count=0
             if isinstance(self.backend,LiveBackend):
                 if self.model_digest is not None:
-                    self.backend.check_model_pin(self.model,self.model_digest)
+                    if self.text_only:
+                        self.backend.check_model_pin(self.model,self.model_digest,text_turn_stop=stop)
+                    else:
+                        self.backend.check_model_pin(self.model,self.model_digest)
+                if stop.is_set():
+                    return
                 overrides={} if self.inference_preset==STANDARD_INFERENCE_PRESET else {"inference_preset": self.inference_preset}
                 parts=self.backend.generate(messages,stop,model=self.model,warm=self.warm,**overrides)
             else:
