@@ -96,8 +96,10 @@ class TextTranslationIntegration(unittest.TestCase):
             old_asr.assert_not_called()
         self.assertEqual(len(self.payloads), 2)
         for payload, text in zip(self.payloads, (SENTENCE, DRAFT)):
-            self.assertEqual(set(payload), {"model", "messages", "stream", "options"})
+            self.assertEqual(set(payload), {"model", "messages", "stream", "options", "format"})
             self.assertEqual(payload["model"], MODEL)
+            self.assertEqual(payload["format"]["required"], ["translation"])
+            self.assertIs(payload["format"]["additionalProperties"], False)
             self.assertEqual([row["role"] for row in payload["messages"]], ["system", "user"])
             self.assertEqual(json.loads(payload["messages"][1]["content"]), {"source_text": text})
         self.assertEqual(self.app.live.release_occupancy(), {
@@ -150,7 +152,8 @@ class TextTranslationIntegration(unittest.TestCase):
         self.assertNotIn(DRAFT, str(data))
         self.assertEqual(len(self.payloads), 1)
         for bad in ('{"translation":"partial', "not JSON", '{"translation":" "}', "x"*2401,
-                    '{"translation":"bad\\u0000"}', '{"translation":"ok","extra":"no"}'):
+                    '{"translation":"bad\\u0000"}', '{"translation":"ok","extra":"no"}',
+                    '{"translation":"one","translation":"two"}'):
             def invalid(_payload, _stop):
                 yield bad
             self.install_stream(invalid)

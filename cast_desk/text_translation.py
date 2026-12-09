@@ -16,6 +16,18 @@ _TRANSLATION_REPLY_LIMIT = 1200
 _TRANSLATION_RESPONSE_LIMIT = 2400
 _DEADLINE_SECONDS = 55.0
 _LANGUAGES = {"en": "English", "es": "Spanish"}
+# Local Ollama structured output. Still verify the entire reply before display.
+_DRAFT_SCHEMA = {"type": "object", "properties": {"translation": {"type": "string"}},
+                 "required": ["translation"], "additionalProperties": False}
+
+
+def _unique_fields(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate translation field")
+        result[key] = value
+    return result
 
 
 def _request_id(value):
@@ -156,6 +168,7 @@ class TextTranslation:
             "model": model,
             "messages": _messages(source, target, text),
             "stream": True,
+            "format": _DRAFT_SCHEMA,
             "options": {"num_ctx": LIVE_CONTEXT_TOKENS, "num_predict": 480, "temperature": 0},
         }
         try:
@@ -179,7 +192,7 @@ class TextTranslation:
             raise Problem("The local model did not complete a usable draft translation.") from None
         active.check()
         try:
-            body = json.loads("".join(pieces))
+            body = json.loads("".join(pieces), object_pairs_hook=_unique_fields)
         except (ValueError, RecursionError):
             raise Problem("The local model did not return a complete draft translation.") from None
         if type(body) is not dict or set(body) != {"translation"} or not _plain_text(
