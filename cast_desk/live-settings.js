@@ -1,8 +1,8 @@
 "use strict";
 (()=>{
   const byId=id=>document.getElementById(id);
-  const api=(part,args={})=>fetch("/api/"+part,{method:"POST",signal:part==="live/prepare-model"?AbortSignal.timeout(90000):undefined,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify(args)}).then(async r=>{
-    const data=await r.json();if(!r.ok)throw Error(data.error||"Dex Vox could not complete that action.");return data;
+  const api=(part,args={},signal=part==="live/prepare-model"?AbortSignal.timeout(90000):undefined)=>fetch("/api/"+part,{method:"POST",signal,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify(args)}).then(async r=>{
+    const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||"Dex Vox could not complete that action."),{httpStatus:r.status});return data;
   });
   const el=(tag,text)=>{const v=document.createElement(tag);if(text)v.textContent=text;return v;};
   function button(root,title,fun){const b=el("button",title);b.type="button";b.onclick=fun;root.append(b);return b;}
@@ -438,7 +438,93 @@
   function syncFailed(){restoreFailed.disabled=!!text.value||send.disabled;}
   text.addEventListener("input",syncFailed);
   const log=el("div");log.setAttribute("aria-live","polite");
-  textSection.append(form,log);
+  const alternateBox=el("details");alternateBox.id="liveAlternateReply";alternateBox.hidden=true;
+  alternateBox.append(el("summary","Try another reply"));
+  const alternateHelp=el("p","One alternative for the last message. Keeping it replaces only the displayed reply. In a no-history conversation, neither reply is carried into the next turn.");
+  alternateHelp.className="hint";alternateBox.append(alternateHelp);
+  const alternateControls=el("div");alternateControls.className="actions";alternateBox.append(alternateControls);
+  const makeAlternate=button(alternateControls,"Generate alternative",async()=>generateAlternate());
+  const stopAlternate=button(alternateControls,"Cancel alternative",async()=>cancelAlternate());
+  const alternateStatus=el("p");alternateStatus.setAttribute("role","status");alternateBox.append(alternateStatus);
+  const alternateReview=el("div");alternateReview.hidden=true;
+  const alternateText=el("p");alternateText.id="liveAlternateText";
+  alternateText.style.overflowWrap="anywhere";
+  alternateReview.append(el("h4","Alternative reply"),alternateText);
+  const alternateActions=el("div");alternateActions.className="actions";alternateReview.append(alternateActions);
+  const keepAlternate=button(alternateActions,"Keep alternative",()=>chooseAlternate(true));
+  button(alternateActions,"Keep original",()=>chooseAlternate(false));
+  alternateBox.append(alternateReview);
+  const alternateAllowed=run=>run?.textOnly===true&&run.no_history===true;
+  function syncTextActions(){
+    const run=textRun;
+    const current=alternateAllowed(run)&&run.lastTextReply;
+    send.disabled=!!(run?.sending||run?.pending||run?.cancellingAlternate||run?.alternateChoice);
+    syncFailed();
+    alternateBox.hidden=!current;
+    makeAlternate.disabled=!current||!!(run.sending||run.pending||run.cancellingAlternate||run.alternateChoice||current.used);
+    stopAlternate.hidden=run?.pending?.kind!=="alternate";
+    stopAlternate.disabled=!!run?.cancellingAlternate;
+    alternateReview.hidden=!current||!run.alternateChoice;
+  }
+  function clearAlternateView(){
+    alternateBox.open=false;alternateText.textContent="";alternateStatus.textContent="";
+  }
+  function chooseAlternate(accept){
+    const run=textRun,choice=run?.alternateChoice,last=run?.lastTextReply;
+    if(!alternateAllowed(run)||!choice||choice.originalTurn!==last?.turn)return;
+    if(accept)last.replyNode.textContent=choice.text;
+    run.alternateChoice=null;alternateText.textContent="";
+    alternateStatus.textContent=accept?"Alternative kept in this view.":"Original reply kept.";
+    syncTextActions();text.focus();
+  }
+  async function stopUncertainAlternate(run){
+    try{
+      const result=await api("live/interrupt",{session:run.session},AbortSignal.timeout(8000));
+      if(run===textRun)run.generation=result.turn;
+    }catch{
+      if(run===textRun){
+        textStatus.textContent="Couldn’t confirm cancellation. The private conversation was closed here.";
+        await endText(true);
+      }
+    }
+  }
+  async function generateAlternate(){
+    const run=textRun,last=run?.lastTextReply;
+    if(!alternateAllowed(run)||!last||last.used||run.sending||run.pending||run.alternateChoice)return;
+    const controlHadFocus=document.activeElement===makeAlternate;
+    last.used=true;run.sending=true;syncTextActions();
+    alternateStatus.textContent="Requesting one alternative…";
+    try{
+      const result=await api("live/text",{session:run.session,text:last.input},AbortSignal.timeout(10000));
+      if(run!==textRun||run.lastTextReply!==last)return;
+      if(!Number.isInteger(result.turn)||result.turn<=last.turn)throw Error("The alternative request could not be verified.");
+      run.generation=result.turn;run.pending={kind:"alternate",turn:result.turn,originalTurn:last.turn};
+      alternateStatus.textContent="Preparing one alternative. The original reply is unchanged.";
+    }catch(error){
+      if(run===textRun){
+        if(!error.httpStatus)await stopUncertainAlternate(run);
+        if(run===textRun)alternateStatus.textContent="Couldn’t get an alternative. The original reply is unchanged.";
+      }
+    }finally{
+      run.sending=false;
+      if(run===textRun){
+        syncTextActions();
+        if(controlHadFocus&&!stopAlternate.hidden&&
+          (document.activeElement===document.body||document.activeElement===makeAlternate))stopAlternate.focus();
+      }
+    }
+  }
+  async function cancelAlternate(){
+    const run=textRun;
+    if(!alternateAllowed(run)||run.pending?.kind!=="alternate"||run.cancellingAlternate)return;
+    run.cancellingAlternate=true;syncTextActions();
+    await stopUncertainAlternate(run);
+    if(run!==textRun)return;
+    run.pending=null;run.cancellingAlternate=false;
+    alternateStatus.textContent="Alternative canceled. Original reply kept.";
+    syncTextActions();text.focus();
+  }
+  textSection.append(form,log,alternateBox);
   button(textSection,"End text conversation",wrap(endText));
   const bookmarks=el("details");bookmarks.id="conversationBookmarks";bookmarks.className="secondary";
   const bookmarkStatus=el("p");bookmarkStatus.setAttribute("role","status");
@@ -599,21 +685,22 @@
         })();
       if(!result)return;
       if(stale()){await api("live/close",{session:result.session}).catch(()=>{});return;}
-      const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null,no_history:result.no_history,
+      const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null,no_history:result.no_history,textOnly:result.text_only===true,
         model:result.model,inference_preset:result.inference_preset,inference_options:result.inference_options,session_mode:result.session_mode};
-      textRun=run;syncModelControls();form.hidden=false;log.replaceChildren();
+      textRun=run;syncModelControls();form.hidden=false;log.replaceChildren();clearAlternateView();syncTextActions();
       textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
       pollText(run);
     }catch(error){if(!stale())throw error;}
     finally{textStarting=false;paintActivation();syncModelControls();}
   }
   form.onsubmit=async e=>{
-    e.preventDefault();const run=textRun;if(!run||run.sending||run.pending)return;
+    e.preventDefault();const run=textRun;if(!run||run.sending||run.pending||run.alternateChoice)return;
     const submitted=text.value;
-    run.sending=true;send.disabled=true;syncFailed();
+    run.sending=true;syncTextActions();
     try{
       const accepted=await api("live/text",{session:run.session,text:submitted});
       if(run===textRun){
+        run.lastTextReply=null;clearAlternateView();
         run.generation=accepted.turn;run.pending={turn:accepted.turn,text:submitted};
         if(text.value===submitted)text.value="";
         textStatus.textContent="Preparing a reply…";
@@ -622,7 +709,7 @@
       if(run===textRun)textStatus.textContent=error.message+" Your draft is still here; nothing was retried.";
     }finally{
       run.sending=false;
-      if(run===textRun){send.disabled=!!run.pending;syncFailed();}
+      if(run===textRun)syncTextActions();
     }
   };
   async function pollText(run){
@@ -631,24 +718,44 @@
         const results=await api("live/poll",{session:run.session,cursor:run.cursor});
         if(textRun!==run)return;
         if(results.closed)break;
-        if(run.sending&&results.events.length){await new Promise(r=>setTimeout(r,40));continue;}
+        if((run.sending||run.cancellingAlternate)&&results.events.length){await new Promise(r=>setTimeout(r,40));continue;}
         run.cursor=results.cursor;
         for(const event of results.events){
           if(event.turn!==run.generation)continue;
           if(event.type==="transcript"){
-            run.pending=null;send.disabled=false;syncFailed();
+            const completed=run.pending;
+            if(!completed||completed.turn!==event.turn)continue;
+            run.pending=null;
+            if(completed?.kind==="alternate"){
+              const last=run.lastTextReply;
+              const preserveReviewFocus=document.activeElement===stopAlternate;
+              if(alternateAllowed(run)&&last?.turn===completed.originalTurn&&event.input===last.input){
+                run.alternateChoice={originalTurn:last.turn,text:event.reply};
+                alternateText.textContent=event.reply;
+                alternateStatus.textContent="Choose which reply to keep here.";
+              }
+              syncTextActions();
+              if(preserveReviewFocus&&!alternateReview.hidden)keepAlternate.focus();
+              continue;
+            }
             textStatus.textContent="Text only. Microphone and voice playback are off.";
-            log.append(el("p","You: "+event.input),el("p",event.reply));
+            const replyNode=el("p",event.reply);
+            log.append(el("p","You: "+event.input),replyNode);
+            if(alternateAllowed(run))run.lastTextReply={turn:event.turn,input:event.input,replyNode,used:false};
+            syncTextActions();
             if(run.no_history===false){bookmarkTurn={session:run.session,turn:event.turn};syncBookmarks();}
             while(log.childElementCount>12)log.firstElementChild.remove();
           }
           if(event.type==="error"){
             const pending=run.pending;run.pending=null;
-            send.disabled=false;
+            if(pending?.kind==="alternate"){
+              alternateStatus.textContent="The alternative didn’t finish. The original reply is unchanged.";
+              syncTextActions();continue;
+            }
             if(pending?.turn===event.turn){
               failedText.value=pending.text;failedBox.hidden=false;
             }
-            syncFailed();
+            syncTextActions();
             textStatus.textContent=event.detail+(pending?" Recover your message below.":"");
           }
         }
@@ -657,7 +764,7 @@
     if(textRun===run){textStatus.textContent="Text chat ended. Start a new conversation when you’re ready.";await endText(true);}
   }
   async function endText(keepStatus=false){
-    const run=textRun;textRun=null;if(run)mode.value="neutral";syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";send.disabled=false;clearFailed();
+    const run=textRun;textRun=null;if(run)mode.value="neutral";syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();
     if(keepStatus!==true)textStatus.textContent="";
     if(run)await api("live/close",{session:run.session}).catch(()=>{});
   }
@@ -672,7 +779,14 @@
   window.addEventListener("vox:live",e=>{if(session&&!e.detail)mode.value="neutral";session=e.detail;if(session)endText();syncModelControls();paintActivation();loadBookmarks();});
   window.addEventListener("vox:away",()=>{endText();});
   window.addEventListener("vox:receipt",e=>{if(Array.isArray(e.detail)){lastReceipt=e.detail;exportReceipt.disabled=false;}});
-  window.addEventListener("pagehide",()=>{if(textRun)fetch("/api/live/close",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:textRun.session})}).catch(()=>{});});
+  window.addEventListener("pagehide",()=>{
+    if(!textRun)return;
+    const run=textRun;
+    if(alternateAllowed(run)){
+      textRun=null;form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();
+    }
+    fetch("/api/live/close",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:run.session})}).catch(()=>{});
+  });
   // Audition-only comparison: use the exact candidate the owner clicked and an
   // owner-supplied reference, decoded in this browser and never uploaded.
   let context=null,comparison=null,source=null,clipPath=null,revision=0;
