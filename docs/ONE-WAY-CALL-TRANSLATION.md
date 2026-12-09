@@ -8,7 +8,9 @@ Keep Dex Vox and Zoom in separate windows that are visible side by side.
 Start with the Zoom desktop app. For Zoom Web, use a separate Brave window,
 not a neighboring tab: hiding the Dex Vox tab closes the translation dialog,
 discards the current phrase, and clears call-input approval. Switching tabs
-is not an audio-device failure.
+is not an audio-device failure. On return, Live Talk explains why the turn
+closed. Open translation again and confirm the route before starting a
+new turn. Closing the dialog cannot undo audio already sent to the call.
 
 1. In Dex Vox **Live Talk → Audio settings**, select a named physical microphone and named headphones. Do not choose **System default**, BlackHole, an aggregate device, or a multi-output device for either role.
 2. In the meeting app’s audio settings, select **BlackHole 2ch** for the microphone and your **physical headphones** for the speaker. Do not send meeting playback into BlackHole; it would feed back to the microphone. Do not change your Mac’s default audio devices. Keep the actual meeting muted while setting up.

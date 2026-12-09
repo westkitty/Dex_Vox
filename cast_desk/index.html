@@ -27,6 +27,7 @@
   <h2 id="spokenTitle">Translate one spoken turn</h2>
   <p class="hint">English ↔ Spanish, one turn at a time. This does not listen to or join another app’s call.</p>
   <p class="hint">Your microphone recording goes only to your paired Dex Vox host when you choose Transcribe. Dex Vox saves no recording or drafts. DexDiffusion can keep the generated reply clip.</p>
+  <p class="hint">Keep Dex Vox visible in a separate window beside your call. Switching away from this tab ends the turn.</p>
   <div id="spokenSetup" class="live-settings">
     <label for="spokenDirection">Spoken input and output languages</label>
     <select id="spokenDirection"><option value="">Choose a direction</option><option value="en-es">English to Spanish</option><option value="es-en">Spanish to English</option></select>
@@ -157,6 +158,7 @@
           <div id="modelControls" class="live-settings"></div>
         </details>
         <button id="spokenOpen" type="button" aria-haspopup="dialog">Translate spoken turn</button>
+        <p id="spokenReturnNote" class="hint" role="status"></p>
         <details class="privacy" id="translateTextPanel">
           <summary>Translate text</summary>
           <p class="hint">English and Spanish, text only. The text you submit goes to the configured local model. Check the draft before using it.</p>

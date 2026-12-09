@@ -2,7 +2,7 @@
 (()=>{
   const $=id=>document.getElementById("spoken"+id);
   const dialog=document.getElementById("spokenTranslation"), view=document.getElementById("talkView");
-  const open=$("Open"), close=$("Close"), setup=$("Setup"), status=$("Status"),
+  const open=$("Open"), returnNote=$("ReturnNote"), close=$("Close"), setup=$("Setup"), status=$("Status"),
     direction=$("Direction"), speaker=$("Speaker"), approval=$("Approval"), prepare=$("Prepare"),
     record=$("Record"), stop=$("Stop"), asr=$("Asr"), source=$("Source"), target=$("Target"),
     translate=$("Translate"), render=$("Render"), play=$("Play"), reset=$("Reset");
@@ -290,6 +290,7 @@
   }
   async function openPanel(){
     if(dialog.open)return;
+    if(returnNote)returnNote.textContent="";
     dialog.showModal();
     resetReceive("",true);
     direction.value="";speaker.replaceChildren(new Option("Choose a character",""));
@@ -374,7 +375,15 @@
     }
   });
   window.addEventListener("pagehide",leave);
-  document.addEventListener("visibilitychange",()=>{if(document.hidden&&dialog.open)leave();});
+  document.addEventListener("visibilitychange",()=>{
+    if(!document.hidden||!dialog.open)return;
+    const hadTurn=Boolean(turn);
+    leave();
+    if(returnNote) returnNote.textContent=(hadTurn?
+      "Translation stopped when this tab was hidden. The local phrase was cleared.":
+      "Translation setup closed when this tab was hidden.")+
+      " Open it again in a separate visible window beside your call.";
+  });
   for(const selector of [direction,speaker])for(const event of ["input","change"]){
     selector.addEventListener(event,()=>{
       if(!hasCurrentApproval())clearApproval();

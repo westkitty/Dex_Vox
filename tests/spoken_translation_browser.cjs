@@ -270,9 +270,13 @@ function wav(){
     });
     await backgroundCancel;
     assert(await modal.isHidden());
+    const returnNote=page.locator("#spokenReturnNote");
+    await returnNote.filter({hasText:"separate visible window"}).waitFor({state:"visible",timeout:1500});
+    assert.match(await returnNote.textContent(),/local phrase was cleared/);
     assert(await page.evaluate(()=>spokenProof.tracks.length===3&&spokenProof.tracks.every(track=>track.readyState==="ended")));
     await selectDevices();
     await button("Translate spoken turn").click();
+    assert.equal(await returnNote.textContent(),"","acknowledging by reopening clears the notice");
     await choose("en-es");
     await button("Record one turn").waitFor();
     await page.evaluate(()=>{spokenProof.hold=true;});
