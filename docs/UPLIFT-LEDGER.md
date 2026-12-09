@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **33 verified**, **40 implemented with acceptance still open**, **7 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **33 verified**, **41 implemented with acceptance still open**, **6 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -48,7 +48,7 @@ Current source tally: **33 verified**, **40 implemented with acceptance still op
 | E19 | Bidirectional translation conversation | pending | Explicit languages; verify ASR/translation/TTS support; disabled until proven |
 | E20 | Versioned diagnostics | implemented | Build SHA and diagnostic schema in /api/health and live diagnostics. |
 | 41 | Character response length, initiative, cadence policies | implemented | Validated per-character reply style; Standard unchanged and opt-in styles bound replies. Browser persistence and fixture policy enforcement pass; human likeness/cadence remains open. |
-| 42 | Alternate replies | pending | Bounded branch of last turn; commit only chosen path |
+| 42 | Alternate replies | implemented | One optional alternative for the last no-history text reply. Keep/discard changes only this view; local engine and browser fixtures confirm cancellation, handoff and no carryover. History-enabled branching remains open. |
 | 43 | Hold/resume conversation | verified | Chromium fixture proves immediate track stop, explicit reacquisition, focus and ending on hold. Unit tests preserve acknowledged context, reject new input while held, and refuse a changed voice on resume. Physical mic remains unverified. |
 | 44 | Replay last reply | verified | Brave fixture verifies replay of identical acknowledged audio buffers, no new inference or ACK, local interruption, and disposal on End. Hardware not certified. |
 | 45 | Editable recognition confirmation | verified | Chromium and unit fixtures prove opt-in transcript edits are confirmed before generation, discard sends nothing, and stale confirmations fail. Physical recognition quality unverified. |

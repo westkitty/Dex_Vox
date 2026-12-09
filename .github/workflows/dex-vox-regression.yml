@@ -123,6 +123,18 @@ jobs:
           node tests/session_modes_browser.cjs
           node tests/director_live_browser.cjs
           DEX_TEST_URL=http://127.0.0.1:4333 node tests/director_browser.cjs
+      - name: Verify private text alternatives without retaining either branch
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
+          export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
+          PYTHONPATH=. python3 tests/alternate_reply_fixture.py 4503 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            curl -fsS http://127.0.0.1:4503/api/health >/dev/null && break
+            sleep .2
+          done
+          DEX_TEST_URL=http://127.0.0.1:4503/ node tests/alternate_reply_browser.cjs
       - name: Verify nondestructive scene edits, timeline, and caption exports
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
