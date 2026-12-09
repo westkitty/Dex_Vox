@@ -48,12 +48,17 @@ def _require_private_acl(fd):
     import ctypes
     lib=_darwin_acl()
     # Apple sys/acl.h: ACL_TYPE_EXTENDED=0x100, ACL_FIRST_ENTRY=0.
+    ctypes.set_errno(0)
     acl=lib.acl_get_fd_np(fd,0x100)
+    if acl==ctypes.c_void_p(-1).value:
+        raise CaptionPreferenceError("The native caption path lacks a verified private access policy.")
     if acl:
         try:
             entry=ctypes.c_void_p()
-            if lib.acl_valid(acl)==0 and lib.acl_get_entry(acl,0,ctypes.byref(entry))==-1 and ctypes.get_errno()==errno.EINVAL:
-                return  # A validated empty Darwin ACL has no first entry.
+            if lib.acl_valid(acl)==0:
+                ctypes.set_errno(0)
+                if lib.acl_get_entry(acl,0,ctypes.byref(entry))==-1 and ctypes.get_errno()==errno.EINVAL:
+                    return  # A validated empty Darwin ACL has no first entry.
         finally:
             lib.acl_free(acl)
     elif ctypes.get_errno()==errno.ENOENT:
@@ -72,6 +77,13 @@ def _data_directory(root):
                 or stat.S_IMODE(original.st_mode)!=0o700 or _stamp(root.lstat())!=_stamp(original)):
             raise CaptionPreferenceError("Native captions require an existing owner-only Dex Vox data directory.")
         _require_private_acl(fd)
+        try:
+            store=os.stat("studio.sqlite3",dir_fd=fd,follow_symlinks=False)
+        except FileNotFoundError:
+            raise CaptionPreferenceError("The existing private Dex Vox studio database was not found.") from None
+        if (not stat.S_ISREG(store.st_mode) or store.st_uid!=os.getuid()
+                or stat.S_IMODE(store.st_mode)!=0o600 or store.st_nlink!=1):
+            raise CaptionPreferenceError("The existing Dex Vox studio database is not an owner file.")
         yield fd
     finally:
         os.close(fd)
@@ -123,7 +135,7 @@ def caption_pins(root,model):
     try:
         with _data_directory(root) as directory:
             return _read_record(directory,model)
-    except (OSError,ValueError,TypeError,RuntimeError):
+    except (OSError,ValueError,TypeError,RuntimeError,AttributeError):
         return None
 
 

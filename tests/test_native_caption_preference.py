@@ -1,4 +1,6 @@
 """Owner record, unchanged Live Talk authority and exact revocation; no device."""
+import ctypes
+import errno
 from http.client import HTTPConnection
 import json
 import os
@@ -10,7 +12,7 @@ from unittest.mock import Mock, patch
 
 from cast_desk.native_caption_host import ENABLE, configured_native_caption_host
 from cast_desk.native_caption_preference import (
-    MARKER, CaptionPreferenceError, caption_pins, disable, enable,
+    MARKER, CaptionPreferenceError, _require_private_acl, caption_pins, disable, enable,
 )
 from cast_desk.server import App
 from cast_desk.studio import Problem, Studio
@@ -26,6 +28,8 @@ class OwnerPreferenceTests(unittest.TestCase):
         home=Path(self.enterContext(TemporaryDirectory())).resolve()
         self.root=home/"owner-studio"
         self.root.mkdir(mode=0o700)
+        self.store=self.root/"studio.sqlite3"
+        self.store.touch(mode=0o600)
         self.model=home/"configured-model"
         self.model.mkdir()
         self.marker=self.root/MARKER
@@ -39,11 +43,11 @@ class OwnerPreferenceTests(unittest.TestCase):
         self.verify.side_effect=ValueError("model rejected")
         with self.assertRaisesRegex(ValueError,"rejected"):
             self.enable()
-        self.assertEqual(list(self.root.iterdir()),[])
+        self.assertEqual(set(self.root.iterdir()),{self.store})
         self.verify.side_effect=None
         self.assertTrue(self.enable())
         self.assertEqual(caption_pins(self.root,self.model),PINS)
-        self.assertEqual(list(self.root.iterdir()),[self.marker])
+        self.assertEqual(set(self.root.iterdir()),{self.store,self.marker})
         self.assertEqual(stat.S_IMODE(self.marker.stat().st_mode),0o600)
         self.assertEqual(self.marker.stat().st_nlink,1)
         self.assertFalse(self.enable())
@@ -51,7 +55,44 @@ class OwnerPreferenceTests(unittest.TestCase):
         self.assertIsNone(caption_pins(self.root,self.model.parent/"other"))
         self.assertTrue(disable(self.root))
         self.assertFalse(disable(self.root))
-        self.assertEqual(list(self.root.iterdir()),[])
+        self.assertEqual(set(self.root.iterdir()),{self.store})
+
+    def test_unrelated_private_directory_is_not_a_deployment_target(self):
+        other=self.root.parent/"other-private"
+        other.mkdir(mode=0o700)
+        with self.assertRaisesRegex(CaptionPreferenceError,"studio database was not found"):
+            enable(other,self.model,*PINS,verify=self.verify)
+        (other/"studio.sqlite3").symlink_to(self.store)
+        with self.assertRaisesRegex(CaptionPreferenceError,"not an owner file"):
+            enable(other,self.model,*PINS,verify=self.verify)
+        self.assertFalse((other/MARKER).exists())
+        self.verify.assert_not_called()
+
+    def test_darwin_acl_absence_and_empty_policy_only(self):
+        def errno_result(number,result):
+            def side_effect(*_):
+                ctypes.set_errno(number)
+                return result
+            return side_effect
+
+        name="cast_desk.native_caption_preference"
+        with patch(name+".sys.platform","darwin"), patch(name+"._darwin_acl") as mocked:
+            lib=mocked.return_value
+            lib.acl_get_fd_np.side_effect=errno_result(errno.ENOENT,None)
+            _require_private_acl(12)
+            lib.acl_get_fd_np.side_effect=errno_result(errno.EACCES,None)
+            with self.assertRaisesRegex(CaptionPreferenceError,"access policy"):
+                _require_private_acl(12)
+            lib.acl_get_fd_np.side_effect=None
+            lib.acl_get_fd_np.return_value=113
+            lib.acl_valid.return_value=0
+            lib.acl_get_entry.side_effect=errno_result(errno.EINVAL,-1)
+            _require_private_acl(12)
+            lib.acl_get_entry.side_effect=None
+            lib.acl_get_entry.return_value=0
+            with self.assertRaisesRegex(CaptionPreferenceError,"access policy"):
+                _require_private_acl(12)
+            self.assertEqual(lib.acl_free.call_count,2)
 
     def test_public_root_and_redirected_or_unowned_records_are_never_used_or_changed(self):
         self.root.chmod(0o755)

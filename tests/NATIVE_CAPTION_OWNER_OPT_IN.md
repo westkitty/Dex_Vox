@@ -17,8 +17,9 @@ Using the checkout bound to the intended service and existing MLX venv:
 ```
 
 This requires Apple Silicon, an existing owner-controlled 0700 data
-directory without a nonempty macOS ACL, and exact checksums from the
-approved model. The command modifies only one private 0600 preference
+directory without a nonempty macOS ACL and its existing owner-only
+studio database, and exact checksums from the approved model. The database
+is neither opened by this command nor modified. The command modifies only one private 0600 preference
 file, atomically creates it without overwriting anything, and does not edit
 permissions on any pre-existing files. It does not claim recognition or
 live availability from the CLI output alone.
