@@ -26,6 +26,7 @@ function wav(){
     page.on("pageerror",e=>errors.push(e.message));
     page.on("request",r=>{if(/^https?:/.test(r.url())&&new URL(r.url()).origin!==new URL(process.env.DEX_TEST_URL).origin)external.push(r.url());});
     const callPilot=process.env.DEX_CALL_SEND_REAL_PROTOCOL==="1";
+    const receivePilot=process.env.DEX_CALL_RECEIVE_REAL_PROTOCOL==="1";
     await page.addInitScript(pilot=>{
       const media=navigator.mediaDevices, get=media.getUserMedia.bind(media),
         enumerate=media.enumerateDevices.bind(media), add=Worklet.prototype.addModule;
@@ -73,7 +74,7 @@ function wav(){
         if(this.sinkId==="call-bus")spokenProof.callRoute.push({id:this.id,source:this.src.startsWith("blob:")});
         return play.apply(this,args);
       };
-    },callPilot);
+    },callPilot||receivePilot);
     if(process.env.DEX_SPOKEN_TEST_STATIC_FALLBACK)
       await page.route("**/spoken-translation.js",r=>r.fulfill({path:"cast_desk/spoken-translation.js",contentType:"text/javascript"}));
     await page.route("**/api/spoken-translation/*",async route=>{
@@ -176,18 +177,30 @@ function wav(){
     assert.equal(await page.evaluate(()=>spokenProof.played),0);
     for(const [from,dir,edited,target] of [["en","en-es","Edited English.","Español aprobado."],
                                        ["es","es-en","Español editado.","Approved English."]]){
-      await choose(dir);
+      if(receivePilot&&from==="es"){
+        await direction.selectOption(dir);
+        await speaker.selectOption(intendedSpeaker);
+        const before=await page.evaluate(()=>spokenProof.opened);
+        await page.locator("#spokenReceiveEnabled").check();
+        await page.locator("#spokenReceiveBus").selectOption("call-bus-input");
+        await page.locator("#spokenReceiveApproval").check();
+        await page.locator("#spokenReceiveArm").click();
+        assert.equal(await page.evaluate(()=>spokenProof.opened),before,"arming never opens a capture device");
+        await acceptance.check();
+        await check.press("Enter");
+      }else await choose(dir);
       await status.filter({hasText:"Approved output voice:"}).waitFor();
       const priorAsr=calls.filter(c=>c[0]==="asr").length;
       const priorMic=await page.evaluate(()=>spokenProof.opened);
       await button("Record one turn").press("Enter");
-      await status.filter({hasText:"Microphone on"}).waitFor();
+      await status.filter({hasText:receivePilot&&from==="es"?"Call input on":"Microphone on"}).waitFor();
       await page.waitForFunction(expected=>spokenProof.opened===expected,priorMic+1);
-      assert.equal(await page.evaluate(()=>spokenProof.constraints.at(-1)),"usb-headset-mic","uses exact selected input, never default");
+      assert.equal(await page.evaluate(()=>spokenProof.constraints.at(-1)),
+        receivePilot&&from==="es"?"call-bus-input":"usb-headset-mic","uses the exact chosen input, never default");
       await page.waitForTimeout(1250);
       assert.equal(calls.filter(c=>c[0]==="asr").length,priorAsr);
       await button("Stop recording").click();
-      await status.filter({hasText:"Microphone off"}).waitFor();
+      await status.filter({hasText:receivePilot&&from==="es"?"Call input off":"Microphone off"}).waitFor();
       assert.equal(calls.filter(c=>c[0]==="asr").length,priorAsr);
       assert(await page.evaluate(()=>spokenProof.tracks.every(track=>track.readyState==="ended")));
       await button("Transcribe").click();
@@ -210,7 +223,7 @@ function wav(){
         await status.filter({hasText:"selected playback device"}).waitFor();
         assert.equal(await page.evaluate(()=>spokenProof.played),priorPlay,"no fallback if the chosen output cannot open");
         await page.evaluate(()=>{spokenProof.outputBlocked=false;});
-      } else {
+      } else if(!receivePilot) {
         await page.evaluate(()=>{spokenProof.outputMissing=true;});
         await button("Play translation").press("Enter");
         await status.filter({hasText:"selected playback device"}).waitFor();
@@ -233,7 +246,7 @@ function wav(){
         await page.waitForFunction(()=>spokenProof.callRoute.length===1);
         assert.equal(await page.evaluate(()=>spokenProof.callRoute[0].source),true);
         assert.equal(await page.evaluate(()=>spokenProof.tracks.every(t=>t.readyState==="ended")),true);
-      }else if(callPilot){
+      }else if(callPilot||receivePilot){
         assert.equal(await page.locator("#spokenCallPilot").isHidden(),true,"reverse direction cannot send to the bus");
       }
       await button("Clear turn").click();
@@ -332,7 +345,8 @@ function wav(){
     await button("Record one turn").waitFor();
     await button("Close").click();
     assert.equal(calls.filter(c=>c[0]==="asr").length,2,"changed, expired or mismatched capture never transcribes");
-    assert(calls.every(([,body])=>!("inputId" in body)&&!("outputId" in body)),"device IDs stay inside the browser");
+    assert(calls.every(([,body])=>!("inputId" in body)&&!("outputId" in body)&&!JSON.stringify(body).includes("call-bus-input")),
+      "device IDs stay inside the browser");
     assert.deepEqual(external,[]);
     assert.deepEqual(errors,[]);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));

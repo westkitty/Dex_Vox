@@ -156,3 +156,66 @@ test("cancellation or concurrent claims during an await never produce a playable
   element.sinkId="";
   await assert.rejects(route.bind(args),/new empty/);
 });
+
+const returned={kind:"audioinput",deviceId:"return-explicit",label:"BlackHole 2ch",groupId:"virtual-bus"};
+const returnSelection={receiveId:returned.deviceId,monitorId:monitor.deviceId};
+const returnList=()=>[...listed(),{...returned}];
+
+test("return route is pure, reads the exact BlackHole input and permits only independent wired headphones",()=>{
+  const devices=Object.freeze(returnList().map(Object.freeze));
+  const plan=route.planReceive(devices,Object.freeze(returnSelection));
+  assert.deepEqual(plan,{receive:returned,monitor});
+  assert(Object.isFrozen(plan)&&Object.isFrozen(plan.receive)&&Object.isFrozen(plan.monitor));
+  assert.equal(route.isBlackHoleInput(returned),true);
+  assert.equal(route.isBlackHoleInput(bus),false,"opposite-kind endpoint is never a return input");
+  assert.equal(route.isBlackHoleInput({...returned,deviceId:"default"}),false);
+  assert.equal(route.isBlackHoleInput({...returned,groupId:""}),false);
+  assert.equal(route.matchesReceive(plan,devices),true);
+  assert.equal(route.matchesReceive({receive:returned,monitor},devices),false,"cannot forge the return identity plan");
+  assert.equal(route.matchesReceive(prepared(),devices),false,"send plan cannot authorize receipt");
+  assert.equal(route.matches(plan,devices),false,"return plan cannot authorize sending");
+});
+
+test("return route rejects aliases, speakers, virtual links, duplicate labels and wrong kinds without fallback",()=>{
+  for(const options of [
+    {...returnSelection,receiveId:""}, {...returnSelection,receiveId:"default"},
+    {...returnSelection,receiveId:"communications"}, {...returnSelection,monitorId:"system-default"},
+    {...returnSelection,receiveId:input.deviceId}, {...returnSelection,receiveId:bus.deviceId},
+    {...returnSelection,monitorId:returned.deviceId}, {...returnSelection,monitorId:bus.deviceId},
+    {...returnSelection,monitorId:"another-id"}, {...returnSelection,inputId:input.deviceId},
+  ])assert.throws(()=>route.planReceive(returnList(),options));
+  for(const variant of [
+    rows=>rows.filter(row=>row.deviceId!==returned.deviceId),
+    rows=>[...rows,{...returned,deviceId:"duplicate-input"}],
+    rows=>[...rows,{...returned,deviceId:"duplicate-opaque",groupId:""}],
+    rows=>[...rows,{...monitor,deviceId:"duplicate-monitor",groupId:"other"}],
+    rows=>[...rows,{...monitor,kind:"audioinput"}], // reused selected ID across kinds
+    rows=>rows.map(row=>row.kind==="audioinput"&&row.deviceId===returned.deviceId?{...row,label:"BlackHole 16ch"}:row),
+    rows=>rows.map(row=>row.kind==="audiooutput"&&row.deviceId===monitor.deviceId?{...row,label:"MacBook Air Speakers"}:row),
+    rows=>rows.map(row=>row.deviceId===monitor.deviceId?{...row,groupId:returned.groupId}:row),
+    rows=>[...rows,{...bus,deviceId:"linked-cable",label:"Loopback Audio",groupId:monitor.groupId}],
+  ]){
+    const candidate=variant(returnList());
+    assert.throws(()=>route.planReceive(candidate,returnSelection));
+    assert.equal(route.matchesReceive(route.planReceive(returnList(),returnSelection),candidate),false);
+  }
+});
+
+test("return rechecks group, role, labels and ids, ignores opposite BlackHole output and known default alias",()=>{
+  const expected=route.planReceive(returnList(),returnSelection);
+  for(const [id,property,value] of [
+    [returned.deviceId,"groupId","other-virtual-bus"],
+    [monitor.deviceId,"groupId","new-wired-device"],
+    [returned.deviceId,"deviceId","unrelated-replacement-id"],
+    [monitor.deviceId,"label","Headphones"],
+    [returned.deviceId,"label","Default - BlackHole 2ch"],
+    [monitor.deviceId,"kind","audioinput"],
+  ]){
+    const current=returnList().map(row=>row.deviceId===id?{...row,[property]:value}:row);
+    assert.equal(route.matchesReceive(expected,current),false);
+  }
+  const optionalAlias={...returned,deviceId:"default",label:"BlackHole 2ch"};
+  const oppositeAbsent=returnList().filter(row=>row.deviceId!==bus.deviceId);
+  assert.equal(route.matchesReceive(expected,[...oppositeAbsent,optionalAlias]),true);
+  assert.throws(()=>route.planReceive([...oppositeAbsent,optionalAlias],{...returnSelection,receiveId:"default"}));
+});

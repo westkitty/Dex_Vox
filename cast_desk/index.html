@@ -30,6 +30,16 @@
   <div id="spokenSetup" class="live-settings">
     <label for="spokenDirection">Spoken input and output languages</label>
     <select id="spokenDirection"><option value="">Choose a direction</option><option value="en-es">English to Spanish</option><option value="es-en">Spanish to English</option></select>
+    <section id="spokenReceivePilot" aria-labelledby="spokenReceiveTitle" hidden>
+      <h3 id="spokenReceiveTitle">Translate one phrase from a call</h3>
+      <p class="hint">One direction only. In the call app, set the speaker to BlackHole 2ch and keep its microphone physical or muted. Listen to the English translation here through named physical headphones. Don’t use BlackHole to send and receive in the same call.</p>
+      <label class="approval-check"><input id="spokenReceiveEnabled" type="checkbox"> Use the call’s audio instead of my microphone for this turn</label>
+      <label for="spokenReceiveBus">Separate call input</label>
+      <select id="spokenReceiveBus" disabled><option value="">Choose BlackHole 2ch</option></select>
+      <label class="approval-check"><input id="spokenReceiveApproval" type="checkbox" disabled> Everyone whose audio this turn may capture knows about it and agrees to local processing.</label>
+      <button id="spokenReceiveArm" type="button" disabled>Arm one Spanish phrase</button>
+      <p id="spokenReceiveStatus" role="status"></p>
+    </section>
     <label for="spokenSpeaker">Assigned output voice</label>
     <select id="spokenSpeaker"><option value="">Choose a character</option></select>
     <label class="approval-check"><input id="spokenApproval" type="checkbox"> I’ve heard this character’s assigned voice in the output language, and I agree to record and process one turn.</label>

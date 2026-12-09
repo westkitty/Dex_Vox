@@ -72,9 +72,10 @@ jobs:
           node tests/live_caption_client.cjs
           node tests/live_caption_browser.cjs
           node tests/caption_resident_timing_browser.cjs
-          DEX_SPOKEN_REAL_PROTOCOL=1 DEX_CALL_SEND_REAL_PROTOCOL=1 bash scripts/voice_browser_ci.sh tests/spoken_translation_browser.cjs
+          DEX_SPOKEN_REAL_PROTOCOL=1 DEX_CALL_SEND_REAL_PROTOCOL=1 DEX_CALL_RECEIVE_REAL_PROTOCOL=1 bash scripts/voice_browser_ci.sh tests/spoken_translation_browser.cjs
           node --test tests/translation_send_route.cjs
           DEX_SPOKEN_REAL_PROTOCOL=1 bash scripts/voice_browser_ci.sh tests/spoken_call_pilot_browser.cjs
+          DEX_SPOKEN_REAL_PROTOCOL=1 bash scripts/voice_browser_ci.sh tests/spoken_call_receive_browser.cjs
           DEX_LONG_REPLY=1 bash scripts/voice_browser_ci.sh tests/sticky_transport_browser.cjs
           DEX_SPEECH_REVIEW_TEST=1 DEX_LONG_REPLY=1 bash scripts/voice_browser_ci.sh tests/chamber_phase_geometry_browser.cjs
           bash scripts/voice_browser_ci.sh tests/response_policy_browser.cjs

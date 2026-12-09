@@ -1,4 +1,4 @@
-/* One explicitly selected outbound route; never captures, plays, or sends media. */
+/* Explicit audio route policies; never captures, plays, or sends media. */
 (function(root,factory){
   "use strict";
   const api=factory();
@@ -20,9 +20,12 @@
     "External Headphones"
   ]);
   const SEND_LABELS=new Set([SEND_LABEL]);
+  // Receiving remote speech requires a separate wired headphone endpoint,
+  // narrower than the private-playback/sending monitor allowlist.
+  const RECEIVE_MONITOR_LABELS=new Set(["External Headphones","Built-in Headphones","Headphones"]);
   const VIRTUAL_LABEL=/blackhole|soundflower|loopback|voice\s*meeter|vb[ -]?(?:audio|cable)|virtual\s+(?:audio|cable)|multi[ -]output device|aggregate device/i;
   const DEVICE_KEYS=["kind","deviceId","label","groupId"];
-  const KNOWN_PLANS=new WeakSet(), USED_ELEMENTS=new WeakSet();
+  const KNOWN_PLANS=new WeakSet(), RECEIVE_PLANS=new WeakSet(), USED_ELEMENTS=new WeakSet();
   const error=message=>new Error(message);
   const realId=value=>typeof value==="string"&&/^[\x21-\x7e]{1,256}$/.test(value)&&
     !/^(?:default|communications|system[-_]?default)$/i.test(value);
@@ -61,6 +64,50 @@
 
   function isBlackHoleOutput(device){
     return device?.kind==="audiooutput"&&device.label===SEND_LABEL&&realId(device.deviceId)&&realId(device.groupId);
+  }
+
+  function isBlackHoleInput(device){
+    return device?.kind==="audioinput"&&device.label===SEND_LABEL&&realId(device.deviceId)&&realId(device.groupId);
+  }
+
+  function uniqueNamedEndpoint(rows,endpoint){
+    // Ignore reserved browser aliases, not alternate opaque IDs. A second
+    // named endpoint is ambiguous even when its group has not been disclosed.
+    return rows.filter(row=>row?.kind===endpoint.kind&&row.label===endpoint.label&&
+      !(typeof row.deviceId==="string"&&/^(?:default|communications|system[-_]?default)$/i.test(row.deviceId))).length===1;
+  }
+
+  function receiveDispositionIsExact(rows,receive,monitor){
+    return receive.deviceId!==monitor.deviceId&&receive.groupId!==monitor.groupId&&
+      !virtualRows(rows).some(row=>row.groupId===monitor.groupId)&&
+      [receive,monitor].every(endpoint=>{
+        const seen=rows.filter(row=>row?.deviceId===endpoint.deviceId);
+        return seen.length===1&&DEVICE_KEYS.every(key=>seen[0][key]===endpoint[key])&&
+          uniqueNamedEndpoint(rows,endpoint);
+      });
+  }
+
+  function planReceive(devices,selection){
+    if(!validList(devices)||!selection||typeof selection!=="object"||
+        Object.keys(selection).sort().join(",")!=="monitorId,receiveId")
+      throw error("Choose the exact BlackHole 2ch return input and a separate physical headphone output.");
+    const {receiveId,monitorId}=selection;
+    if(!realId(receiveId)||!realId(monitorId)||receiveId===monitorId)
+      throw error("Choose two different explicit devices. Default and device aliases cannot receive a phrase.");
+    const receive=device(devices,receiveId,"audioinput",SEND_LABELS,
+      "Choose the exact BlackHole 2ch input. No other device can receive the phrase.");
+    const monitor=device(devices,monitorId,"audiooutput",RECEIVE_MONITOR_LABELS,
+      "Choose supported wired headphones for private playback, not speakers or a virtual device.");
+    if(!receiveDispositionIsExact(devices,receive,monitor))
+      throw error("The return input or headphones are ambiguous or share a virtual route.");
+    const result=Object.freeze({receive,monitor});
+    RECEIVE_PLANS.add(result);
+    return result;
+  }
+
+  function matchesReceive(expected,devices){
+    return RECEIVE_PLANS.has(expected)&&validList(devices)&&
+      receiveDispositionIsExact(devices,expected.receive,expected.monitor);
   }
 
   function privateOutputAllowed(devices,outputId){
@@ -136,5 +183,6 @@
     return expected;
   }
 
-  return Object.freeze({plan,matches,bind,isBlackHoleOutput,privateOutputAllowed});
+  return Object.freeze({plan,matches,bind,isBlackHoleOutput,privateOutputAllowed,
+    isBlackHoleInput,planReceive,matchesReceive});
 });
