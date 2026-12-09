@@ -46,8 +46,11 @@
   applyQuiet();
   quiet.onchange=()=>{applyQuiet();try {localStorage.setItem("dex-vox-migraine",quiet.checked?"1":"0");} catch {}};
   function stamp(s) {
-    const sec=Math.max(0,Math.floor((performance.now()-s.opened)/1000));
-    clock.textContent=Math.floor(sec/60)+":"+String(sec%60).padStart(2,"0");
+    const sec=s?Math.max(0,Math.floor((performance.now()-s.opened)/1000)):0;
+    const minutes=Math.floor(sec/60),seconds=sec%60;
+    clock.textContent=minutes+":"+String(seconds).padStart(2,"0");
+    clock.dateTime="PT"+sec+"S";
+    clock.setAttribute("aria-label",`Elapsed conversation: ${minutes} minute${minutes===1?"":"s"}, ${seconds} second${seconds===1?"":"s"}`);
   }
   let run = null, available = false, character = null, cast = [], busy = false,
     testVoices = false, shelfAvailable = false, deviceRevision = 0, viewRevision = 0;
@@ -349,7 +352,7 @@
   document.addEventListener("visibilitychange",()=>{if(document.hidden)abortInputCheck();});
   function detach(s) {
     run=null;s.replayCache=null;
-    clearInterval(s.clockTimer);meter.value=0;s.gate++;clearAudio(s);clearCapture(s);
+    clearInterval(s.clockTimer);stamp(null);meter.value=0;s.gate++;clearAudio(s);clearCapture(s);
     clearReview(s,false);releaseCapture(s);s.unhold?.();
     clearEchoEvidence("call");
     emit("live", null);

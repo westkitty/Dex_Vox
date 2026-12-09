@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **36 verified**, **41 implemented with acceptance still open**, **3 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **37 verified**, **40 implemented with acceptance still open**, **3 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -15,7 +15,7 @@ Current source tally: **36 verified**, **41 implemented with acceptance still op
 | U06 | Compact workspace navigation | verified | Named workspaces with active marker in a 57 px desktop and 100 px narrow mast. Keyboard, reflow and automatic synthetic mic release on navigation verified. |
 | U07 | Explicit conversation phases | implemented | Live status and SVG share one existing transport state. |
 | U08 | Service connection/readiness indicator | verified | Chromium at 390/1280 px checks passive startup, delayed response, stale refresh suppression, unavailable service, reconnect and retry. This is a service readout, not a physical mic or model quality test. |
-| U09 | Monotonic session clock | implemented | Live clock uses performance.now and is cleared on detach. |
+| U09 | Monotonic session clock | verified | Real Chromium with fixture audio verifies the timer advances despite a backwards wall-clock jump, exposes elapsed time semantically, and resets without a stale tick across stop/restart. |
 | U10 | Searchable Voice Shelf | verified | Brave tests cover named inline choices, contextual Tiger suggestion, draft rejection, exact search, and unchecked listening approval. IDs and fingerprints are in technical details. |
 | U11 | Improved reference/candidate A/B audition | implemented | Browser-local reference and audition comparison with matched gains and shared start position; full audition acceptance still open. |
 | U12 | Sample-accurate recording timeline | verified | Exact sample tape and pause counts; browser seek from a line and WAV sample count tested. |
