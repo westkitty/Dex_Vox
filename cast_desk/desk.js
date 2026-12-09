@@ -855,10 +855,13 @@ $("#audition").onsubmit=async e=>{e.preventDefault();const p=getVoice();const b=
 $("#checkRound").onclick=()=>roundStatus().catch(err);
 
 const services=$("#serviceReadiness"), serviceResults=$("#serviceResults");
-const componentNames={ollama:"Local model",asr:"Speech recognition",voice_shelf:"Voice Shelf"};
+const componentNames={ollama:"Default conversation model",asr:"Speech recognition",voice_shelf:"Voice Shelf"};
 const serviceLabels={available:"Available",configured:"Configured; not tested with audio",checking:"Checking…",
   not_configured:"Not configured",model_missing:"Configured model not found",runtime_missing:"Speech runtime not installed",
-  unavailable:"Not responding"};
+  unavailable:"Not responding",
+  model_incompatible:"Doesn’t support chat. Pick another installed model in Conversation model.",
+  model_not_local:"Runs remotely. Pick an installed local model in Conversation model.",
+  model_changed:"Changed during the check. Use Refresh checks."};
 let statusRevision=0;
 async function refreshServices(){
   const version=++statusRevision;

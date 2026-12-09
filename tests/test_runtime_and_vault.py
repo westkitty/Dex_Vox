@@ -15,7 +15,12 @@ class RuntimeAndVault(unittest.TestCase):
             root=Path(tmp)
             app=App(Studio(root),model="fixture",whisper=root/"whisper")
             try:
-                app.live.backend.models=Mock(return_value=["fixture:latest"])
+                def broker(path, data=None, **kwargs):
+                    if path == "/api/tags":
+                        return {"models": [{"name": "fixture:latest", "digest": "a"*64}]}
+                    self.assertEqual((path, data), ("/api/show", {"model":"fixture:latest"}))
+                    return {"capabilities": ["completion"], "model_info": {"private": "PRIVATE_TEST_MARKER"}}
+                app.live.backend.ollama = Mock(side_effect=broker)
                 app.studio.shelf=object()
                 app.shelf_call=Mock(side_effect=RuntimeError("PRIVATE_TEST_MARKER"))
                 for _ in range(30):
@@ -29,9 +34,33 @@ class RuntimeAndVault(unittest.TestCase):
                 self.assertEqual(values["services"]["voice_shelf"]["state"],"unavailable")
                 self.assertNotIn("PRIVATE_TEST_MARKER",str(values))
                 app.runtime.readiness()
-                app.live.backend.models.assert_called_once()
+                self.assertEqual([call.args[0] for call in app.live.backend.ollama.call_args_list],
+                                 ["/api/tags", "/api/show", "/api/tags"])
+                self.assertFalse(values["services"]["ollama"]["execution_verified"])
             finally:
                 app.close()
+
+    def test_readiness_does_not_advertise_an_embedding_remote_or_changed_model(self):
+        from types import SimpleNamespace
+        tag = "fixture:latest"
+        for case, details, updated, expected in (
+            ("embedding", {"capabilities": ["embedding"]}, "a", "model_incompatible"),
+            ("remote", {"capabilities": ["completion"], "details": {"remote_host": "PRIVATE"}}, "a", "model_not_local"),
+            ("changed", {"capabilities": ["completion"]}, "b", "model_changed"),
+            ("bad-response", [], "a", "unavailable"),
+        ):
+            with self.subTest(case=case):
+                backend = Mock()
+                backend.local_catalog.side_effect = [{tag: "a"*64}, {tag: updated*64}]
+                backend.ollama.return_value = details
+                status = RuntimeStatus(SimpleNamespace(model="fixture", live=SimpleNamespace(backend=backend)), Path.cwd())
+                try:
+                    self.assertEqual(status._ollama(), {"state": expected})
+                    self.assertEqual([call.args[0] for call in backend.ollama.call_args_list], ["/api/show"])
+                    backend.warm.assert_not_called()
+                    backend.generate.assert_not_called()
+                finally:
+                    status.close()
 
     def test_snapshot_keeps_both_db_and_profiles_and_rejects_tamper(self):
         with tempfile.TemporaryDirectory() as tmp:

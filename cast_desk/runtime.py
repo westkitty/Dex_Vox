@@ -7,6 +7,8 @@ from time import monotonic
 import re
 import subprocess
 
+from .local_model import configured_name, remote_metadata
+
 PROTOCOL = 1
 DIAGNOSTICS_SCHEMA = 3
 
@@ -41,10 +43,23 @@ class RuntimeStatus:
         if not self.app.model:
             return {"state":"not_configured"}
         backend=self.app.live.backend
-        names=backend.models()
-        configured=self.app.model
-        present=configured in names or ":" not in configured and configured+":latest" in names
-        return {"state":"available" if present else "model_missing", "streaming":True}
+        catalog = backend.local_catalog()
+        selected = configured_name(self.app.model, catalog)
+        if selected is None:
+            return {"state": "model_missing"}
+        details = backend.ollama("/api/show", {"model": selected}, timeout=1.5)
+        if not isinstance(details, dict):
+            return {"state": "unavailable"}
+        if remote_metadata(details):
+            return {"state": "model_not_local"}
+        capabilities = details.get("capabilities")
+        if not isinstance(capabilities, list) or "completion" not in capabilities:
+            return {"state": "model_incompatible"}
+        # Do not turn successful metadata from a replaced local model into a
+        # green light. Neither these catalog checks nor /api/show create a runner.
+        if backend.local_catalog().get(selected) != catalog[selected]:
+            return {"state": "model_changed"}
+        return {"state": "available", "streaming": True, "execution_verified": False}
 
     def _asr(self):
         if not self.app.whisper:
