@@ -1,12 +1,14 @@
 """Synthetic fixtures for exact, already-resident Ollama runner reuse."""
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Event, Thread
 from datetime import UTC, datetime, timedelta
 import unittest
 from unittest.mock import Mock, patch
+from urllib.request import Request
 
 from cast_desk.engine_lifecycle import resident_seconds
 from cast_desk.engine_ports import LiveEnginePorts
@@ -307,4 +309,80 @@ class ModelPreloadPinHttpTest(unittest.TestCase):
         self.assertEqual(self.generation_pins,[])
         self.assertEqual(self.post("live/prepare-model",{"model":MODEL})["loaded"],MODEL)
         self.assertEqual(self.generation_pins,[DIGEST])
+        self.engine.assert_not_called()
+
+    def test_http_busy_or_unverifiable_warm_broker_requires_explicit_retry(self):
+        """Use two actual loopback HTTP services; no Ollama process, model, or samples."""
+        options={"model":MODEL,"inference_preset":"extended"}
+        pending={"outcome":503,"loaded":False}
+        generations=[]
+
+        class FixtureOllama(BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def respond(self, status, value):
+                body=json.dumps(value).encode()
+                self.send_response(status)
+                self.send_header("Content-Type","application/json")
+                self.send_header("Content-Length",str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                if self.path=="/api/tags":
+                    return self.respond(200,{"models":[{"name":MODEL,"digest":DIGEST}]})
+                if self.path=="/api/ps":
+                    if pending["loaded"] and pending["outcome"]=="bad_receipt":
+                        return self.respond(200,[{"private_fixture":"untrusted receipt contents"}])
+                    return self.respond(200,{"models":[{"name":MODEL}] if pending["loaded"] else []})
+                return self.respond(404,{})
+
+            def do_POST(self):
+                payload=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path=="/api/show":
+                    return self.respond(200,{"capabilities":["completion"]})
+                if self.path=="/api/generate":
+                    generations.append(payload)
+                    if isinstance(pending["outcome"],int):
+                        return self.respond(pending["outcome"],{"error":"private fixture machine details"})
+                    pending["loaded"]=True
+                    return self.respond(200,{})
+                return self.respond(404,{})
+
+        fake=self.enterContext(ThreadingHTTPServer(("127.0.0.1",0),FixtureOllama))
+        thread=Thread(target=fake.serve_forever,daemon=True)
+        thread.start()
+        self.addCleanup(thread.join,2)
+        self.addCleanup(fake.shutdown)
+        def local_request(url,*args,**kwargs):
+            self.assertTrue(url.startswith("http://127.0.0.1:11434/"))
+            return Request(url.replace("127.0.0.1:11434",f"127.0.0.1:{fake.server_port}",1),*args,**kwargs)
+
+        self.backend.ollama=LiveBackend.ollama.__get__(self.backend)
+        with patch("cast_desk.live.Request",side_effect=local_request):
+            for outcome in (503, 429, 507, "bad_receipt"):
+                with self.subTest(outcome=outcome):
+                    pending.update(outcome=outcome,loaded=False)
+                    before=len(generations)
+                    failed=self.post("live/prepare-model",options,status=400)
+                    self.assertEqual(len(generations),before+1,"no automatic retry or alternative model")
+                    self.assertNotIn("loaded",failed)
+                    self.assertNotIn("private fixture",failed["error"])
+                    if isinstance(outcome,int):
+                        self.assertIn("busy or short on resources",failed["error"])
+                        self.assertIn("try Load selected model again",failed["error"])
+                    else:
+                        self.assertIn("could not verify the loaded model",failed["error"])
+                        self.assertIn("try Load selected model again",failed["error"])
+                    self.assertEqual(self.post("release-occupancy",{})["model_preparations"],0)
+
+            pending.update(outcome="healthy",loaded=False)
+            ready=self.post("live/prepare-model",options)
+            self.assertEqual(ready["loaded"],MODEL)
+            self.assertEqual(ready["inference_preset"],"extended")
+            self.assertEqual(ready["inference_options"],{"num_ctx":2048,"num_predict":160})
+        self.assertEqual(generations,[{"model":MODEL,"keep_alive":"90s","stream":False,
+                                       "options":{"num_ctx":2048}}]*5)
+        self.assertEqual(self.backend.model,MODEL)
         self.engine.assert_not_called()

@@ -9,6 +9,7 @@ from itertools import islice
 import platform
 from threading import Condition, Event, Lock
 import time
+from urllib.error import HTTPError
 from urllib.request import Request, build_opener, ProxyHandler
 import uuid
 
@@ -152,6 +153,13 @@ class LiveBackend:
         try:
             with build_opener(ProxyHandler({})).open(req,timeout=timeout) as r:
                 return json.loads(r.read(262144))
+        except HTTPError as e:
+            e.close()
+            # Do not export broker response bodies or guess which resources
+            # are constrained. Only the explicit empty preload uses this.
+            if path=="/api/generate" and e.code in (429,503,507):
+                raise Problem("Ollama is busy or short on resources. Wait for other model jobs to finish, then try Load selected model again.") from e
+            raise Problem("The local Ollama service could not confirm the model.") from e
         except (OSError, ValueError) as e:
             raise Problem("The local Ollama service could not confirm the model.") from e
 
@@ -189,7 +197,10 @@ class LiveBackend:
             raise Problem("The selected local model changed. End this conversation and start a new one.")
 
     def loaded(self, selected):
-        return selected in {m.get("name") for m in self.ollama("/api/ps").get("models",[]) if isinstance(m,dict)}
+        reply=self.ollama("/api/ps")
+        if not isinstance(reply,dict) or not isinstance(reply.get("models"),list):
+            raise Problem("Ollama could not verify the loaded model. Check local services, then try Load selected model again.")
+        return any(m.get("name")==selected for m in reply["models"] if isinstance(m,dict))
 
     def reuse_warm(self, selected, digest):
         try:
@@ -208,8 +219,8 @@ class LiveBackend:
             "model":selected,"keep_alive":"90s","stream":False,
             "options":{"num_ctx":LIVE_CONTEXT_TOKENS},
         },timeout=75)
-        if answer.get("error") or not self.loaded(selected):
-            raise Problem("Ollama did not confirm a warm model.")
+        if not isinstance(answer,dict) or answer.get("error") or not self.loaded(selected):
+            raise Problem("Ollama did not confirm a warm model. Check local services, then try Load selected model again.")
         return {"loaded":selected,"idle_seconds":IDLE_SECONDS}
 
     def generate(self, messages, stop, model=None, warm=False, *, inference_preset=STANDARD_INFERENCE_PRESET):
