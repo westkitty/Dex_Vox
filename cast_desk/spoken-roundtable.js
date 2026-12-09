@@ -6,7 +6,7 @@
   const [a,b,limit,approval,prepare,record,stop,transcribe,review,draft,render,play,interrupt,end,status]=
     ["SpeakerA","SpeakerB","Limit","Approval","Prepare","Record","Stop","Transcribe","Review","Draft","Render","Play","Interrupt","End","Status"].map(node);
   if(![a,b,limit,approval,prepare,record,stop,transcribe,review,draft,render,play,interrupt,end,status].every(Boolean))return;
-  const ask=node("Ask"), typeCue=node("Type");
+  const ask=node("Ask"), typeCue=node("Type"), useLast=node("UseLast");
   const c=node("SpeakerC"), selects=[a,b,...(c?[c]:[])], setupIssue=node("SetupIssue");
   const lines=get("callRoundtableEntries"), empty=get("callRoundtableEmpty"), clear=get("callRoundtableClear");
   function clearDialogue(){
@@ -77,6 +77,10 @@
     if(typeCue){
       typeCue.hidden=stage!=="ready";
       typeCue.disabled=Boolean(permission)||busyElsewhere();
+    }
+    if(useLast){
+      useLast.hidden=stage!=="ready"||!s.lastPlayed||!repliesAvailable;
+      useLast.disabled=useLast.hidden||Boolean(permission)||busyElsewhere();
     }
     stop.hidden=stage!=="recording";
     transcribe.hidden=stage!=="recorded";
@@ -184,7 +188,7 @@
   }
   function closeRound(s,text="Spoken round ended. Microphone and playback are off.", keepDialogue=false){
     if(round!==s)return;
-    round=null;clearApproval();
+    round=null;s.lastPlayed=null;clearApproval();
     if(keepDialogue&&clear&&lines?.childElementCount)clear.hidden=false;
     else clearDialogue();
     // Catch immediately, but never attest output drain when local close was uncertain.
@@ -419,6 +423,7 @@
           if(done.generation!==generation||done.played!==s.played+1)throw Error("The paired host did not confirm completed playback.");
           s.mayOwnOutput=false;
           markPlayed(line,done.played);
+          s.lastPlayed=line.text;
           s.played=done.played;s.next=done.next;s.lease=receiptRequested;
           if(done.state==="complete")closeRound(s,"Spoken round complete. Microphone and playback are off.",true);
           else if(s.next)nextCue(s);
@@ -469,7 +474,7 @@
     const count=Number(limit.value), order=speakerOrder();
     if(!validSetup(order,count))return;
     const s=round={id:crypto.randomUUID(),order,limit:count,inputId:mic.value,outputId:sink.value,played:0,generation:0,
-      next:order[0],phase:"preparing",mayOwnOutput:false,lease:stamp()};
+      next:order[0],phase:"preparing",lastPlayed:null,mayOwnOutput:false,lease:stamp()};
     const op=newOp(s);reportOwnership();
     message("Checking every selected voice assignment. Microphone off.");
     try{
@@ -482,9 +487,10 @@
       nextCue(s);(record.hidden&&typeCue?typeCue:record).focus({preventScroll:true});
     }catch(error){fail(s,op,error);}
   };
-  if(typeCue)typeCue.onclick=async()=>{
+  async function openTypedCue(button, previous=false){
     const s=round;
-    if(!s||!active(s)||s.phase!=="ready"||typeCue.disabled||busyElsewhere())return;
+    if(!s||!active(s)||s.phase!=="ready"||button.disabled||busyElsewhere()||(previous&&(!s.lastPlayed||!repliesAvailable)))return;
+    const prefill=previous?s.lastPlayed:"";
     const op=newOp(s), generation=s.generation;
     phase(s,"preparing","Opening a typed cue. Microphone off.");
     try{
@@ -495,11 +501,15 @@
         throw Error("The paired host did not confirm the typed cue. Nothing was spoken.");
       s.generation=r.generation;
       s.replyDrafted=false;
-      draft.value="";
-      phase(s,"review","Type your cue. Nothing is sent until you render it or ask for a character reply.");
+      draft.value=prefill;
+      phase(s,"review",previous
+        ?"The last played line is ready to edit. Choose Draft a reply to send it to the next character."
+        :"Type your cue. Nothing is sent until you render it or ask for a character reply.");
       draft.focus({preventScroll:true});
     }catch(error){fail(s,op,error);}
   };
+  if(typeCue)typeCue.onclick=()=>openTypedCue(typeCue);
+  if(useLast)useLast.onclick=()=>openTypedCue(useLast,true);
   end.onclick=()=>{if(round)closeRound(round);else if(retiring)void finishRetired(retiring);};
   for(const selector of [...selects,limit])selector.addEventListener("change",()=>{
     if(c?.value&&Number(limit.value)<3)limit.value="3";

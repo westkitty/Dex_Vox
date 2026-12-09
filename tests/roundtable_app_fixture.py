@@ -24,10 +24,10 @@ def hear(pcm, _):
 def generate(payload, _):
     one, two = payload["messages"]
     assert (one["role"], two["role"]) == ("system", "user")
-    assert two["content"] in ("Reviewed words for codec.", "Reviewed words for projector.")
+    assert two["content"] in ("Reviewed words for codec.", "Reviewed words for projector.", "Confirmed line 1 for codec.")
     selected = "codec" if one["content"].startswith("Codec fixture only.") else "projector"
     assert one["content"].startswith("Codec fixture only." if selected == "codec" else "Projector fixture only.")
-    assert selected in two["content"]
+    assert selected in two["content"] or (selected == "projector" and two["content"] == "Confirmed line 1 for codec.")
     yield "Local draft from " + selected + "."
 
 

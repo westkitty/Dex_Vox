@@ -173,7 +173,30 @@ assert(url,"point at the isolated roundtable App fixture");
         assert.deepEqual(calls.filter(([m])=>m==="prepare").at(-1)[1].speakers,["codec","projector","mabel"]);
         const order=["codec","projector","mabel","codec"];
         for(const [i,who] of order.entries()){
-          await byId("Type").click();
+          const carry=byId("UseLast");
+          if(i===1){
+            const captured=await page.evaluate(()=>[roundtableProof.opens,roundtableProof.audio]);
+            const start=calls.length;
+            const previous="Confirmed line 1 for codec.";
+            await carry.waitFor({state:"visible",timeout:2000});
+            await carry.focus();
+            await page.keyboard.press("Enter");
+            await byId("Draft").waitFor();
+            assert.equal(await byId("Draft").inputValue(),previous);
+            assert.equal(await page.evaluate(()=>document.activeElement.id),"roundtableSpokenDraft");
+            assert.deepEqual(await page.evaluate(()=>[roundtableProof.opens,roundtableProof.audio]),captured);
+            assert.equal(calls.slice(start).filter(([action])=>["draft-reply","render","cue","claim"].includes(action)).length,0);
+            const prep=calls.slice(start).find(([action])=>action==="type-cue")[1];
+            assert.deepEqual(Object.keys(prep).sort(),["generation","round","speaker"]);
+            assert.equal(prep.speaker,"projector");
+            await byId("Ask").click();
+            await page.waitForFunction(()=>document.querySelector("#roundtableSpokenDraft").value==="Local draft from projector.");
+            assert.equal(calls.filter(([action])=>action==="draft-reply").at(-1)[1].text,previous);
+          }else{
+            if(i===0)assert(await carry.isHidden(),"no line to reuse before the first confirmed play");
+            await byId("Type").click();
+            assert.equal(await byId("Draft").inputValue(),"","ordinary type cue starts empty");
+          }
           await byId("Draft").fill("Confirmed line "+(i+1)+" for "+who+".");
           await byId("Render").click();
           await byId("Play").click();

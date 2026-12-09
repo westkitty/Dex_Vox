@@ -4,7 +4,7 @@ Spoken roundtable is separate from the text-only Director. It can turn a typed
 or recorded cue into a line, or ask the paired local model to draft one reply
 in the selected character’s voice and style. The draft is text until you
 choose **Render these words** and then **Play this line**. It does not listen
-continuously, carry forward earlier turns as model context, or speak by
+continuously, automatically carry earlier turns into model context, or speak by
 itself. A build that predates typed cues only offers **Record a cue**.
 
 ## Try it in the MacBook Dock app
@@ -27,7 +27,10 @@ itself. A build that predates typed cues only offers **Record a cue**.
    available, edit the draft if needed, then render and play. Typing alone
    never asks for the mic, sends the text, renders, or starts playback.
 4. The second character should become available **after** the first line
-   finishes. Repeat the test with the other approved voice. To test the
+   finishes. Choose **Use last played line as cue** to put the exact played
+   words into an editable cue for the next character. Nothing is shared with
+   the model until you choose **Draft a reply as the character**. The draft
+   still needs its own Render and Play. You can also start with a blank cue. To test the
    microphone instead, choose **Record a cue**, allow Brave access only
    if you want it, then stop and select **Draft the words**. Nothing plays
    without the same render and play steps.
