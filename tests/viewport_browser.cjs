@@ -83,6 +83,8 @@ async function fit(page,label,selectors){
     assert.equal(await page.locator("#quietDisplay").isChecked(),true);
     await page.locator("#serviceReadiness summary").click();
     await page.locator("#serviceResults dt").filter({hasText:"Voice Shelf"}).waitFor();
+    const defaultModelState=page.locator("#serviceResults").locator("dt").filter({hasText:"Default conversation model"}).locator("+ dd");
+    await defaultModelState.getByText("Available",{exact:true}).waitFor();
     assert.match(await page.locator("#serviceResults").innerText(),/Speech recognition/);
     assert.deepEqual(errors,[]);
     await page.close();
