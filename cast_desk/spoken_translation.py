@@ -2,13 +2,17 @@
 import base64
 from collections import deque
 from dataclasses import dataclass
+from functools import lru_cache
+from hashlib import file_digest
 from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
+import re
+import stat
 import subprocess
 import sys
-from threading import Lock, Timer
+from threading import Event, Lock, Thread, Timer
 from time import monotonic
 
 from .live import LiveBackend
@@ -38,6 +42,22 @@ with os.fdopen(os.dup(1),"wb") as output:
 """
 
 
+def _stamp(path):
+    st=path.stat()
+    if not stat.S_ISREG(st.st_mode) or not 0<st.st_size<=1024**3:
+        raise ValueError()
+    return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns
+
+
+@lru_cache(maxsize=4)
+def _sharded_blob_digest(path, stamp):
+    with path.open("rb") as reader:
+        digest=file_digest(reader,"sha256").hexdigest()
+    if _stamp(path)!=stamp:
+        raise ValueError()
+    return digest
+
+
 class LocalSpeechInput:
     def configured(self, path):
         return bool(path and find_spec("mlx_whisper"))
@@ -56,14 +76,21 @@ class LocalSpeechInput:
             identities=[]
             for filename in (config,*weights):
                 resolved=filename.resolve(strict=True)
-                # The configured local folder may be an HF snapshot. Only its own
-                # repository's blobs, not arbitrary symlink targets, can be loaded.
-                blobs=root.parent.parent/"blobs"
-                if resolved.parent!=root and not (root.parent.name=="snapshots" and resolved.parent==blobs):
-                    raise ValueError()
-                st=resolved.stat()
-                if st.st_size<=0:raise ValueError()
-                identities.append((resolved,st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns))
+                stamp=_stamp(resolved)
+                digest=None
+                if resolved.parent!=root:
+                    project=root.parent.parent
+                    if root.parent.name!="snapshots" or not project.name.startswith("models--"):
+                        raise ValueError()
+                    if resolved.parent!=project/"blobs":
+                        # A shared HF cache may use sharded object IDs, not raw-byte digests.
+                        shared=project.parent/"blobs"
+                        if (filename==config or resolved.parent.parent!=shared or
+                                not re.fullmatch(r"[0-9a-f]{64}",resolved.name) or
+                                resolved.parent.name!=resolved.name[:2]):
+                            raise ValueError()
+                        digest=_sharded_blob_digest(resolved,stamp)
+                identities.append((resolved,*stamp,digest))
             with identities[0][0].open("rb") as reader:
                 raw=reader.read(65537)
                 if len(raw)>65536:raise ValueError()
@@ -83,19 +110,32 @@ class LocalSpeechInput:
         env.update(HF_HUB_OFFLINE="1",TRANSFORMERS_OFFLINE="1")
         with subprocess.Popen(args,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                               env=env,close_fds=True) as child:
-            deadline=monotonic()+30
-            data=pcm
-            while True:
-                if stop.is_set() or monotonic()>=deadline:
-                    child.kill()
-                    child.communicate(timeout=2)
-                    return ""
+            finishes=Event()
+            result=[]
+            def exchange():
                 try:
-                    output,_=child.communicate(data,timeout=.1)
-                    break
-                except subprocess.TimeoutExpired:
-                    data=None  # communicate() resumes outstanding stdin on subsequent calls.
-            if child.returncode!=0 or len(output)>4096:
+                    result.append(child.communicate(pcm)[0])
+                except OSError:
+                    pass
+                finally:
+                    finishes.set()
+            # communicate() must own the complete write. Retrying communicate(None)
+            # after a timeout can drop the remaining stdin write on macOS.
+            transport=Thread(target=exchange,daemon=True)
+            transport.start()
+            deadline=monotonic()+30
+            while not finishes.wait(.05):
+                if stop.is_set() or monotonic()>=deadline:
+                    try:
+                        child.kill()
+                    except ProcessLookupError:
+                        pass
+                    transport.join(timeout=2)
+                    return ""
+            if stop.is_set():
+                return ""
+            output=result[0] if len(result)==1 else b""
+            if child.returncode!=0 or not output or len(output)>4096:
                 raise Problem("The configured local recognizer did not return a draft in the chosen language.")
             return json.loads(output)
 

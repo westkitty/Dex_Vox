@@ -182,6 +182,63 @@ class SpokenTranslationTests(unittest.TestCase):
             self.assertEqual(LocalSpeechInput().recognize(b"",("/fixture-canonical",()),"es",stop),"")
             spawn.assert_not_called()
 
+    def test_slow_child_receives_complete_pcm_beyond_pipe_capacity(self):
+        code=(
+            "import json,sys,time;"
+            "time.sleep(.3);"
+            "raw=sys.stdin.buffer.read();"
+            "assert len(raw)==192000 and raw.endswith(b'LAST');"
+            "print(json.dumps('Complete synthetic draft.'))"
+        )
+        pcm=b"x"*191996+b"LAST"
+        pin=("/fixture-canonical",())
+        with patch("cast_desk.spoken_translation._ASR",code):
+            self.assertEqual(LocalSpeechInput().recognize(pcm,pin,"en",Event()),
+                             "Complete synthetic draft.")
+        stop=Event()
+        with patch("cast_desk.spoken_translation._ASR","import time; time.sleep(60)"):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                work=pool.submit(LocalSpeechInput().recognize,pcm,pin,"en",stop)
+                try:
+                    self.assertFalse(work.done())
+                    with self.assertRaises(TimeoutError):
+                        work.result(timeout=.2)
+                finally:
+                    stop.set()
+                self.assertEqual(work.result(timeout=3),"")
+
+    def test_exact_sharded_whisper_weights_are_verified_and_confined(self):
+        from hashlib import sha256
+        with TemporaryDirectory() as scratch, patch("cast_desk.spoken_translation.find_spec",return_value=object()):
+            hub=Path(scratch).resolve()
+            project=hub/"models--local--whisper"
+            snapshot=project/"snapshots"/"exact"
+            snapshot.mkdir(parents=True)
+            conf=project/"blobs"/"cfg"
+            conf.parent.mkdir()
+            conf.write_text('{"n_vocab":51865}')
+            (snapshot/"config.json").symlink_to(conf)
+            data=b"a deterministic installed weights fixture"
+            digest=sha256(b"a cache object identifier, not the file bytes").hexdigest()
+            blob=hub/"blobs"/digest[:2]/digest
+            blob.parent.mkdir(parents=True)
+            blob.write_bytes(data)
+            weights=snapshot/"weights.npz"
+            weights.symlink_to(blob)
+            local=LocalSpeechInput()
+            original=local.pin(snapshot,"es")
+            self.assertEqual(original[0],snapshot)
+            self.assertEqual(original[1][1][-1],sha256(data).hexdigest())
+            blob.write_bytes(b"changed content at the same object address")
+            self.assertNotEqual(local.pin(snapshot,"es"),original)
+            outside=hub/"other"/digest[:2]/digest
+            outside.parent.mkdir(parents=True)
+            outside.write_bytes(data)
+            weights.unlink()
+            weights.symlink_to(outside)
+            with self.assertRaises(Problem):
+                local.pin(snapshot,"en")
+
     def test_english_only_model_cannot_be_used_for_spanish_source(self):
         with TemporaryDirectory() as root, patch("cast_desk.spoken_translation.find_spec",return_value=object()):
             path=Path(root).resolve()
