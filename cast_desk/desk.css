@@ -50,6 +50,23 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 :root[data-quiet-display] *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 .channel[data-phase="Transcribing"] .channel-core,.channel[data-phase="Connecting"] .channel-core{fill:var(--cool)}
 .channel[data-phase="Thinking"] .channel-core{fill:var(--gold)}
+/* Change the inner signal without morphing the cast's outer silhouette.
+   Static shapes keep every phase distinct with reduced motion or no colour. */
+.channel{--signal-core:8px;--signal-ring:18px;--signal-width:1;--signal-height:1;--signal-dash:none}
+.channel-art .channel-core{r:var(--signal-core)}
+.channel-art .channel-core+circle{r:var(--signal-ring)}
+.channel-art path:nth-child(2){
+  transform-box:view-box;transform-origin:center;
+  transform:scale(var(--signal-width),var(--signal-height));stroke-dasharray:var(--signal-dash)
+}
+.channel[data-phase="Mic off"]{--signal-core:4px;--signal-ring:13px;--signal-width:.62;--signal-height:.70}
+.channel[data-phase="Connecting"]{--signal-core:6px;--signal-ring:16px;--signal-width:.76;--signal-height:.92;--signal-dash:6 8}
+.channel[data-phase="Listening"]{--signal-core:8px;--signal-ring:22px;--signal-width:.92}
+.channel[data-phase="Transcribing"]{--signal-core:10px;--signal-ring:17px;--signal-width:.83;--signal-height:1.07;--signal-dash:13 6}
+.channel[data-phase="Review"]{--signal-core:11px;--signal-ring:24px;--signal-height:.68;--signal-dash:20 7}
+.channel[data-phase="Thinking"]{--signal-core:12px;--signal-ring:20px;--signal-width:.56;--signal-height:.86;--signal-dash:3 9}
+.channel[data-phase="Speaking"]{--signal-core:15px;--signal-ring:28px;--signal-width:1.12;--signal-height:1.09}
+.channel[data-phase="On hold"]{--signal-core:5px;--signal-ring:11px;--signal-width:.68;--signal-height:.52;--signal-dash:3 12}
 
 #commandMenu{flex:none;background:transparent}
 #commands{width:min(33rem,calc(100% - 2rem));background:var(--stone);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);padding:1.15rem}
