@@ -76,5 +76,23 @@ async function waitFor(predicate){
   append.resolve({turn:4,capture:token,offset:15});
   await new Promise(r=>setTimeout(r,20));
   assert.equal(published,false);
-  console.log("PASS opt-in caption client: committed prefixes only, ordered PCM, no stale previews after finalize/revocation.");
+  const fallbackRequests=[];
+  const secondToken="f".repeat(32);
+  const fallback=new LiveCaptionPreview({session:"fixture-session",currentTurn:()=>1,current:()=>true,display:()=>{},
+    request:async(name,args)=>{
+      fallbackRequests.push([name,args]);
+      if(name==="caption-begin"){
+        const capture=fallbackRequests.length===1?token:secondToken;
+        return {turn:1,capture,offset:0,frame_bytes:640,max_batch_frames:15,max_prefix_frames:175};
+      }
+      if(name==="caption-append")throw Error("Response lost after sending; outcome unknown.");
+      assert.equal(name,"caption-cancel");
+      return {turn:1,capture:token,cancelled:true};
+    }});
+  fallback.observe(frames.slice(0,75),0,Promise.resolve());
+  await waitFor(()=>fallbackRequests.some(([name])=>name==="caption-append"));
+  assert.deepEqual(await fallback.finish(Promise.resolve()),{session:"fixture-session",turn:1,capture:secondToken});
+  assert.deepEqual(fallbackRequests.map(([name])=>name),["caption-begin","caption-append","caption-cancel","caption-begin"]);
+  fallback.clear();
+  console.log("PASS opt-in caption client: committed prefixes only, ordered PCM, stale/revoked results suppressed, and no retry of uncertain PCM.");
 })().catch(e=>{console.error(e);process.exitCode=1;});
