@@ -133,6 +133,40 @@ function wav(){
     await status.filter({hasText:"Assign an approved voice"}).waitFor();
     assert.equal(await page.evaluate(()=>spokenProof.opened),0);
     approved=true;
+    const direction=modal.getByLabel("Spoken input and output languages",{exact:true});
+    const speaker=modal.getByLabel("Assigned output voice");
+    const acceptance=page.locator("#spokenApproval"), check=button("Check setup");
+    const intendedSpeaker=real?"codec":"dexgpt";
+    const otherSpeaker=(await speaker.locator("option").evaluateAll(options=>
+      options.map(option=>option.value))).find(value=>value&&value!==intendedSpeaker);
+    assert(otherSpeaker,"fixture cast includes another character");
+    await direction.selectOption("en-es");
+    await speaker.selectOption(intendedSpeaker);
+    await acceptance.check();
+    const preflights=calls.filter(c=>c[0]==="prepare").length;
+    await selectDevices("replacement-mic");
+    assert(await acceptance.isChecked(),"selecting an unrelated microphone does not revoke language/voice review");
+    await selectDevices();
+    await direction.press("End");
+    assert.equal(await direction.inputValue(),"es-en","keyboard selected the opposite language");
+    assert.equal(await acceptance.isChecked(),false,"the old English-to-Spanish consent cannot authorize a Spanish-to-English preflight");
+    assert(await check.isDisabled());
+    await acceptance.check();
+    await speaker.selectOption(otherSpeaker);
+    assert.equal(await acceptance.isChecked(),false,"consent for one character does not authorize another");
+    assert(await check.isDisabled());
+    await speaker.selectOption(intendedSpeaker);
+    assert.equal(await acceptance.isChecked(),false,"returning to a former choice cannot revive retired consent");
+    // The actual browser must also guard a submit between a value mutation and its
+    // normal DOM event; changing inputs never itself opens the mic or issues a token.
+    await acceptance.check();
+    await direction.evaluate(el=>{el.value="en-es";});
+    await check.press("Enter");
+    assert(await check.isDisabled());
+    assert.equal(await acceptance.isChecked(),false);
+    assert.equal(calls.filter(c=>c[0]==="prepare").length,preflights,"retired combinations own no issued preflight ticket");
+    assert.equal(await page.evaluate(()=>spokenProof.opened),0);
+    assert.equal(await page.evaluate(()=>spokenProof.played),0);
     for(const [from,dir,edited,target] of [["en","en-es","Edited English.","Español aprobado."],
                                        ["es","es-en","Español editado.","Approved English."]]){
       await choose(dir);

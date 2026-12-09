@@ -27,6 +27,16 @@
   function stopTracks(stream){stream?.getTracks().forEach(track=>track.stop());}
   function chosenLabel(select){return select.selectedOptions[0]?.textContent||"System default";}
   let turn=null, lookup=null, pendingPermission=false, phase="setup", objectURL=null;
+  let approvedChoice=null;
+  const supportedDirection=value=>["en-es","es-en"].includes(value);
+  function hasCurrentApproval(){
+    return approval.checked&&approvedChoice?.direction===direction.value&&
+      approvedChoice?.speaker===speaker.value;
+  }
+  function clearApproval(){
+    approvedChoice=null;
+    approval.checked=false;
+  }
   const busyElsewhere=()=>{
     const live=window.voxLive;
     return live?.hasConversation?.()||live?.isCalibrating?.()||live?.isLegacyMicBusy?.()||
@@ -62,14 +72,14 @@
     }
     clearAudio();source.value="";target.value="";
     source.removeAttribute("lang");target.removeAttribute("lang");
-    approval.checked=false;
+    clearApproval();
     phase="setup";status.textContent=message;paint();
   }
   function paint(){
     setup.hidden=phase!=="setup"&&phase!=="preparing";
     const checking=phase==="preparing";
     direction.disabled=speaker.disabled=approval.disabled=checking;
-    prepare.disabled=checking||!!lookup||pendingPermission||!direction.value||!speaker.value||!approval.checked||
+    prepare.disabled=checking||!!lookup||pendingPermission||!hasCurrentApproval()||
       !canRecord()||typeof crypto.randomUUID!=="function";
     record.hidden=phase!=="ready";
     stop.hidden=phase!=="recording";
@@ -145,18 +155,31 @@
   window.addEventListener("vox:audio-routing",routeChanged);
   window.addEventListener("pagehide",leave);
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&dialog.open)leave();});
-  for(const input of [direction,speaker,approval,source,target])input.addEventListener("input",paint);
+  for(const selector of [direction,speaker])for(const event of ["input","change"]){
+    selector.addEventListener(event,()=>{
+      if(!hasCurrentApproval())clearApproval();
+      paint();
+    });
+  }
+  approval.addEventListener("input",()=>{
+    if(approval.checked&&supportedDirection(direction.value)&&speaker.value){
+      approvedChoice={direction:direction.value,speaker:speaker.value};
+    }else clearApproval();
+    paint();
+  });
+  for(const input of [source,target])input.addEventListener("input",paint);
   reset.addEventListener("click",()=>{abandon("Turn cleared. The microphone is off.");direction.focus();});
   prepare.addEventListener("click",async()=>{
     if(phase!=="setup"||prepare.disabled)return;
+    if(!hasCurrentApproval()){clearApproval();paint();return;}
     if(busyElsewhere()){status.textContent="End the current call, text session, or recording first.";return;}
-    if(!["en-es","es-en"].includes(direction.value))return;
-    const [from,to]=direction.value.split("-");
+    const {direction:choice,speaker:speakerId}=approvedChoice;
+    const [from,to]=choice.split("-");
     const t={id:crypto.randomUUID(),from,to,network:new AbortController(),
       inputId:micDevice.value,outputId:outputDevice.value,started:clock()};
     turn=t;show("preparing","Checking the configured host and exact approved voice. The microphone is off.");
     try{
-      const result=await request(t,"prepare",{source:from,target:to,speaker:speaker.value,acknowledged:true},12000);
+      const result=await request(t,"prepare",{source:from,target:to,speaker:speakerId,acknowledged:true},12000);
       if(!valid(t))return;
       if(result.request_id!==t.id||result.source!==from||result.target!==to||typeof result.voice!=="string"||
          result.max_seconds!==captureSeconds)throw Error("The host did not confirm the requested turn.");
