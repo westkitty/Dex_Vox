@@ -68,6 +68,8 @@ jobs:
           bash scripts/voice_browser_ci.sh tests/character_revision_browser.cjs
           bash scripts/voice_browser_ci.sh tests/immersive_browser.cjs
           bash scripts/voice_browser_ci.sh tests/session_clock_browser.cjs
+          node tests/live_caption_client.cjs
+          node tests/live_caption_browser.cjs
           DEX_LONG_REPLY=1 bash scripts/voice_browser_ci.sh tests/sticky_transport_browser.cjs
           bash scripts/voice_browser_ci.sh tests/response_policy_browser.cjs
           bash scripts/voice_browser_ci.sh tests/calibration_browser.cjs
