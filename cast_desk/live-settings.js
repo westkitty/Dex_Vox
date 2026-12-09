@@ -145,7 +145,10 @@
   const noHistory=field(root,"Use no history when starting a conversation","input","liveNoHistory");noHistory.type="checkbox";
   const recap=field(root,"Continuity notes for new conversations with this character","select","liveRecap");
   const privacyState=el("p");privacyState.className="hint";privacyState.id="livePrivacyState";
-  privacyState.setAttribute("role","status");root.append(privacyState);
+  privacyState.setAttribute("role","status");
+  const privacyHome=document.createComment("privacy status location");
+  const modeHome=document.createComment("session purpose location");
+  modeEffective.before(modeHome);root.append(privacyHome,privacyState);
   const recapPreview=el("p");recapPreview.hidden=true;recapPreview.style.overflowWrap="anywhere";root.append(recapPreview);
   const details=el("details");details.append(el("summary","Edit this character’s private profile"));root.append(details);
   const prompt=field(details,"Character instructions","textarea","profilePrompt");
@@ -522,7 +525,7 @@
   function clearFailed(){failedBox.hidden=true;failedBox.open=false;failedText.value="";}
   function syncFailed(){restoreFailed.disabled=!!text.value||send.disabled;}
   text.addEventListener("input",syncFailed);
-  const log=el("div");byId("callTextTranscriptLog").append(log);
+  const log=el("div"), textTranscript=byId("callTextTranscriptLog");textTranscript.append(log);
   const alternateBox=el("details");alternateBox.id="liveAlternateReply";alternateBox.hidden=true;
   alternateBox.append(el("summary","Try another reply"));
   const alternateHelp=el("p","One alternative for the last message. Keeping it replaces only the displayed reply. In a no-history conversation, neither reply is carried into the next turn.");
@@ -742,6 +745,15 @@
     syncRehearsal();syncBookmarks();
     const selected=loadedRecaps.find(r=>r.id===recap.value);
     const active=session||textRun;
+    const transcript=byId("callTranscript"), transcriptIntro=byId("callTranscriptEmpty");
+    if(active){
+      if(privacyState.parentElement!==transcript)transcriptIntro.before(privacyState,modeEffective);
+      if(session&&!bookmarksPrivate()&&bookmarks.parentElement!==transcript)transcript.append(bookmarks);
+      else if(!session&&bookmarks.parentElement===transcript)byId("textConversation").append(bookmarks);
+    }else{
+      if(privacyState.parentElement===transcript){privacyHome.after(privacyState);modeHome.after(modeEffective);}
+      if(bookmarks.parentElement===transcript)byId("textConversation").append(bookmarks);
+    }
     const locked=!!active||textStarting||!!textClosing||voiceStarting;
     noHistory.disabled=locked;
     recap.disabled=locked||noHistory.checked||!loadedRecaps.length;
@@ -879,9 +891,11 @@
             textStatus.textContent="Text only. Microphone and voice playback are off.";
             const replyNode=el("p",event.reply), replyLine=el("div");
             replyLine.append(el("strong",byId("liveIdentity").textContent),replyNode);
+            const follow=textTranscript.scrollHeight-textTranscript.clientHeight-textTranscript.scrollTop<52;
             log.append(el("p","You: "+event.input),replyLine);
             byId("callTranscriptEmpty").hidden=true;
             while(log.children.length>12){log.firstElementChild.remove();log.firstElementChild.remove();}
+            if(follow)textTranscript.scrollTop=textTranscript.scrollHeight;
             if(alternateAllowed(run))run.lastTextReply={turn:event.turn,input:event.input,replyNode,used:false};
             syncTextActions();
             if(run.no_history===false){bookmarkTurn={session:run.session,turn:event.turn};syncBookmarks();}

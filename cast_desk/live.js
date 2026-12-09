@@ -95,6 +95,7 @@
     if(voiceLog.lastElementChild?.dataset.turn===String(turn)||
         typeof dialogue?.input!=="string"||typeof dialogue?.reply!=="string")return;
     emptyTranscript.hidden=true;
+    const follow=voiceLog.scrollHeight-voiceLog.clientHeight-voiceLog.scrollTop<52;
     for(const [label,body] of [["You",dialogue.input],[characterLabel(),dialogue.reply]]){
       const line=document.createElement("li"), name=document.createElement("strong"), words=document.createElement("p");
       name.textContent=label;words.textContent=body;line.dataset.turn=String(turn);
@@ -102,6 +103,7 @@
       line.append(name,words);voiceLog.append(line);
     }
     while(voiceLog.children.length>40)voiceLog.firstElementChild.remove();
+    if(follow)voiceLog.scrollTop=voiceLog.scrollHeight;
   }
   let cancelPendingCapture=null, cancelPendingStartForSelection=null;
   const startInputCheck=$("startInputCheck"),cancelInputCheck=$("cancelInputCheck"),
