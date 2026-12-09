@@ -17,6 +17,7 @@ from .engine_lifecycle import PASSIVE_TIMEOUT, resident_seconds
 from .engine_ports import LiveEnginePorts, local_engine_ports
 from .live_events import VoiceEvent, MAX_TRACE
 from .live_caption_capture import LiveCaptionCapture
+from .native_caption_host import configured_native_caption_host
 from .local_model import configured_name, local_catalog, remote_metadata
 from .profiles import DEFAULT_RESPONSE_POLICY, pronunciations_for
 from .session_modes import DEFAULT_SESSION_MODE, select_session_mode, session_mode_guidance
@@ -83,6 +84,10 @@ class LiveBackend:
         # Only internal, explicitly supplied fixture/host capabilities may opt in.
         # The synchronous built-in MLX adapter does not prove bounded cancellation.
         self._prefix_recognizer = prefix_recognizer
+        self.native_caption_host = (
+            configured_native_caption_host(whisper,synthetic=bool(getattr(studio,"test_voices",True)))
+            if prefix_recognizer is None and model and whisper is not None else None
+        )
         self.asr_lock = Lock()
         self.tts_lock = Lock()
 
@@ -240,7 +245,7 @@ class LiveSession:
     def __init__(self, character, backend, *, model=None, settings=None, recap="", no_history=False,
                  text_only=False, warm=False, synthetic=False, pinned_voice=None, capture_events=False,
                  inference_preset=STANDARD_INFERENCE_PRESET, spelling=(), model_digest=None,
-                 session_mode=DEFAULT_SESSION_MODE, exclusive=False, caption_preview=False):
+                 session_mode=DEFAULT_SESSION_MODE, exclusive=False, caption_preview=False, native_caption=None):
         self.exclusive=exclusive
         self.session_mode=select_session_mode(session_mode)
         self.model_digest=model_digest
@@ -271,6 +276,8 @@ class LiveSession:
         self.review_ready=False
         self.review_presented=False
         self._caption=LiveCaptionCapture(self.receipt_id, character) if caption_preview else None
+        self.native_caption=native_caption
+        self._caption_client_seen=False
         self._caption_working=False
         self.active=False
         self.stop=Event()
@@ -313,8 +320,13 @@ class LiveSession:
             self._record_frame(event.redacted())
             self.cv.notify_all()
 
-    def _interrupt(self):
+    def _interrupt(self, *, sealing_native_caption=False):
         self.stop.set()
+        if self.native_caption:
+            if sealing_native_caption:
+                self.native_caption.seal_preview()
+            else:
+                self.native_caption.interrupt()
         if self._caption:
             self._caption.reset()
         if self.active and self.turn in self.metrics:
@@ -357,16 +369,20 @@ class LiveSession:
         with self.cv:
             if self.done or self.text_only or not self.held:
                 raise Problem("This voice conversation is no longer on hold.")
+            if self.native_caption:
+                self.native_caption.assert_ready()
             self.held=False
             self.last_use=time.monotonic()
             return {"turn":self.turn,"held":False}
 
     def _caption_gate(self, turn):
-        if not self._caption or not self.backend.caption_preview_available:
+        if not self._caption or (not self.native_caption and not self.backend.caption_preview_available):
             raise Problem("Live caption preview is not available for this conversation.")
         if (self.done or self.text_only or self.held or self.active or self.review_turn is not None
                 or type(turn) is not int or turn != self.turn):
             raise Problem("Start captioning only in the current listening voice turn.")
+        if self.native_caption:
+            self.native_caption.assert_ready()
 
     def caption_begin(self, turn):
         with self.cv:
@@ -378,6 +394,7 @@ class LiveSession:
             if approved != self.pinned_voice:
                 raise VoiceNotReady("The cast voice changed. Start a new conversation.")
             answer=self._caption.begin(turn)
+            self._caption_client_seen=True
             self.last_use=time.monotonic()
             return answer
 
@@ -395,13 +412,21 @@ class LiveSession:
         while True:
             with self.cv:
                 revision=self._caption.revision
-            if self._caption.run_next(self.backend.hear_prefix):
+            if self._caption.run_next(self._native_prefix if self.native_caption else self.backend.hear_prefix):
                 continue
             with self.cv:
                 # Don't lose a threshold crossed while the worker was deciding to leave.
                 if revision==self._caption.revision:
                     self._caption_working=False
                     return
+
+    def _native_prefix(self, pcm, stop):
+        if stop.is_set() or not self.backend.asr_lock.acquire(blocking=False):
+            return ""
+        try:
+            return self.native_caption.preview(pcm,stop)
+        finally:
+            self.backend.asr_lock.release()
 
     def caption_read(self, turn, capture):
         with self.cv:
@@ -412,6 +437,8 @@ class LiveSession:
         with self.cv:
             self._caption_gate(turn)
             self._caption.require(turn,capture)
+            if self.native_caption:
+                self.native_caption.interrupt()
             self._caption.reset()
             return {"turn":turn,"capture":capture,"cancelled":True}
 
@@ -490,7 +517,9 @@ class LiveSession:
             if branch is None and confirmed is None and self.last_turn_mono is not None and time.monotonic()-self.last_turn_mono<.34:
                 raise Problem("Wait a moment before sending another utterance.")
             self.last_turn_mono=time.monotonic()
-            gen=self._interrupt()
+            gen=self._interrupt(sealing_native_caption=(
+                bool(self.native_caption) and review and isinstance(value,bytes)
+            ))
             self.review_turn=gen if review else None
             self.stop=stop=Event()
             self.active=True
@@ -517,7 +546,11 @@ class LiveSession:
                 text=pcm
             else:
                 self._event("transcribing",gen)
-                text=self.backend.hear(pcm,stop,**({"spelling":self.spelling} if self.spelling else {})).strip()
+                if self.native_caption:
+                    with self.backend.asr_lock:
+                        text=self.native_caption.final(pcm,stop).strip()
+                else:
+                    text=self.backend.hear(pcm,stop,**({"spelling":self.spelling} if self.spelling else {})).strip()
             if not isinstance(pcm,str):
                 self._stat(gen,asr_ms=round(1000*(time.monotonic()-then)))
             if stop.is_set():return
@@ -630,7 +663,8 @@ class LiveSession:
 
     def expired(self, now):
         age=now-self.last_use
-        return age>180 or (age>IDLE_SECONDS and not self.active)
+        return ((self.native_caption and not self._caption_client_seen and now-self.opened>25)
+                or age>180 or (age>IDLE_SECONDS and not self.active))
 
     def transcript_mode(self):
         with self.cv:
@@ -694,6 +728,8 @@ class LiveSession:
         with self.cv:
             if not 0<=cursor<=self.seq:
                 raise Problem("Live cursor is out of range.")
+            if not self.done:
+                self._caption_client_seen=True
             while self.events and self.events[0].seq<=cursor:self.events.popleft()
             self.cv.notify_all()
             self.cv.wait_for(lambda:self.done or bool(self.events) or cursor<self.seq,timeout=wait_seconds)
@@ -756,6 +792,7 @@ class LiveSession:
             self.heard.clear()
             self.bookmark_passage=None
         self.work.shutdown(wait=False,cancel_futures=True)
+        return self.native_caption.close() if self.native_caption else True
 
 
 class LiveDesk:
@@ -764,6 +801,8 @@ class LiveDesk:
         self.lock=Lock()
         self.sessions={}
         self.preparing=False
+        self.native_preparing=False
+        self.closed=False
         self.rehearsing=None
 
     def release_occupancy(self):
@@ -771,7 +810,7 @@ class LiveDesk:
         with self.lock:
             return {
                 "open_sessions": len(self.sessions),
-                "model_preparations": int(self.preparing),
+                "model_preparations": int(self.preparing or self.native_preparing),
                 "pronunciation_rehearsals": int(bool(self.rehearsing)),
             }
 
@@ -788,7 +827,7 @@ class LiveDesk:
             raise ValueError("Unknown voice or wording check.")
         with self.lock:
             self._check_rehearsing()
-            if self.preparing:
+            if self.closed or self.preparing or self.native_preparing:
                 raise Problem("A model is loading. Try again when it finishes.")
             if self.sessions:
                 detail = "rehearsing" if kind == "pronunciation" else "checking the wording"
@@ -816,7 +855,7 @@ class LiveDesk:
         if not isinstance(self.backend,LiveBackend) or not self.backend.model:
             raise Problem("The local model service is not configured.")
         with self.lock:
-            if self.preparing:
+            if self.closed or self.preparing or self.native_preparing:
                 raise Problem("A model is already loading. Try again when it finishes.")
             self._check_rehearsing()
             if self.sessions:
@@ -838,9 +877,12 @@ class LiveDesk:
 
     @property
     def caption_preview_available(self):
-        # The only admitted provider is an explicitly synthetic fixture. An
-        # installed host needs its own bounded stop proof before removing this gate.
-        return self.synthetic and isinstance(self.backend,LiveBackend) and self.backend.caption_preview_available
+        if self.closed or not isinstance(self.backend,LiveBackend):
+            return False
+        if self.synthetic:
+            return self.backend.caption_preview_available
+        host=self.backend.native_caption_host
+        return bool(host and host.available)
 
     def start(self,speaker,*,model=None,recap_id=None,no_history=False,text_only=False,warm=False,
               inference_preset=STANDARD_INFERENCE_PRESET, asr_vocabulary=False, session_mode=DEFAULT_SESSION_MODE, exclusive=False,
@@ -888,24 +930,56 @@ class LiveDesk:
             self.prepare_model(selected,inference_preset=inference_preset)
             self.backend.check_model_pin(selected,digest)
         sid=uuid.uuid4().hex
-        with self.lock:
-            if self.preparing:
-                raise Problem("The model is still loading. Try again when it finishes.")
-            self._check_rehearsing()
-            for k,v in list(self.sessions.items()):
-                if v.expired(time.monotonic()):
-                    v.close()
-                    self.sessions.pop(k)
-            if any(s.exclusive for s in self.sessions.values()):
-                raise Problem("Wait for the Director turn to finish, or pause it first.")
-            if exclusive and self.sessions:
-                raise Problem("End the current conversation before starting a Director turn.")
-            if len(self.sessions)>=3:
-                raise Problem("Close another live conversation first.")
-            self.sessions[sid]=LiveSession(speaker,self.backend,model=selected,settings=settings,recap=recap,
-                                           no_history=no_history,text_only=text_only,warm=warm,synthetic=self.synthetic,
-                                           pinned_voice=pinned,inference_preset=inference_preset,spelling=spelling,model_digest=digest,
-                                           session_mode=session_mode,exclusive=exclusive,caption_preview=caption_preview)
+        native_host=self.backend.native_caption_host if caption_preview and not self.synthetic else None
+        native=None
+        admitted=False
+        if native_host:
+            with self.lock:
+                self._check_rehearsing()
+                if self.closed or self.preparing or self.native_preparing or self.sessions:
+                    raise Problem("End the current local operation before starting native captions.")
+                self.native_preparing=True
+        try:
+            if native_host:
+                if not self.backend.asr_lock.acquire(blocking=False):
+                    raise Problem("Local speech recognition is busy. Try again when it finishes.")
+                try:
+                    native=native_host.open()
+                    if self.backend.preflight(speaker)!=pinned:
+                        raise VoiceNotReady("The cast voice changed during caption preparation. Microphone off.")
+                    self.backend.check_model_pin(selected,digest)
+                finally:
+                    self.backend.asr_lock.release()
+            with self.lock:
+                if self.closed:
+                    raise Problem("The local conversation service is stopping.")
+                if self.preparing or (self.native_preparing and not native):
+                    raise Problem("The model is still loading. Try again when it finishes.")
+                self._check_rehearsing()
+                for k,v in list(self.sessions.items()):
+                    if v.expired(time.monotonic()):
+                        v.close()
+                        self.sessions.pop(k)
+                if any(s.native_caption for s in self.sessions.values()):
+                    raise Problem("End the private foreground conversation before opening another.")
+                if any(s.exclusive for s in self.sessions.values()):
+                    raise Problem("Wait for the Director turn to finish, or pause it first.")
+                if (exclusive or native) and self.sessions:
+                    raise Problem("End the current conversation before opening the private foreground lane.")
+                if len(self.sessions)>=3:
+                    raise Problem("Close another live conversation first.")
+                self.sessions[sid]=LiveSession(speaker,self.backend,model=selected,settings=settings,recap=recap,
+                                               no_history=no_history,text_only=text_only,warm=warm,synthetic=self.synthetic,
+                                               pinned_voice=pinned,inference_preset=inference_preset,spelling=spelling,model_digest=digest,
+                                               session_mode=session_mode,exclusive=exclusive,caption_preview=caption_preview,
+                                               native_caption=native)
+                admitted=True
+        finally:
+            if native_host:
+                if native and not admitted:
+                    native.close()
+                with self.lock:
+                    self.native_preparing=False
         return {"session":sid,"model":selected,"text_only":text_only,"no_history":no_history,
                 "idle_seconds":IDLE_SECONDS,"asr_vocabulary":bool(spelling),"session_mode":session_mode,
                 **({"caption_preview":True} if caption_preview else {}),**effective}
@@ -920,19 +994,28 @@ class LiveDesk:
         with self.lock:
             tokens=[k for k,v in self.sessions.items() if v.expired(time.monotonic())]
         for token in tokens:
-            self.close(token)
+            try:
+                self.close(token)
+            except Problem:
+                # The native host is quarantined; keep the background reaper running.
+                pass
 
     def close(self,token):
         with self.lock:
             s=self.sessions.pop(token,None)
         if s:
-            s.close()
+            if not s.close():
+                raise Problem("The native caption worker could not be verified closed. Restart the local host before using it.")
             return {"closed":True,"receipt":s.receipt()}
         return {"closed":True}
 
 
     def shutdown(self):
         with self.lock:
+            self.closed=True
             sessions=list(self.sessions.values())
             self.sessions.clear()
+        host=getattr(self.backend,"native_caption_host",None)
+        if host:
+            host.shutdown()
         for s in sessions:s.close()

@@ -1,0 +1,229 @@
+"""Owner-opted-in native caption leases. No microphone, history, or downloads here."""
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+import platform
+import re
+from threading import Event, Lock
+
+from .studio import Problem
+
+
+ENABLE = "DEX_VOX_NATIVE_CAPTION_PREVIEW"
+CONFIG_PIN = "DEX_VOX_NATIVE_CAPTION_CONFIG_SHA256"
+WEIGHTS_PIN = "DEX_VOX_NATIVE_CAPTION_WEIGHTS_SHA256"
+_MAX_WEIGHTS_BYTES = 1024 * 1024 * 1024
+_SHUTDOWN_BUDGET = 12
+_PIN = re.compile(r"[a-f0-9]{64}\Z")
+RESTART = "The native caption worker stopped. End this conversation and start a new one."
+
+
+def _native_worker(path, *, config_sha256, weights_sha256):
+    # The default application and unsupported hosts never import the lab
+    # launcher. The pinned native transport independently owns sandbox,
+    # no-fork, executable/model-pinning, protocol, and process-reap checks.
+    from scripts.native_resident_prefix_lab import NativeResidentLab
+    return NativeResidentLab(path, config_sha256=config_sha256, weights_sha256=weights_sha256,
+                             language="en")
+
+
+def configured_native_caption_host(model, *, synthetic, environ=None):
+    environ = os.environ if environ is None else environ
+    if (synthetic or environ.get(ENABLE) != "1" or model is None or platform.system() != "Darwin"
+            or platform.machine() != "arm64"):
+        return None
+    try:
+        root = Path(model)
+        config, weights = environ.get(CONFIG_PIN, ""), environ.get(WEIGHTS_PIN, "")
+        if not root.is_absolute() or not _PIN.fullmatch(config) or not _PIN.fullmatch(weights):
+            return None
+        if (not root.is_dir() or root.resolve(strict=True) != root or
+                (root/"weights.safetensors").exists()):
+            return None
+        for name, limit in (("config.json", 64*1024), ("weights.npz", _MAX_WEIGHTS_BYTES)):
+            item=root/name
+            if item.is_symlink() or not item.is_file() or not 0 < item.stat().st_size <= limit:
+                return None
+    except (OSError, ValueError, TypeError, RuntimeError):
+        return None
+    # Passive app startup observes only shape. Exact model checksums are read
+    # only after an explicit, authorized caption-enabled Start.
+    return NativeCaptionHost(root, config, weights)
+
+
+@dataclass
+class _Decode:
+    preview: bool
+    caller_stop: Event
+    hard_stop: Event = field(default_factory=Event)
+    drain_for_final: bool = False
+
+
+class _WorkerStop:
+    def __init__(self, lease, job):
+        self.lease, self.job = lease, job
+
+    def is_set(self):
+        with self.lease._lock:
+            return self.job.hard_stop.is_set() or (
+                self.job.caller_stop.is_set() and not self.job.drain_for_final
+            )
+
+
+class NativeCaptionLease:
+    """One prepared resident owned by one no-history voice session."""
+
+    def __init__(self, host, worker):
+        self._host, self._worker = host, worker
+        self._lock, self._close_lock = Lock(), Lock()
+        self._active = None
+        self._unusable = False
+        self._closed = False
+        self._verified_close = False
+
+    def assert_ready(self):
+        with self._lock:
+            if self._closed or self._unusable:
+                raise Problem(RESTART)
+
+    def seal_preview(self):
+        with self._lock:
+            job=self._active
+            if job is not None and job.preview and not job.caller_stop.is_set():
+                # The logical caption scope is about to be invalidated. Let
+                # its already-running native decode drain, but never publish it.
+                job.drain_for_final=True
+
+    def interrupt(self):
+        with self._lock:
+            if self._active is not None:
+                self._unusable=True
+                self._active.hard_stop.set()
+
+    def preview(self, pcm, stop):
+        return self._decode("preview", pcm, stop)
+
+    def final(self, pcm, stop):
+        return self._decode("final", pcm, stop)
+
+    def _decode(self, kind, pcm, stop):
+        with self._lock:
+            if stop.is_set():
+                return ""
+            if self._closed or self._unusable or self._active is not None:
+                raise Problem(RESTART)
+            job=self._active=_Decode(kind=="preview",stop)
+        result=None
+        failed=False
+        try:
+            result=getattr(self._worker, kind)(pcm,_WorkerStop(self,job))
+        except Exception:
+            failed=True
+        finally:
+            with self._lock:
+                self._active=None
+                self._unusable=self._unusable or failed or result is None
+                unusable=self._unusable or self._closed
+        if stop.is_set() or job.hard_stop.is_set():
+            return ""
+        if unusable:
+            raise Problem(RESTART)
+        return result.text
+
+    def close(self):
+        with self._close_lock:
+            with self._lock:
+                if self._closed:
+                    return self._verified_close
+                self._closed=True
+                if self._active is not None:
+                    self._active.hard_stop.set()
+            self._verified_close=self._host._retire(self._worker)
+            self._host._released(self,self._verified_close)
+            return self._verified_close
+
+
+class NativeCaptionHost:
+    """Supervisor gate: one resident, no automatic restart, quarantine after uncertain cleanup."""
+
+    def __init__(self, path, config, weights, *, worker_factory=_native_worker):
+        self._path,self._config,self._weights=path,config,weights
+        self._factory=worker_factory
+        self._lock=Lock()
+        self._preparing=None
+        self._preparation_done=None
+        self._lease=None
+        self._closed=False
+        self._quarantined=False
+        self._unreaped=None
+
+    @property
+    def available(self):
+        with self._lock:
+            return not self._closed and not self._quarantined
+
+    def open(self):
+        with self._lock:
+            if self._closed or self._quarantined or self._lease is not None or self._preparing is not None:
+                raise Problem("Native captions are unavailable or already in use.")
+            stop=self._preparing=Event()
+            done=self._preparation_done=Event()
+        worker=None
+        accepted=False
+        try:
+            worker=self._factory(self._path,config_sha256=self._config,weights_sha256=self._weights)
+            if worker.prepare(stop) is None or stop.is_set():
+                raise Problem("The native caption worker did not become ready.")
+            with self._lock:
+                if self._closed or stop.is_set():
+                    raise Problem("Native caption preparation was stopped.")
+                lease=self._lease=NativeCaptionLease(self,worker)
+                accepted=True
+                return lease
+        except Exception:
+            raise Problem("The exact local caption model could not be prepared. Microphone off.") from None
+        finally:
+            if worker is not None and not accepted and not self._retire(worker):
+                with self._lock:
+                    self._quarantined=True
+                    self._unreaped=worker
+            with self._lock:
+                self._preparing=None
+                self._preparation_done=None
+                done.set()
+
+    @staticmethod
+    def _retire(worker):
+        try:
+            worker.close()
+            # The existing worker's close() is non-throwing when already
+            # poisoned. Do not mistake that for a verified reap or reuse it.
+            return worker._owned is None and not worker._poisoned
+        except Exception:
+            return False
+
+    def _released(self, lease, verified):
+        with self._lock:
+            if lease is self._lease:
+                self._lease=None
+            if not verified:
+                self._quarantined=True
+                self._unreaped=lease._worker
+
+    def shutdown(self):
+        with self._lock:
+            self._closed=True
+            if self._preparing is not None:
+                self._preparing.set()
+            lease=self._lease
+            done=self._preparation_done
+        if lease is not None:
+            lease.close()
+        if done is not None and not done.wait(_SHUTDOWN_BUDGET):
+            # Never start another native worker when an exact startup reap
+            # could not be established within the bounded shutdown window.
+            with self._lock:
+                self._quarantined=True
+            return False
+        with self._lock:
+            return not self._quarantined
