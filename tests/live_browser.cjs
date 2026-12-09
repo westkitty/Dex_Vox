@@ -8,7 +8,14 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  const p=await b.newPage({viewport:{width:1280,height:880}});
  const issues=[];p.on("pageerror",e=>issues.push(e.message));
  await p.addInitScript(() => {
-   window.proof = {streams:[],receipts:[],scheduled:[]};
+   window.proof = {streams:[],receipts:[],scheduled:[],phases:[]};
+   addEventListener("DOMContentLoaded",()=>{
+     const status=document.getElementById("liveStatus"), chamber=status.closest(".channel");
+     const row=()=>proof.phases.push({message:status.textContent, phase:status.dataset.phase, art:chamber.dataset.phase,
+       mic:document.getElementById("focusMicState").textContent});
+     new MutationObserver(row).observe(status,{attributes:true,attributeFilter:["data-phase"],childList:true,subtree:true});
+     row();
+   });
    const ids=new WeakMap();let serial=0;
    const start=AudioBufferSourceNode.prototype.start;
    AudioBufferSourceNode.prototype.start=function(...args){
@@ -27,6 +34,17 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    };
    window.addEventListener("vox:receipt", e => proof.receipts.push(e.detail));
  });
+ const phases=async (...names)=>{
+   const states=await p.evaluate(()=>proof.phases);
+   assert(states.length>0);
+   for(const state of states){
+     assert.equal(state.phase,state.art,"chamber and accessible status must describe the same phase");
+     if(["On hold","Mic off"].includes(state.phase))assert.equal(state.mic,"Mic off");
+     assert(state.message.trim().length>0,"status cannot be presented only by animation");
+   }
+   const observed=states.map(state=>state.phase);
+   for(const name of names)assert(observed.includes(name),"Missing phase "+name+": "+observed.join(", "));
+ };
  const captures=process.env.CAPTURE_DIR;
  await p.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4315");
  await p.locator("#talkView").waitFor({state:"visible"});
@@ -112,6 +130,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    await p.getByRole("button",{name:"End conversation"}).click();
    assert(await p.evaluate(()=>proof.streams.every(s=>s.getTracks().every(t=>t.readyState==="ended"))));
    assert.deepEqual(issues,[]);
+   await phases("Mic off","Connecting","Listening","Transcribing","Review","Thinking","Speaking");
    console.log("PASS: speech review pauses new input, discard never replies, corrected text alone reaches the model.");
    return;
  }
@@ -139,6 +158,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    assert(await p.evaluate(()=>proof.streams.every(stream=>stream.getTracks().every(t=>t.readyState==="ended"))));
    assert(await resume.isHidden());
    assert.deepEqual(issues,[]);
+   await phases("Mic off","Connecting","Listening","On hold");
    console.log("PASS: hold releases microphone, explicit resume reacquires, and ending on hold leaves all tracks stopped.");
    return;
  }
@@ -227,6 +247,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  await p.getByRole("button",{name:"End conversation"}).click();
  await p.getByText("Conversation ended. Mic off.",{exact:true}).waitFor();
  await p.waitForFunction(() => proof.receipts.length > 0);
+ await phases("Mic off","Connecting","Listening","Transcribing","Thinking","Speaking");
  const timing = await p.evaluate(() => proof.receipts[0]);
  assert.equal(timing[0].source,"synthetic");
  assert(timing.some(t=>t.kind==="turn" && t.outcome==="played" && t.mic_to_ear_ms>0),"audio output clock timing");
