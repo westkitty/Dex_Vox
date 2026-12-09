@@ -24,15 +24,15 @@ class FixtureBackend(LiveBackend):
             return {"models": [{"name": "test:latest","digest":"1"*64}, {"name": "embed:latest","digest":"2"*64},
                                {"name":"alias:latest","digest":"3"*64,"remote_model":"fixture-cloud-only"},
                                {"name":"unknown:cloud","digest":"4"*64},
-                               {"name":"missing-digest:latest"}]}
+                               {"name":"missing-digest:latest"}, {"name":"second:latest","digest":"5"*64}]}
         if path == "/api/show":
-            assert data["model"] in {"test:latest","embed:latest"}
-            return {"capabilities": ["completion" if data["model"] == "test:latest" else "embedding"]}
+            assert data["model"] in {"test:latest","embed:latest","second:latest"}
+            return {"capabilities": ["embedding" if data["model"] == "embed:latest" else "completion"]}
         if path == "/api/generate":
-            assert data["model"] == "test:latest"
+            assert data["model"] in {"test:latest","second:latest"}
             return {}
         if path == "/api/ps":
-            return {"models": [{"name": "test:latest"}]}
+            return {"models": [{"name": "test:latest"}, {"name":"second:latest"}]}
         raise AssertionError(f"Unexpected fixture model operation: {path}")
 
 

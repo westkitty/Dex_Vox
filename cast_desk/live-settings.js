@@ -79,7 +79,7 @@
   async function prepare(force=false,duringStartup=false){
     if(session||textRun||models.disabled&&!duringStartup)return;
     const choice=currentPick();if(!choice.model)return;
-    if(!force&&prepared===choice.key&&Date.now()<expires)return;
+    if(!force&&!preparing&&prepared===choice.key&&Date.now()<expires)return;
     wanted=choice;
     if(preparing){
       modelInfo.textContent="Preparing "+choice.model+"…";
@@ -88,6 +88,9 @@
     preparing=(async()=>{
       while(wanted){
         const {model,preset,key}=wanted;wanted=null;
+        // Another request can change which model is loaded even if it later
+        // fails. Only a fresh confirmation can restore the ready indicator.
+        prepared=null;expires=0;clearTimeout(expiryTimer);
         modelInfo.textContent="Preparing "+model+"…";
         try{
           const result=await api("live/prepare-model",{model,...(preset==="standard"?{}:{inference_preset:preset})});

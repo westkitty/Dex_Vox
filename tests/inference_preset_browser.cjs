@@ -1,6 +1,7 @@
 "use strict";
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
+const {setTimeout:after}=require("node:timers/promises");
 
 (async()=>{
   const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
@@ -8,7 +9,25 @@ const assert=require("node:assert/strict");
     args:[...(helper?.args??[]),"--no-sandbox"]});
   try{
     const page=await browser.newPage({viewport:{width:390,height:844}});
-    const errors=[];
+    const errors=[], preparation=[];
+    page.setDefaultTimeout(5000);
+    // Delay only the browser's receipt: the full loopback host operation is real.
+    let holdExtended, releaseExtended;
+    const extendedReceived=new Promise(resolve=>{holdExtended=resolve;});
+    const allowExtended=new Promise(resolve=>{releaseExtended=resolve;});
+    let holdOnce=true;
+    await page.route("**/api/live/prepare-model",async route=>{
+      const body=route.request().postDataJSON();
+      preparation.push([body.model,body.inference_preset||"standard"]);
+      if(holdOnce&&body.model==="test"&&body.inference_preset==="extended"){
+        holdOnce=false;
+        const result=await route.fetch({timeout:5000});
+        holdExtended(result.status());
+        await allowExtended;
+        return route.fulfill({response:result});
+      }
+      return route.continue();
+    });
     page.on("pageerror",error=>errors.push(error.message));
     await page.addInitScript(()=>{
       window.micRequests=0;
@@ -34,6 +53,13 @@ const assert=require("node:assert/strict");
     assert.equal(await preset.inputValue(),"standard");
     await preset.selectOption("quick");
     await page.getByText("test · Ready to talk · Quick",{exact:true}).waitFor();
+    await preset.selectOption("extended");
+    assert.equal(await Promise.race([extendedReceived,after(6000,"timed out",{ref:false})]),200);
+    await preset.selectOption("quick");
+    releaseExtended();
+    await page.getByText("test · Ready to talk · Quick",{exact:true}).waitFor();
+    assert.deepEqual(preparation.slice(-3),[["test","quick"],["test","extended"],["test","quick"]],
+      "an obsolete in-flight budget cannot strand the last choice");
     await page.getByRole("button",{name:"Chat by text",exact:true}).click();
     await page.getByText("Active model: test:latest. Reply budget: Quick (56 output tokens).",{exact:true}).waitFor();
     assert.equal(await preset.isDisabled(),true);
@@ -47,8 +73,29 @@ const assert=require("node:assert/strict");
     await page.getByText("test · Ready to talk · More room",{exact:true}).waitFor();
     await model.selectOption("embed:latest");
     await page.getByText(/did not confirm conversation support/).waitFor();
+    await model.selectOption("");
+    await page.getByText("test · Ready to talk · More room",{exact:true}).waitFor();
+    assert.deepEqual(preparation.slice(-2),[["embed:latest","extended"],["test","extended"]],
+      "a failed alternate model must not leave a stale error/receipt on the original model");
+    await model.selectOption("second:latest");
+    await page.getByText("second:latest · Ready to talk · More room",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"Chat by text",exact:true}).click();
+    await page.getByText("Active model: second:latest. Reply budget: More room (160 output tokens).",{exact:true}).waitFor();
+    await page.locator("#liveTranscriptInput").fill("Second fixture question.");
+    await page.getByRole("button",{name:"Send text",exact:true}).click();
+    await page.getByText("Actual fixture reply budget: 160 tokens.",{exact:true}).waitFor();
+    await page.getByRole("button",{name:"End text conversation",exact:true}).click();
+    await page.getByText("Text conversation closed.",{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>window.micRequests),0);
+    const preparationsBeforeReload=preparation.length;
+    await page.reload();
+    await page.locator("#modelSettings summary").click();
+    await page.getByRole("option",{name:"second:latest",exact:true}).waitFor({state:"attached"});
+    assert.equal(await model.inputValue(),"","reloading must not replace the configured default");
+    assert.equal(await preset.inputValue(),"standard","reply budget is a next-conversation choice, not a saved account setting");
+    assert.equal(preparation.length,preparationsBeforeReload,"reloading or opening settings doesn't warm a model");
     assert.equal(await page.evaluate(()=>window.micRequests),0);
     assert.deepEqual(errors,[]);
-    console.log("Inference presets: installed chat verified, exact 56-token payload, active lock, unsupported tag refused, mic untouched.");
+    console.log("Inference presets: two installed fixture models; exact 56/160-token payloads, in-flight and failed re-selection, reload defaults, active lock, no capture.");
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exit(1);});
