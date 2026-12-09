@@ -93,8 +93,20 @@
       this.display("");
       await scope.running;
       const receipt=await scope.ready;
-      if(!this.valid(scope)||!receipt||scope.fault)return null;
-      return receipt;
+      if(!this.valid(scope)||!receipt)return null;
+      if(!scope.fault)return receipt;
+      // Do not resend a possibly committed prefix. If its exact scope can
+      // be cancelled, obtain an empty new scope for the ordinary final audio.
+      try {
+        const aborted=await this.request("caption-cancel",receipt);
+        if(!this.valid(scope)||aborted?.turn!==receipt.turn||aborted.capture!==receipt.capture||
+           aborted.cancelled!==true)return null;
+        this.clear();
+        const fresh=this.begin(Promise.resolve());
+        fresh.sealed=true;
+        const next=await fresh.ready;
+        return this.valid(fresh)?next:null;
+      } catch { return null; }
     }
     clear() {
       const scope=this.scope;
