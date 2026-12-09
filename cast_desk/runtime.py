@@ -1,10 +1,13 @@
 """Local release identity and passive service capability checks."""
 from concurrent.futures import ThreadPoolExecutor
 from importlib.util import find_spec
+import hashlib
+import os
 from pathlib import Path
 from threading import Lock
 from time import monotonic
 import re
+import stat
 import subprocess
 
 from .local_model import configured_name, remote_metadata
@@ -17,26 +20,114 @@ CAPABILITY_MANIFEST_SCHEMA = 1
 # the app contract, not a claim about what the upstream model could do.
 SPEECH_INPUT_LANGUAGES = ("en",)
 
-def build_identity(root):
+_RUNTIME_SOURCE = "cast_desk"
+_MAX_RUNTIME_FILES = 256
+_MAX_RUNTIME_BYTES = 16 * 1024 * 1024
+
+
+def _file_stamp(info):
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("A runtime file is not regular.")
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns, info.st_mode
+
+
+def _same_files(pins):
     try:
-        value = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "HEAD"],
-            capture_output=True, text=True, timeout=2, check=True,
-        ).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return value if re.fullmatch("[a-f0-9]{40}", value) else None
+        return all(_file_stamp(path.lstat()) == stamp for path, stamp in pins)
+    except (OSError, ValueError):
+        return False
+
+
+def _release_snapshot(root):
+    """Check bounded tracked app bytes once, never a parent checkout or a write lock."""
+    try:
+        root = Path(root).resolve(strict=True)
+        deadline = monotonic() + 2
+        env = {"PATH": os.defpath, "LC_ALL": "C", "GIT_OPTIONAL_LOCKS": "0",
+               "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+        # macOS installations may provide git from an existing managed PATH.
+        if "PATH" in os.environ:
+            env["PATH"] = os.environ["PATH"]
+
+        def git(*args):
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError()
+            return subprocess.run(["git", "-C", str(root), *args], env=env, capture_output=True,
+                                  timeout=remaining, check=True).stdout
+
+        if Path(os.fsdecode(git("rev-parse", "--show-toplevel").rstrip(b"\n"))) != root:
+            return None, ()
+        release = git("rev-parse", "--verify", "HEAD").strip().decode("ascii")
+        if not re.fullmatch("[a-f0-9]{40}", release):
+            return None, ()
+        tree = git("ls-tree", "-r", "-z", release, "--", _RUNTIME_SOURCE)
+        rows = tree.rstrip(b"\0").split(b"\0") if tree else []
+        if not 0 < len(rows) <= _MAX_RUNTIME_FILES:
+            return None, ()
+        budget, pins = _MAX_RUNTIME_BYTES, []
+        for row in rows:
+            info, filename = row.split(b"\t", 1)
+            mode, kind, digest = info.split(b" ")
+            relative = Path(os.fsdecode(filename))
+            if (mode not in (b"100644", b"100755") or kind != b"blob" or relative.is_absolute()
+                    or len(relative.parts) < 2 or relative.parts[0] != _RUNTIME_SOURCE or ".." in relative.parts):
+                return None, ()
+            path = root / relative
+            if path.resolve(strict=True) != path:
+                return None, ()
+            stamp = _file_stamp(path.lstat())
+            size = stamp[2]
+            budget -= size
+            if budget < 0 or monotonic() >= deadline:
+                return None, ()
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, "rb") as reader:
+                if _file_stamp(os.fstat(reader.fileno())) != stamp:
+                    return None, ()
+                # Verify the exact Git blob bytes; status/index flags can hide edits.
+                blob = hashlib.sha1(f"blob {size}\0".encode("ascii"), usedforsecurity=False)
+                remaining = size
+                while remaining:
+                    if monotonic() >= deadline:
+                        return None, ()
+                    data = reader.read(min(remaining, 64 * 1024))
+                    if not data:
+                        return None, ()
+                    blob.update(data)
+                    remaining -= len(data)
+                if (blob.hexdigest().encode("ascii") != digest or
+                        _file_stamp(os.fstat(reader.fileno())) != stamp):
+                    return None, ()
+            pins.append((path, stamp))
+        if git("rev-parse", "--verify", "HEAD").strip().decode("ascii") != release or not _same_files(pins):
+            return None, ()
+        return release, tuple(pins)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        # A copied, dirty or missing checkout remains usable locally, but does
+        # not advertise a verified release to a Dock wrapper.
+        return None, ()
+
+
+def build_identity(root):
+    return _release_snapshot(root)[0]
+
 
 class RuntimeStatus:
     """Never load a model, render audio, read private text or touch the mic."""
     def __init__(self, app, root):
         self.app = app
-        self.build = build_identity(root)
+        self.build, self._runtime_pins = _release_snapshot(root)
         self.work = ThreadPoolExecutor(max_workers=3, thread_name_prefix="vox-readiness")
         self.lock = Lock()
         self.jobs = {}
 
     def identity(self):
+        # No Git command, directory walk or file content read on the health
+        # path. Static files are served from disk, so any change after boot
+        # invalidates the runtime identity until a fresh process starts.
+        if self.build is not None and not _same_files(self._runtime_pins):
+            self.build = None
         return {"app":"Dex Vox", "protocol":PROTOCOL, "build":self.build,
                 "diagnostics_schema":DIAGNOSTICS_SCHEMA,
                 "synthetic":bool(self.app.studio.test_voices)}
