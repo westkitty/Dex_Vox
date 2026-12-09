@@ -1,4 +1,9 @@
 """Synthetic fixtures for exact, already-resident Ollama runner reuse."""
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection
+import json
+from tempfile import TemporaryDirectory
+from threading import Event
 from datetime import UTC, datetime, timedelta
 import unittest
 from unittest.mock import Mock
@@ -6,7 +11,9 @@ from unittest.mock import Mock
 from cast_desk.engine_lifecycle import resident_seconds
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.live import LiveBackend, LiveDesk
-from cast_desk.studio import Problem
+from cast_desk.server import App
+from cast_desk.studio import Problem, Studio
+from test_mcp_permissions import broker
 
 
 MODEL = "fixture:latest"
@@ -130,3 +137,103 @@ class ExistingLivePreparationTest(unittest.TestCase):
             self.desk.prepare_model(MODEL)
         self.assertEqual(self.generations, 0)
         self.assertEqual(self.desk.release_occupancy()["model_preparations"], 0)
+
+
+class ModelPreloadPinHttpTest(unittest.TestCase):
+    """Real HTTP request admission and deterministic local broker metadata changes."""
+
+    def setUp(self):
+        home=self.enterContext(TemporaryDirectory())
+        self.studio=Studio(home,test_voices=True)
+        self.app=App(self.studio,model=MODEL)
+        self.addCleanup(self.app.close)
+        self.backend=self.app.live.backend
+        self.engine=Mock(side_effect=AssertionError("A local preload must not move voice or transcript data."))
+        self.backend.engines=LiveEnginePorts(self.engine,self.engine,self.engine)
+        self.backend.ollama=Mock(side_effect=self.broker_reply)
+        self.port=self.enterContext(broker(self.app))
+        self.pin=DIGEST
+        self.loaded=None
+        self.generation_pins=[]
+        self.entered=Event()
+        self.unblock=Event()
+        self.hold_path=None
+
+    def broker_reply(self, path, data=None, timeout=4):
+        if path=="/api/tags":
+            return {"models":[{"name":MODEL,"digest":self.pin}]}
+        if path=="/api/show":
+            return {"capabilities":["completion"]}
+        if path==self.hold_path:
+            self.hold_path=None
+            prior=self.pin
+            self.entered.set()
+            if not self.unblock.wait(4):
+                raise AssertionError("A fixture request was not released.")
+        else:
+            prior=self.pin
+        if path=="/api/generate":
+            self.assertEqual(data,{"model":MODEL,"keep_alive":"90s","stream":False,
+                                   "options":{"num_ctx":2048}})
+            self.generation_pins.append(prior)
+            self.loaded=record(digest=prior,expires_at=(datetime.now(UTC)+timedelta(seconds=90)).isoformat())
+            return {}
+        if path=="/api/ps":
+            return {"models":[self.loaded] if self.loaded else []}
+        self.fail("Unexpected broker operation "+path)
+
+    def post(self, path, data, *, status=200):
+        conn=HTTPConnection("127.0.0.1",self.port,timeout=5)
+        try:
+            conn.request("POST","/api/"+path,json.dumps(data),
+                         {"Content-Type":"application/json","X-Dex-Vox":"desk"})
+            response=conn.getresponse()
+            body=json.loads(response.read())
+            self.assertEqual(response.status,status,body)
+            return body
+        finally:
+            conn.close()
+
+    def exercise_stale_preparation(self, blocked_path, expected_preloads):
+        self.hold_path=blocked_path
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            pending=workers.submit(self.post,"live/prepare-model",{"model":MODEL},status=400)
+            try:
+                self.assertTrue(self.entered.wait(2),"first request reaches the selected broker pause")
+                occupancy=self.post("release-occupancy",{})
+                self.assertEqual(occupancy,{"open_sessions":0,"model_preparations":1,"pronunciation_rehearsals":0})
+                concurrent_prepare=self.post("live/prepare-model",{"model":MODEL},status=400)
+                self.assertIn("already loading",concurrent_prepare["error"])
+                voice=self.post("live/start",{"speaker":"codec","text_only":True},status=400)
+                self.assertIn("still loading",voice["error"])
+                self.pin="9"*64
+            finally:
+                self.unblock.set()
+            refusal=pending.result(timeout=4)
+        self.assertIn("local model changed",refusal["error"])
+        self.assertIn("Refresh installed models",refusal["error"])
+        self.assertNotIn("loaded",refusal)
+        self.assertEqual(self.generation_pins,expected_preloads)
+        self.assertEqual(self.post("release-occupancy",{})["model_preparations"],0)
+
+        confirmed=self.post("live/prepare-model",{"model":MODEL})
+        self.assertEqual(confirmed["loaded"],MODEL)
+        self.assertFalse(confirmed.get("reused",False))
+        self.assertEqual(self.generation_pins,[*expected_preloads,self.pin])
+        expiry=self.loaded["expires_at"]
+        reused=self.post("live/prepare-model",{"model":MODEL,"inference_preset":"quick"})
+        self.assertTrue(reused["reused"])
+        self.assertEqual(reused["inference_options"]["num_predict"],56)
+        self.assertEqual(self.generation_pins,[*expected_preloads,self.pin])
+        self.assertEqual(self.loaded["expires_at"],expiry)
+        self.assertEqual(self.post("release-occupancy",{})["model_preparations"],0)
+        started=self.post("live/start",{"speaker":"codec","text_only":True})
+        self.assertEqual(started["model"],MODEL)
+        self.assertIs(self.post("live/close",{"session":started["session"]})["closed"],True)
+        self.engine.assert_not_called()
+
+    def test_do_not_preload_when_catalog_changes_during_passive_miss(self):
+        self.exercise_stale_preparation("/api/ps",[])
+
+    def test_do_not_claim_ready_when_catalog_changes_during_requested_preload(self):
+        self.exercise_stale_preparation("/api/generate",[DIGEST])

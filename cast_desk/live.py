@@ -182,8 +182,10 @@ class LiveBackend:
         if not isinstance(capabilities,list) or "completion" not in capabilities:
             raise Problem("Ollama did not confirm conversation support for this installed model.")
 
-    def check_model_pin(self, selected, digest):
+    def check_model_pin(self, selected, digest, *, preparing=False):
         if self.model_identity(selected)!=(selected,digest):
+            if preparing:
+                raise Problem("The selected local model changed while preparing. Refresh installed models and choose the model again.")
             raise Problem("The selected local model changed. End this conversation and start a new one.")
 
     def loaded(self, selected):
@@ -866,13 +868,18 @@ class LiveDesk:
         try:
             model,digest=self.backend.model_identity(requested)
             self.backend.verify_model_details(model)
-            self.backend.check_model_pin(model,digest)
-            reused = self.backend.reuse_warm(model,digest)
+            self.backend.check_model_pin(model,digest,preparing=True)
+            reused=self.backend.reuse_warm(model,digest)
+            # Even a passive miss may have waited while the tag changed.
+            # Never preload a now-stale selection or publish stale readiness.
+            self.backend.check_model_pin(model,digest,preparing=True)
             if reused is not None:
-                self.backend.check_model_pin(model,digest)
                 return {**reused,**effective}
             warmed=self.backend.warm(model)
-            return {**warmed,**effective} if warmed is not None else None
+            if warmed is None:
+                return None
+            self.backend.check_model_pin(model,digest,preparing=True)
+            return {**warmed,**effective}
         finally:
             with self.lock:
                 self.preparing=False
