@@ -27,6 +27,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       assert.equal(await panel.getAttribute("open"),null);
       await summary.focus();await summary.press("Enter");
       await panel.getByText("Checklist format",{exact:true}).press("Enter");
+      assert.equal(await panel.locator(".canon-example").evaluate(e=>getComputedStyle(e).overflowWrap),"anywhere");
       const fixture={"version":1,"rules":[
         {"kind":"avoid","phrases":["synthetic privacy marker 9275"]},
         {"kind":"require","phrases":["correct wording"],"when":"unrelated cue"}
@@ -39,6 +40,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       assert.equal(await page.locator("#canonFindings").textContent(),"Rule 1: avoid phrases found (1).");
       assert(!await result.textContent().then(text=>text.includes("privacy marker")));
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if(process.env.EVIDENCE_DIR)await panel.screenshot({path:process.env.EVIDENCE_DIR+"/canon-"+width+".png"});
       await summary.press("Enter");
       await summary.press("Enter");
       assert.equal(await contract.inputValue(),"");

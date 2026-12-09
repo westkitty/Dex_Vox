@@ -189,3 +189,6 @@ label :is(select,input:not([type="checkbox"]),textarea){min-inline-size:0}
   #signatureReferences .bar > label { display: grid; flex: 1 1 100%; gap: .35rem; min-width: 0; }
   #signatureReferences .bar select { min-width: 0; max-width: 100%; }
 }
+
+/* The JSON example must wrap even when inline styles are denied by CSP. */
+.canon-example { overflow-wrap: anywhere; }
