@@ -2,7 +2,7 @@
 
 Use this optional local tool to flag phrases in an already-written character reply. Nothing is wired into a live conversation or submitted to an inference service. Keep your checklist and draft in a private, nonsynced folder outside the Git checkout.
 
-From **Live Talk → Check a draft against canon rules**, open **Checklist format** for an example, paste your checklist and draft, then choose **Check draft**. Both fields are cleared when you close the review or leave the workspace. The browser version performs a literal check without a server request.
+From **Live Talk → Check a draft against canon rules**, open **Checklist format** for an example, paste your checklist and draft, then choose **Check draft**. Both fields are cleared when you close the review, switch characters, enter Focus mode, or leave the workspace. The browser version performs a literal check without a server request.
 
 ## Optional local CLI
 

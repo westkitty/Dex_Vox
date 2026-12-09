@@ -157,6 +157,7 @@ if(typeof document!=="undefined")(()=>{
   panel.addEventListener("toggle",()=>{if(!panel.open)erase();});
   const close=()=>{panel.open=false;erase();};
   $("enterFocus").addEventListener("click",close);
+  window.addEventListener("vox:character",close);
   window.addEventListener("vox:away",close);
   window.addEventListener("pagehide",close);
 })();
