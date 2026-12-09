@@ -888,7 +888,7 @@ $("#audition").onsubmit=async e=>{e.preventDefault();const p=getVoice();const b=
 }catch(e){err(e);}finally{b.disabled=false;}};
 $("#checkRound").onclick=()=>roundStatus().catch(err);
 
-const services=$("#serviceReadiness"), serviceResults=$("#serviceResults");
+const services=$("#serviceReadiness"), serviceResults=$("#serviceResults"), serviceLimits=$("#serviceLimits");
 const componentNames={ollama:"Default conversation model",asr:"Speech recognition",voice_shelf:"Voice Shelf"};
 const serviceLabels={available:"Available",configured:"Configured; not tested with audio",checking:"Checking…",
   not_configured:"Not configured",model_missing:"Configured model not found",runtime_missing:"Speech runtime not installed",
@@ -910,11 +910,19 @@ async function refreshServices(){
         rows.push(node("dt",label),node("dd",serviceLabels[service?.state]||"Unknown"));
       }
       serviceResults.replaceChildren(...rows);
+      const capability=r.capabilities, input=capability?.speech_input;
+      const englishOnly=capability?.schema===1&&Array.isArray(input?.languages)&&
+        input.languages.length===1&&input.languages[0]==="en"&&input.automatic_language_detection===false;
+      serviceLimits.hidden=!englishOnly;
+      serviceLimits.textContent=englishOnly?"Speech recognition is English only. These checks don’t test the microphone or play audio.":"";
       if(!Object.values(r.services).some(x=>x.state==="checking"))return;
       if(i<3)await wait(600);
     }
   } catch {
-    if(version===statusRevision)serviceResults.replaceChildren(node("dt","App connection"),node("dd","No response. Reopen Dex Vox or use Refresh checks."));
+    if(version===statusRevision){
+      serviceLimits.hidden=true;serviceLimits.textContent="";
+      serviceResults.replaceChildren(node("dt","App connection"),node("dd","No response. Reopen Dex Vox or use Refresh checks."));
+    }
   } finally {
     if(version===statusRevision)button.disabled=false;
   }
