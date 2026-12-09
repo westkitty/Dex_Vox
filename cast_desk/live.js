@@ -251,6 +251,7 @@
     const c = cast.find(x => x.id === character);
     $("talkView").dataset.character=character||"";
     transport.toggleAttribute("data-active",!!run);
+    const departingFocus=run&&document.activeElement?.closest(".castChoice");
     if(run)chamberMode("voice");
     else if(focusView.dataset.conversation==="voice")chamberMode(null);
     readout.hidden=!run;
@@ -261,6 +262,7 @@
     $("liveVoice").textContent = c?.role || "";
     $("liveVoiceSource").textContent = c?.voice || "";
     start.hidden = !!run; end.hidden = !run;
+    if(departingFocus)end.focus({preventScroll:true});
     $("openVoiceShelf").hidden = !!run || busy || !shelfAvailable || !c || voiceReady() || c.voiceState === "checking";
     $("openLiveText").classList.toggle("primary",!run&&(!voiceReady()||!supported()));
     $("openLiveText").textContent = run ? "Switch to text (mic off)" : "Chat by text";
@@ -678,7 +680,8 @@
       reviewText.value=event.text;reviewForm.hidden=false;
       reviewStatus.textContent="New speech is paused while you edit.";
       show("Review","Check what Dex Vox heard before it replies.");
-      reviewText.focus();
+      reviewText.scrollIntoView({block:"center"});
+      reviewText.focus({preventScroll:true});
     } else if (event.type === "audio") {
       const epoch = s.gate;
       const decodeStarted=performance.now();

@@ -68,17 +68,18 @@ async function check(browser,width){
     await page.keyboard.press("Space");
     assert.equal(await another.ready(),200);
     await focused("liveStatus");
-    await selector.focus();
-    await page.keyboard.press("Enter");
-    assert.equal(await selector.locator("..").getAttribute("open"),"");
+    const persistent=page.locator("#enterFocus"), keepFocus=width>700;
+    await (keepFocus?persistent:selector).focus();
     another.release();await end.waitFor();
-    assert(await selector.evaluate(el=>document.activeElement===el),
-      "a late receipt cannot take focus from the character picker");
+    assert(await selector.isHidden(),"character selection is pre-call only");
+    if(keepFocus)assert(await persistent.evaluate(el=>document.activeElement===el),
+      "a late receipt cannot take focus from a still-visible control");
+    else await focused("liveEnd");
     assert.equal(await status.getAttribute("tabindex"),null);
-    await selector.press("Escape");
     const next=nextClose();await end.evaluate(button=>button.click());await next;
-    assert(await selector.evaluate(el=>document.activeElement===el),
+    if(keepFocus)assert(await persistent.evaluate(el=>document.activeElement===el),
       "End from outside the toolbar must not move another active target");
+    else await focused("liveStart");
     await start.focus();await focused("liveStart");
 
     await page.evaluate(()=>{focusFixtureDenied=true;});
