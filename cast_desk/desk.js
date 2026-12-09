@@ -673,6 +673,15 @@ window.addEventListener("pagehide",stopLegacyCapture);
 })().catch(e=>{$("#selectedCharacter").textContent="Cast could not load";err(e);});
 
 let bindings={}, shelfProfiles=[], activeRound=null, shelfCheck=0, savedVoice="", shelfReturn="", shelfLoaded=false;
+let auditionRevision=0;
+function resetAuditionPlayback(){
+  auditionRevision++;
+  window.dispatchEvent(new Event("vox:audition-close"));
+  if(/^\/shelf-audio\/[a-f0-9]{64}$/.test(player.getAttribute("src")||""))stopAudio();
+  return auditionRevision;
+}
+window.addEventListener("vox:shelf-leave",resetAuditionPlayback);
+window.addEventListener("pagehide",resetAuditionPlayback);
 const shelf=(action,args={})=>request("/api/shelf/"+action,args,AbortSignal.timeout(12000));
 const getVoice=()=>shelfProfiles.find(p=>p.id===savedVoice);
 function canAssign(p,slot){
@@ -697,7 +706,7 @@ function voiceStatus(){
       :slot==="tiger"&&p.approval!=="approved"?"Tiger needs an approved voice, not a draft."
       :canAudition?"Audition and approve this draft before assigning."
       :p.ready?"This voice is reserved for another character.":"This voice is not ready to use.";
-  $("#candidates").replaceChildren();$("#checkRound").hidden=true;activeRound=null;
+  resetAuditionPlayback();$("#candidates").replaceChildren();$("#checkRound").hidden=true;activeRound=null;
 }
 const normalizedName=value=>value.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 function recommendedTiger(p){
@@ -864,28 +873,35 @@ $("#design").onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disable
 }catch(e){err(e);}finally{b.disabled=false;}};
 async function roundStatus(){
   if(!activeRound)return;
-  const r=await shelf("round",activeRound);notice("Audition status: "+r.status+'.');
-  const receipt={...activeRound};
+  const receipt={...activeRound}, revision=resetAuditionPlayback();
+  const r=await shelf("round",receipt);
+  if(revision!==auditionRevision||$("#shelfView").hidden)return;
+  notice("Audition status: "+r.status+'.');
   $("#candidates").replaceChildren(...r.clips.map((c,i)=>{
     const line=node("div");line.className="actions";
     const b=node("button","Play candidate "+(i+1));
     const approve=node("button","Approve candidate "+(i+1));approve.disabled=true;
-    b.onclick=async()=>{try{
+    b.onclick=async()=>{const selected=resetAuditionPlayback();try{
       const x=await shelf("listen",{...receipt,artifact_id:c.id});
+      if(selected!==auditionRevision||!b.isConnected)return;
       await play("/shelf-audio/"+x.id,b.textContent);
+      if(selected!==auditionRevision||!b.isConnected)return;
       window.voxVoiceComparison?.(b.parentElement,"/shelf-audio/"+x.id);
       approve.disabled=false;
-    }catch(e){err(e);}};
+    }catch(e){if(selected===auditionRevision)err(e);}};
     approve.onclick=async()=>{if(!confirm("Approve only candidate "+(i+1)+" as the identity for this draft?"))return;
       approve.disabled=true;try{const p=await shelf("approve",{...receipt,candidate_id:c.candidate,request_id:crypto.randomUUID()});await refreshShelf(p.id);notice("Voice approved. Choose a cast slot and click Assign to cast.");}catch(e){err(e);approve.disabled=false;}
     };
     line.append(b,approve);return line;
   }));
 }
-$("#audition").onsubmit=async e=>{e.preventDefault();const p=getVoice();const b=e.submitter;window.dispatchEvent(new Event("vox:shelf-leave"));b.disabled=true;try{
-  if(!p)throw Error("Choose a draft voice first.");activeRound=await shelf("audition",{request_id:crypto.randomUUID(),profile_id:p.id,text:$("#auditionText").value});
-  $("#checkRound").hidden=false;await roundStatus();
-}catch(e){err(e);}finally{b.disabled=false;}};
+$("#audition").onsubmit=async e=>{e.preventDefault();const p=getVoice();const b=e.submitter;window.dispatchEvent(new Event("vox:shelf-leave"));
+const selected=auditionRevision;b.disabled=true;try{
+  if(!p)throw Error("Choose a draft voice first.");
+  const next=await shelf("audition",{request_id:crypto.randomUUID(),profile_id:p.id,text:$("#auditionText").value});
+  if(selected!==auditionRevision||$("#shelfView").hidden)return;
+  activeRound=next;$("#checkRound").hidden=false;await roundStatus();
+}catch(e){if(selected===auditionRevision)err(e);}finally{b.disabled=false;}};
 $("#checkRound").onclick=()=>roundStatus().catch(err);
 
 const services=$("#serviceReadiness"), serviceResults=$("#serviceResults"), serviceLimits=$("#serviceLimits");

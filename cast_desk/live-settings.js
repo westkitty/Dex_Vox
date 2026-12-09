@@ -830,55 +830,86 @@
   });
   // Audition-only comparison: use the exact candidate the owner clicked and an
   // owner-supplied reference, decoded in this browser and never uploaded.
-  let context=null,comparison=null,source=null,clipPath=null,revision=0;
-  function clearComparison(){
-    revision++;comparison=null;clipPath=null;
-    if(source){try{source.stop();}catch{}source=null;}
-    if(context){context.close().catch(()=>{});context=null;}
-    byId("voiceABComparison")?.remove();
-  }
-  window.addEventListener("vox:shelf-leave",clearComparison);
+  let removeComparison=null;
+  function clearComparison(){const remove=removeComparison;removeComparison=null;remove?.();}
+  window.addEventListener("vox:audition-close",clearComparison);
   window.addEventListener("pagehide",clearComparison);
   window.voxVoiceComparison=(container,url)=>{
     if(!/^\/shelf-audio\/[a-f0-9]{64}$/.test(url))return;
-    if(source){try{source.stop();}catch{}source=null;}
-    clipPath=url;comparison=null;revision++;
-    let panel=byId("voiceABComparison");
-    if(panel){panel.remove();}panel=el("details");panel.id="voiceABComparison";panel.open=true;
-    panel.append(el("summary","Compare this take with your own recording"),
-      el("p","Use the same line in both takes. The reference stays in this tab. Matched volume does not approve a voice."));
+    clearComparison();
+    let context=null,comparison=null,playing=null,pending=null,revision=0;
+    const panel=el("details");panel.id="voiceABComparison";panel.open=true;
+    const summary=el("summary","Compare this take with your own recording");
+    panel.append(summary,
+      el("p","Use the same line in both takes. The reference stays in this tab. Switching keeps your place. Signal levels are matched, but use your ears to judge the voice."));
     const file=field(panel,"Your reference WAV","input","voiceABReference");file.type="file";file.accept=".wav,audio/wav";
     const feedback=el("p");feedback.setAttribute("role","status");panel.append(feedback);
     button(panel,"Play A · Your recording",()=>playAB(0));
     button(panel,"Play B · This take",()=>playAB(1));
-    file.onchange=()=>{comparison=null;revision++;if(source){try{source.stop();}catch{}source=null;}feedback.textContent="";};
+    function detachPlayback(stop){
+      const active=playing;playing=null;
+      if(!active)return;
+      if(stop)try{active.node.stop();}catch{}
+      active.node.disconnect();active.gain.disconnect();
+    }
+    function clearAudio(){
+      revision++;pending?.abort();pending=null;comparison=null;
+      detachPlayback(true);
+      const audio=context;context=null;
+      if(audio && audio.state!=="closed")audio.close().catch(()=>{});
+      feedback.textContent="";
+    }
+    removeComparison=()=>{clearAudio();panel.remove();};
+    file.onchange=clearAudio;
+    panel.addEventListener("toggle",()=>{if(!panel.open)clearAudio();});
+    panel.addEventListener("keydown",event=>{
+      if(event.key!=="Escape"||!panel.open)return;
+      event.preventDefault();clearAudio();panel.open=false;summary.focus();
+    });
     container.append(panel);
     async function playAB(i){
+      const mine=++revision;let request=null;
       try{
         const own=file.files[0];if(!own||own.size>16_777_216)throw Error("Choose a reference WAV up to 16 MiB.");
-        const mine=++revision;
+        // Release the plain audition player before starting a matched sample.
         byId("player").pause();
         if(!context)context=new AudioContext();
         const audio=context;
         await audio.resume();
+        if(mine!==revision||!panel.open)return;
         if(!comparison){
-          const fetchResult=await fetch(clipPath);
+          pending?.abort();
+          request=new AbortController();pending=request;
+          const fetchResult=await fetch(url,{signal:request.signal});
           if(!fetchResult.ok)throw Error("The selected take is no longer available.");
           const buffers=await Promise.all([own.arrayBuffer(),fetchResult.arrayBuffer()].map(b=>b.then(bytes=>audio.decodeAudioData(bytes))));
+          if(mine!==revision||!panel.open)return;
           if(buffers.some(b=>b.duration>120))throw Error("Use a clip up to 120 seconds.");
           const levels=buffers.map(level);
           if(levels.some(l=>!l.rms))throw Error("Both samples need audible speech.");
           const target=Math.min(.12,...levels.map(l=>.85*l.rms/l.peak));
-          if(mine!==revision)return;
-          comparison={buffers,gains:levels.map(l=>target/l.rms)};
+          comparison={buffers,gains:levels.map(l=>target/l.rms),end:Math.min(...buffers.map(b=>b.duration))};
         }
-        if(mine!==revision)return;
-        if(source)try{source.stop();}catch{}
-        source=context.createBufferSource();source.buffer=comparison.buffers[i];
-        const gain=context.createGain();gain.gain.value=comparison.gains[i];
-        source.connect(gain).connect(context.destination);source.start();
+        if(mine!==revision||!panel.open)return;
+        const now=audio.currentTime;
+        const carry=playing&&playing.side!==i?playing.offset+Math.max(0,now-playing.started):0;
+        const offset=carry<comparison.end-.015?carry:0;
+        detachPlayback(true);
+        const node=audio.createBufferSource(),gain=audio.createGain();
+        gain.gain.value=comparison.gains[i];node.buffer=comparison.buffers[i];node.connect(gain).connect(audio.destination);
+        const playback={node,gain,offset,side:i,started:now};
+        playing=playback;
+        node.addEventListener("ended",()=>{
+          if(playing!==playback)return;
+          detachPlayback(false);feedback.textContent="Comparison playback ended.";
+        },{once:true});
+        node.start(0,offset,comparison.end-offset);
         feedback.textContent=i?"B playing at matched level.":"A playing at matched level.";
-      }catch(e){feedback.textContent=e.message;}
+      }catch(e){
+        if(mine===revision&&panel.open){detachPlayback(true);feedback.textContent=e.message;}
+      }finally{
+        if(request&&pending===request)pending=null;
+      }
     }
   };
   function level(buffer){
