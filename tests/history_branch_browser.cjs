@@ -21,7 +21,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await page.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4505");
       const start=page.locator("#openLiveText");
       await start.press("Enter");
-      const panel=page.locator("#liveAlternateReply"), log=page.locator("#textConversation [aria-live=polite]");
+      const panel=page.locator("#liveAlternateReply"), log=page.getByRole("log",{name:"Typed dialogue"});
       const input=page.locator("#liveTranscriptInput"), send=page.getByRole("button",{name:"Send text",exact:true});
       const type=async(message, expected)=>{
         await input.fill(lane+": "+message);await send.press("Enter");
