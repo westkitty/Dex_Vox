@@ -1,4 +1,6 @@
 """Private synthetic process pipes, never audio hardware or a local model."""
+from dataclasses import asdict
+import errno
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from time import monotonic
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts import prefix_asr_worker as worker
 
@@ -163,6 +165,132 @@ class PrefixWorkerTests(unittest.TestCase):
         self.assertEqual(len(children),1)
         self.assertIsNotNone(children[0].returncode)
 
+    def test_simulated_cleanup_failure_closes_both_pipes_and_poison_reports_no_private_data(self):
+        trace, reports = [], []
+        proc = Mock(pid=54321, returncode=None)
+
+        def wait(**_):
+            trace.append("reap")
+            proc.returncode=-signal.SIGKILL
+            return proc.returncode
+
+        proc.wait.side_effect=wait
+        proc.stdin.close.side_effect=[OSError(errno.EBADF, "private fixture path"), None]
+        proc.stdout.close.side_effect=lambda:trace.append("stdout_close")
+        launch=Mock(return_value=proc)
+        candidate=worker.PrefixWorker(("private launcher argument",),{"pin":"secret identifier"},
+                                      spawn=launch,cleanup_observer=reports.append)
+
+        def admitted(owned):
+            owned.owned=True
+
+        def emit(_owned,sig):
+            trace.append("term" if sig==signal.SIGTERM else "kill")
+            return "sent"
+
+        def discard(owned,_):
+            if trace[-1] == "reap":
+                owned.eof=True
+                return "eof"
+            raise ValueError("private FD diagnostic")
+
+        with patch.object(worker._OwnedChild,"admit",admitted), \
+             patch.object(worker._OwnedChild,"exchange",side_effect=worker._Cancelled()), \
+             patch.object(worker._OwnedChild,"_signal",emit), \
+             patch.object(worker._OwnedChild,"_discard",discard):
+            with self.assertRaisesRegex(worker.PrefixWorkerError,"cleanup could not be verified"):
+                candidate.recognize(self.pcm(1500),Event())
+            with self.assertRaisesRegex(worker.PrefixWorkerError,"did not complete"):
+                candidate.recognize(self.pcm(1500),Event())
+
+        launch.assert_called_once()
+        self.assertEqual(trace,["term","kill","reap","stdout_close"])
+        report,=reports
+        self.assertEqual((report.trigger,report.sigterm,report.sigkill,report.grace_drain,
+                          report.final_drain,report.exit_category),
+                         ("cancel","sent","sent","failed","eof","killed"))
+        self.assertTrue(report.owned_group and report.leader_reaped and report.pipe_eof)
+        self.assertFalse(report.verified,"A cleaned-up child does not erase an earlier cleanup failure")
+        self.assertEqual([(row.stage,row.category) for row in report.issues],
+                         [("stdin_close","bad_descriptor"),("grace_drain","invalid_state")])
+        contents=str(asdict(report))
+        for private in ("54321","private","secret","launcher"):
+            self.assertNotIn(private,contents)
+        self.assertGreaterEqual(report.elapsed_ms,0)
+        self.assertLessEqual(report.elapsed_ms,10000)
+
+    def test_simulated_wait_error_and_signal_error_do_not_suppress_allowed_cleanup_attempts(self):
+        trace=[]
+        proc=Mock(pid=54321,returncode=None)
+        owned=worker._OwnedChild(proc)
+        owned.owned=True
+
+        def issue(sig):
+            trace.append(sig)
+            if sig==signal.SIGKILL:
+                raise PermissionError(errno.EPERM,"private process marker")
+            return "no_process"
+
+        def timed_wait(**_):
+            trace.append("reap")
+            raise subprocess.TimeoutExpired("private launcher",0.01)
+
+        proc.wait.side_effect=timed_wait
+        with patch.object(owned,"_signal",side_effect=issue), \
+             patch.object(owned,"_discard",return_value="deadline") as drain:
+            report=owned.terminate("cancel",monotonic())
+        self.assertEqual(trace,[signal.SIGTERM,signal.SIGKILL,"reap"])
+        drain.assert_called_once()
+        self.assertEqual((report.sigterm,report.sigkill,report.grace_drain,report.final_drain),
+                         ("no_process","failed","deadline","not_attempted"))
+        self.assertFalse(report.leader_reaped or report.pipe_eof or report.verified)
+        self.assertEqual([(x.stage,x.category) for x in report.issues],
+                         [("sigkill","permission_denied"),("leader_reap","timeout")])
+
+    def test_simulated_distinguishes_reaped_without_eof_and_ignores_observer_failure(self):
+        for final in ("deadline","byte_limit","eof"):
+            with self.subTest(final=final):
+                proc=Mock(pid=54321,returncode=None)
+                reports=[]
+
+                def observer(report):
+                    reports.append(report)
+                    raise RuntimeError("fixture observer error")
+
+                def waited(**_):
+                    proc.returncode=-signal.SIGTERM
+                    return proc.returncode
+
+                proc.wait.side_effect=waited
+                candidate=worker.PrefixWorker(("fixture launcher",),{},spawn=Mock(return_value=proc),
+                                              cleanup_observer=observer)
+
+                def admitted(owned):
+                    owned.owned=True
+
+                def drain(owned,_):
+                    if proc.returncode is None:
+                        return "deadline"
+                    owned.eof=final=="eof"
+                    return final
+
+                with patch.object(worker._OwnedChild,"admit",admitted), \
+                     patch.object(worker._OwnedChild,"exchange",side_effect=worker._Cancelled()), \
+                     patch.object(worker._OwnedChild,"_signal",return_value="sent"), \
+                     patch.object(worker._OwnedChild,"_discard",drain):
+                    if final=="eof":
+                        self.assertEqual(candidate.recognize(self.pcm(1500),Event()),"")
+                    else:
+                        with self.assertRaisesRegex(worker.PrefixWorkerError,"cleanup could not be verified"):
+                            candidate.recognize(self.pcm(1500),Event())
+                report,=reports
+                self.assertTrue(report.leader_reaped)
+                self.assertEqual(report.final_drain,final)
+                self.assertEqual(report.verified,final=="eof")
+                self.assertEqual(report.pipe_eof,final=="eof")
+                if final!="eof":
+                    self.assertEqual(report.issues,(worker.PrefixCleanupIssue("final_drain",final),))
+
     def test_regular_model_pins_and_exact_installed_launcher_fail_closed(self):
         with TemporaryDirectory() as folder:
             root=Path(folder).resolve()
@@ -178,8 +306,11 @@ class PrefixWorkerTests(unittest.TestCase):
 
             with patch.object(worker.lab,"_require_seatbelt"),patch.object(worker.lab,"SEATBELT",helper), \
                  patch.object(worker.sys,"executable",str(launch)),patch.object(worker,"PrefixWorker") as init:
+                observer=Mock()
                 recognize=worker.native_prefix_recognizer(model,config_sha256=sha256(config).hexdigest(),
-                                                          weights_sha256=sha256(weights).hexdigest())
+                                                          weights_sha256=sha256(weights).hexdigest(),
+                                                          cleanup_observer=observer)
+                self.assertIs(init.call_args.kwargs["cleanup_observer"],observer)
                 self.assertEqual(init.call_args.args[0][3],str(launch))
                 fn=init.call_args.kwargs["validate"]
                 fn()

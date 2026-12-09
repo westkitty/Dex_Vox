@@ -6,6 +6,8 @@ Fresh subprocesses are not the warm in-process benchmark: native admission,
 quality, process startup, and physical end-to-end latency still require proof.
 """
 
+from dataclasses import dataclass, replace
+import errno
 import importlib.metadata
 import json
 import os
@@ -46,6 +48,57 @@ class _Cancelled(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class PrefixCleanupIssue:
+    stage: str
+    category: str
+
+
+@dataclass(frozen=True)
+class PrefixCleanupReport:
+    """Privately exportable aggregates only; no paths, PIDs, bytes or raw errors."""
+
+    trigger: str
+    owned_group: bool
+    leader_reaped: bool
+    pipe_eof: bool
+    sigterm: str
+    sigkill: str
+    grace_drain: str
+    final_drain: str
+    exit_category: str
+    elapsed_ms: int
+    issues: tuple[PrefixCleanupIssue, ...]
+
+    @property
+    def verified(self):
+        return self.owned_group and self.leader_reaped and self.pipe_eof and not self.issues
+
+
+def _failure_category(error):
+    if isinstance(error, (subprocess.TimeoutExpired, TimeoutError)):
+        return "timeout"
+    if isinstance(error, PermissionError):
+        return "permission_denied"
+    if isinstance(error, ProcessLookupError):
+        return "no_process"
+    if isinstance(error, OSError):
+        return {
+            errno.EACCES: "permission_denied", errno.EPERM: "permission_denied",
+            errno.ESRCH: "no_process", errno.EBADF: "bad_descriptor",
+            errno.EINTR: "interrupted", errno.EINVAL: "invalid_argument",
+        }.get(error.errno, "os_error")
+    if isinstance(error, ValueError):
+        return "invalid_state"
+    return "other_error"
+
+
+def _exit_category(status):
+    if status is None:
+        return "unreaped"
+    return {0: "normal", -signal.SIGTERM: "terminated", -signal.SIGKILL: "killed"}.get(status, "other_exit")
+
+
 def _check_text(text):
     if (type(text) is not str or len(text) > 700 or any(
         unicodedata.category(ch) in ("Cc", "Cs") and ch not in "\n\t" for ch in text
@@ -79,8 +132,13 @@ class _OwnedChild:
         os.set_blocking(self.child.stdout.fileno(),False)
 
     def close_pipes(self):
-        self.child.stdin.close()
-        self.child.stdout.close()
+        issues = []
+        for stage, stream in (("stdin_close", self.child.stdin), ("stdout_close", self.child.stdout)):
+            try:
+                stream.close()
+            except Exception as error:
+                issues.append(PrefixCleanupIssue(stage, _failure_category(error)))
+        return tuple(issues)
 
     def exchange(self, request, stop, deadline):
         output=bytearray()
@@ -132,51 +190,76 @@ class _OwnedChild:
         try:
             os.killpg(self.child.pid,sig)
         except ProcessLookupError:
-            pass
+            return "no_process"
+        return "sent"
 
     def _discard(self,deadline):
         total=0
+        if self.eof:
+            return "eof"
         fd=self.child.stdout.fileno()
-        while not self.eof and total <= _MAX_DISCARD:
+        while total <= _MAX_DISCARD:
             remaining=deadline-monotonic()
             if remaining <= 0 or not select.select([fd],[],[],remaining)[0]:
-                break
+                return "deadline"
             try:
                 data=os.read(fd,8192)
             except BlockingIOError:
                 continue
             total+=len(data)
-            self.eof=not data
+            if not data:
+                self.eof=True
+                return "eof"
+        return "byte_limit"
 
-    def terminate(self):
-        self.child.stdin.close()
+    def report(self, trigger, started, issues, *, sigterm="not_attempted", sigkill="not_attempted",
+               grace_drain="not_attempted", final_drain="not_attempted"):
+        return PrefixCleanupReport(
+            trigger, self.owned, self.child.returncode is not None, self.eof,
+            sigterm, sigkill, grace_drain, final_drain, _exit_category(self.child.returncode),
+            min(10_000, max(0, round((monotonic()-started)*1000))), tuple(issues),
+        )
+
+    def terminate(self, trigger, started):
+        issues = []
+
+        def attempt(stage, action, default="failed"):
+            try:
+                return action()
+            except Exception as error:
+                issues.append(PrefixCleanupIssue(stage, _failure_category(error)))
+                return default
+
+        # An early pipe failure still permits cleanup of the exact owned child.
+        attempt("stdin_close", self.child.stdin.close)
         if not self.owned:
             # Failed group admission: only our direct child may be addressed.
-            self.child.kill()
-            self.child.wait(timeout=_KILL_BUDGET)
-            raise PrefixWorkerError("Could not prove isolation of the prefix worker.")
-        drain_failed=False
-        try:
-            self._signal(signal.SIGTERM)
-            self._discard(monotonic()+_GRACE)
-        except Exception:
-            drain_failed=True
-        try:
-            # Signal before reaping, including when a group member closed its pipes.
-            self._signal(signal.SIGKILL)
-        finally:
-            # A failed read or signal must never skip an attempted direct reap.
-            deadline=monotonic()+_KILL_BUDGET
-            self.child.wait(timeout=max(.001,deadline-monotonic()))
-            self._discard(deadline)
-        if drain_failed or not self.eof:
-            raise PrefixWorkerError("Prefix worker pipe did not close cleanly.")
+            issues.append(PrefixCleanupIssue("admission", "ownership_unverified"))
+            attempt("direct_kill", self.child.kill)
+            attempt("leader_reap", lambda: self.child.wait(timeout=_KILL_BUDGET))
+            return self.report(trigger, started, issues)
+
+        term = attempt("sigterm", lambda: self._signal(signal.SIGTERM))
+        grace = (attempt("grace_drain", lambda: self._discard(monotonic()+_GRACE))
+                 if term != "failed" else "not_attempted")
+        # Signal before reaping, including when a group member closed its pipes.
+        kill = attempt("sigkill", lambda: self._signal(signal.SIGKILL))
+        # A failed read or signal must never skip an attempted direct reap.
+        deadline=monotonic()+_KILL_BUDGET
+        waited = attempt("leader_reap", lambda: self.child.wait(timeout=max(.001,deadline-monotonic())))
+        final = (attempt("final_drain", lambda: self._discard(deadline))
+                 if waited != "failed" else "not_attempted")
+        if final not in ("failed", "not_attempted", "eof"):
+            issues.append(PrefixCleanupIssue("final_drain", final))
+        return self.report(trigger, started, issues,
+                           sigterm=term, sigkill=kill, grace_drain=grace, final_drain=final)
 
 
 class PrefixWorker:
     """Internal adapter. Launch and spawn are trusted dependencies, not client inputs."""
 
-    def __init__(self, launch, metadata, *, spawn=subprocess.Popen, validate=None, timeout=3.0):
+    def __init__(self, launch, metadata, *, spawn=subprocess.Popen, validate=None, timeout=3.0,
+                 cleanup_observer=None):
         if not .05 <= timeout <= 10:
             raise ValueError("Prefix deadline must be bounded.")
         self._launch=tuple(launch)
@@ -184,6 +267,7 @@ class PrefixWorker:
         self._spawn=spawn
         self._validate=validate
         self._timeout=timeout
+        self._cleanup_observer=cleanup_observer
         self._slot=Lock()
         self._poisoned=False
 
@@ -193,45 +277,70 @@ class PrefixWorker:
         if stop.is_set() or not self._slot.acquire(blocking=False):
             return ""
         child=None
+        error=None
+        stage="admission"
+        report=None
         try:
-            if self._poisoned:
-                raise PrefixWorkerError("Prefix worker is no longer available.")
-            deadline=monotonic()+self._timeout
-            if self._validate:
-                self._validate()
-            _tick(deadline,stop)
-            header=json.dumps({**self._metadata,"pcm_bytes":len(pcm)},ensure_ascii=True,separators=(",",":")).encode("ascii")
-            if len(header) > _MAX_HEADER:
-                raise PrefixWorkerError("Prefix configuration exceeded its bound.")
-            child=_OwnedChild(self._spawn(self._launch,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,env={"HOME":"/var/empty","HF_HOME":"/var/empty","LANG":"C",
-                    "HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"},
-                cwd="/",start_new_session=True,close_fds=True,bufsize=0))
-            child.admit()
-            value=child.exchange(header+b"\n"+pcm,stop,deadline)
-            if self._validate:
-                self._validate()
-            _tick(deadline,stop)
-            return value
-        except BaseException as error:
-            if child is not None and child.child.returncode is None:
-                try:
-                    child.terminate()
-                except Exception:
+            try:
+                if self._poisoned:
+                    raise PrefixWorkerError("Prefix worker is no longer available.")
+                deadline=monotonic()+self._timeout
+                if self._validate:
+                    self._validate()
+                _tick(deadline,stop)
+                header=json.dumps({**self._metadata,"pcm_bytes":len(pcm)},ensure_ascii=True,separators=(",",":")).encode("ascii")
+                if len(header) > _MAX_HEADER:
+                    raise PrefixWorkerError("Prefix configuration exceeded its bound.")
+                child=_OwnedChild(self._spawn(self._launch,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,env={"HOME":"/var/empty","HF_HOME":"/var/empty","LANG":"C",
+                        "HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"},
+                    cwd="/",start_new_session=True,close_fds=True,bufsize=0))
+                child.admit()
+                stage="transport"
+                value=child.exchange(header+b"\n"+pcm,stop,deadline)
+                if self._validate:
+                    self._validate()
+                _tick(deadline,stop)
+            except BaseException as caught:
+                error=caught
+                if child is not None and child.child.returncode is None:
+                    trigger=("cancel" if isinstance(caught,_Cancelled)
+                             else "deadline" if isinstance(caught,TimeoutError)
+                             else stage)
+                    started=monotonic()
+                    try:
+                        report=child.terminate(trigger,started)
+                    except Exception as cleanup:
+                        report=child.report(trigger,started,(
+                            PrefixCleanupIssue("cleanup",_failure_category(cleanup)),
+                        ))
+            finally:
+                if child is not None:
+                    pipe_issues = child.close_pipes()
+                    if pipe_issues:
+                        report=(replace(report,issues=report.issues+pipe_issues) if report is not None
+                                else child.report("pipe_close",monotonic(),pipe_issues))
+            if report is not None:
+                if not report.verified:
                     self._poisoned=True
+                if self._cleanup_observer is not None:
+                    try:
+                        self._cleanup_observer(report)
+                    except Exception:
+                        pass  # A diagnostics consumer must not change the cleanup verdict.
+                if not report.verified:
                     raise PrefixWorkerError("Prefix worker cleanup could not be verified.") from None
+            if error is None:
+                return value
             if isinstance(error,_Cancelled):
                 return ""
             if isinstance(error,(KeyboardInterrupt,SystemExit)):
-                raise
+                raise error
             # No paths, wire bytes, recognizer text, or chained diagnostics leave the adapter.
             raise PrefixWorkerError("Local prefix decoding did not complete.") from None
         finally:
-            try:
-                if child:
-                    child.close_pipes()
-            finally:
-                self._slot.release()
+            self._slot.release()
+
 
 
 def _launcher_stamp(path):
@@ -255,7 +364,7 @@ def _validate_model(root,pins):
         lab._check(root/name,pins[name])
 
 
-def native_prefix_recognizer(model_dir, *, config_sha256, weights_sha256):
+def native_prefix_recognizer(model_dir, *, config_sha256, weights_sha256, cleanup_observer=None):
     """Potential opt-in host seam, not an admission result.
 
     The installed Python invocation may be the owning venv's link; both it and
@@ -286,7 +395,8 @@ def native_prefix_recognizer(model_dir, *, config_sha256, weights_sha256):
         validate()
         adapter=PrefixWorker([str(lab.SEATBELT),"-p",_READ_ONLY_OFFLINE_PROFILE,
                               str(launcher),"-I","-B",str(script),_WORKER_ARG],
-                             {"model":str(root),"pins":pins},validate=validate)
+                             {"model":str(root),"pins":pins},validate=validate,
+                             cleanup_observer=cleanup_observer)
     except Exception:
         raise PrefixWorkerError("Native prefix worker requires the verified offline host and a pinned local model.") from None
 
