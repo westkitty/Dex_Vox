@@ -134,6 +134,17 @@ class SignatureLibrary:
                     "takes": [dict(row) for row in rows if isinstance(row["sha256"], str)
                               and DIGEST.fullmatch(row["sha256"])]}
 
+    def preview_selected(self, character, take_id, *, expected_sha, expected_revision):
+        """Read only the exact currently selected source for a local review."""
+        character, take = _character(character), ident(take_id)
+        _digest(expected_sha)
+        _digest(expected_revision)
+        with self._revision(character) as revision, self._db() as db:
+            if revision != expected_revision:
+                raise Problem("Character settings changed. Reopen the candidate list and review again.")
+            row = self._source(db, character, take, selected=True)
+            return self._exact_wav(db, row, expected_sha), row["samples"]
+
     def register(self, character, take_id, label, *, expected_sha, expected_revision, reviewed):
         if reviewed is not True:
             raise Problem("Listen to this exact selected take and explicitly confirm the reference.")

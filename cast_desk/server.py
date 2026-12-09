@@ -19,6 +19,8 @@ from .take_metrics import measure_take
 from .spoken_check import check_scene_review_step, check_selected_take, plan_scene_review
 from .scene_package import export_package
 from .production_groups import ProductionGroups
+from .signature_performance import SignatureLibrary
+from .signature_review import SignatureReview
 from .finishing import scene_finish, save_finish
 from .script_import import preview as preview_script, create as create_script
 from .runtime import RuntimeStatus
@@ -89,6 +91,7 @@ class App:
         self.profiles=ProfileStore(studio.root)
         self.voice_integrity=VoiceIntegrityMonitor(studio)
         self.productions=ProductionGroups(studio)
+        self.signatures=SignatureReview(SignatureLibrary(studio.root, self.profiles))
         self.live=LiveDesk(LiveBackend(studio,model,whisper),self.profiles,synthetic=studio.test_voices)
         self.director = DirectorDesk(self.live)
         self.comparison = BlindComparison(self.live)
@@ -329,6 +332,8 @@ class App:
             return preview_script(a["script"])
         if path == "/api/script/create":
             return create_script(s,a["script"],a["digest"],a["operation"])
+        if path.startswith("/api/signature/"):
+            return self.signatures.routes(path.rsplit("/", 1)[-1], a)
         if path == "/api/productions/list":
             return self.productions.list()
         if path == "/api/productions/create":
@@ -509,7 +514,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(403, {"error": "Only the local app origin is allowed."})
         path = urlsplit(self.path).path
         app = self.server.app
-        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
+        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/signature-ui.js": ("signature-ui.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
         try:
             if path in static:
                 f, mime = static[path]

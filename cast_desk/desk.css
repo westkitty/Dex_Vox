@@ -183,3 +183,9 @@ label :is(select,input:not([type="checkbox"]),textarea){min-inline-size:0}
 #comparisonReplies p{color:var(--ink);white-space:pre-wrap}
 #comparisonChoice,#comparisonClear{margin-block-start:.65rem}
 @media(max-width:600px){#comparisonReplies{grid-template-columns:1fr}}
+
+/* Keep an imported scene and line readable in the reference picker on phones. */
+@media (max-width: 560px) {
+  #signatureReferences .bar > label { display: grid; flex: 1 1 100%; gap: .35rem; min-width: 0; }
+  #signatureReferences .bar select { min-width: 0; max-width: 100%; }
+}

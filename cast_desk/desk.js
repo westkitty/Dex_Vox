@@ -530,6 +530,9 @@ function focusWorkspace(){
 }
 $(".skip").addEventListener("click",e=>{e.preventDefault();focusWorkspace();});
 $("#sceneTab").onclick=()=>{tab(false);focusWorkspace();if(current?.id)loadInterrupted(current.id).catch(err);};$("#talkTab").onclick=()=>tab(true);
+function currentSceneForSignatures(){
+  return current?.lines.find(l=>l.takes.some(t=>t.id===l.active&&t.source==="User-imported WAV"&&t.playable))?.speaker;
+}
 function stopAudio(){
   $("#listenDock").hidden=true;player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";
   if(talkBlob){URL.revokeObjectURL(talkBlob);talkBlob=null;}
