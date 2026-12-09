@@ -189,6 +189,7 @@ jobs:
             sleep .2
           done
           DEX_TEST_URL=http://127.0.0.1:4510/ node tests/canon_review_browser.cjs
+          node tests/canon_advisory_browser.cjs
       - name: Verify the exact finished mix and immutable source audio
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"

@@ -36,3 +36,8 @@ The Parakeet adapter is a user-selected local executable or wrapper, not the Dex
 - Compare bilingual WER, exact critical-term hits, p50/p95 and real-time factor. Keep the current choice if the challenger doesn't improve the relevant mistakes at acceptable latency.
 - First invocation timing is isolated by default. The Parakeet process timing includes its invocation on every clip; a wrapper connected to an already running local recognizer measures a different path from one that reloads weights each time. Timing is audio-to-text adapter elapsed time, not mic-to-audible-reply latency.
 - Do not commit the private corpus, recording, transcript, or local result. The emitted report has counts, timings, and supplied opaque clip IDs only. The automated tests cover scoring and all three adapter boundaries with local fixtures; they are not hardware or model quality evidence.
+
+
+## Paired check for Live Talk spelling hints
+
+This separate local check compares the exact same clips with spelling hints off and on through the same installed MLX recognizer. Prepare an owner-approved corpus containing both target names and ordinary speech, then use `python3 -m scripts.asr_vocabulary_bench --help` from the existing recognizer environment. Pass pinned digests for the approved corpus, each clip and the existing model files. The worker cannot download a model or change an app preference. Output reports aggregate recognition and timing only; no audio, reference words, or recognized text is printed. A synthetic run verifies the evaluator, not the quality of the installed model.

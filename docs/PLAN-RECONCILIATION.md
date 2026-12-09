@@ -7,7 +7,7 @@ This is a measured baseline against the 80-item Dex Vox Master Implementation an
 - Audited exact `ba247919c25a43cd7b6331d1ba2de1ed319dd89c`. GitHub main, the clean MacBook checkout, the Big Mac serving checkout, the launcher build marker and the served browser asset agreed. Inventory found one installed Brave-based Dex Vox app and one matching persistent Dock entry. Hosted [regression 48277450033](https://github.com/westkitty/Dex_Vox/actions/runs/48277450033) passed.
 - Independently reran 408 Python tests and five Chromium journeys: Start/Resume recovery, ordinary keyboard controls, session privacy, both explicitly reviewed translation directions, and vocabulary hints with review before generation. Browser audio inputs were isolated fixtures, not the owner's microphone. The source detector for the validated release returned no findings; this is not a new VoiceOver or native Brave visual acceptance run.
 - On the live release, one explicit local **text-only, no-history** session returned a reply from the real paired engine, closed its token, and returned all release-occupancy counts to zero. No microphone or voice output. The complete probe took roughly 23 seconds including startup and cleanup. Do not interpret that single text measurement as first-token, first-audio or acoustic p50/p95.
-- The live voice-readiness check accepted the existing Tiger binding. No voice was replaced, synthesized or approved during the audit. DexGPT's own speaking voice is unassigned; text still works. Only a manually made and approved voice should be promoted.
+- The live voice-readiness check ran without replacing, synthesizing or approving a voice. Installation-specific binding results are reported privately. Text still works without a bound voice.
 
 ## What the earlier count hid
 
@@ -22,3 +22,9 @@ This is a measured baseline against the 80-item Dex Vox Master Implementation an
 | Vocabulary (70) and physical gates | Exact vocabulary-selection and manual review path; limited native file-fed recognition evidence | Paired accuracy evidence for ordinary speech and critical names; physical headset, echo, latency and listening gates |
 
 A metadata “ready” result is not voice likeness. A synthetic or file-fed browser test is not a physical microphone check. Follow [voice release checks](../VOICE-RELEASE.md) for actual headset and echo verification and the 30-minute performance gate. Leave features off rather than enable an unproven experiment for the sake of the tally.
+
+
+## Improvements following that baseline
+
+- The explicit private canon advisory adds possible-conflict/uncertain flags using the installed paired-host model. The literal checklist remains separate and offline. Neither path approves canon. Synthetic fixtures cover request boundaries, ordered findings, refused malformed replies and stale-result clearing; real-model quality remains an owner review item.
+- The vocabulary evaluation script compares the same approved audio and exact installed recognition model with spelling hints off and on, including ordinary speech and unintended hint insertions. It reports aggregate measures only and does not choose a winning setting. See [ASR comparison](../ASR-COMPARISON.md).
