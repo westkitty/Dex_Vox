@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **33 verified**, **38 implemented with acceptance still open**, **9 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **33 verified**, **39 implemented with acceptance still open**, **8 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -80,7 +80,7 @@ Current source tally: **33 verified**, **38 implemented with acceptance still op
 | 71 | Optional speaker diarization | pending | WhisperLiveKit; test accuracy/resource cost; explicit consent and opt-in |
 | 72 | Concurrent ordered sentence synthesis | implemented | Isolated scheduler proves actual overlap, bounded lookahead, ordered audio, stale cancellation and earlier-sentence failure semantics. Not enabled; live backend serializes TTS and still needs approved-engine concurrency and playback proof. |
 | 73 | Punctuation-aware segmentation | implemented | Stable phrase boundaries with abbreviations, versions, quotes and names; text bypasses the five-chunk speech cap. Fixture proof only; no timing claim. |
-| 74 | Adaptive playback buffering | pending | RealtimeTTS; measure gaps, latency and cancellation |
+| 74 | Adaptive playback buffering | implemented | Deterministic lab models jitter, drain and stale cancellation: adaptive removed a 50 ms gap in one repeated-jitter trace but added 50 ms startup and broke the 2 s target in another. Live fixed scheduler still unchanged; hardware proof open. |
 | 75 | Data-driven character registry | verified | Versioned checked-in public metadata preserves all five stable built-in identities and order. Rejects malformed metadata; exact approved voice binding remains separate. |
 | 76 | Shared engine lifecycle | pending | Open-LLM-VTuber; avoid duplicate model loading, isolated session state |
 | 77 | Service capability manifests | implemented | Versioned passive manifest and explicit ASR capability. |
