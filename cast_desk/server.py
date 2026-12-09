@@ -37,6 +37,7 @@ from .local_model import configured_name
 from .studio import Studio, Problem, cast_list, ident, load_cast, MAX_WAV
 from .voice_integrity import VoiceIntegrityMonitor
 from .text_translation import TRANSLATION_BODY_LIMIT, TextTranslation
+from .spoken_translation import SPOKEN_BODY_LIMIT, SpokenTranslation
 
 HERE = Path(__file__).resolve().parent
 WIDGET = "ui://widget/dex-vox-cast-v1.html"
@@ -110,6 +111,7 @@ class App:
         self.talking = threading.Lock()
         self.translation=TextTranslation(self.live,self.talking,
                                          lambda: self.director.busy() or self.comparison.busy())
+        self.spoken_translation=SpokenTranslation(self.live,self.translation)
         studio.recover()
         self.worker_thread=threading.Thread(target=self.worker,daemon=True)
         self.runtime = RuntimeStatus(self, HERE.parent)
@@ -119,6 +121,7 @@ class App:
     def close(self):
         self.stop.set()
         self.wake.set()
+        self.spoken_translation.close()
         self.translation.close()
         self.director.shutdown()
         self.comparison.shutdown()
@@ -204,6 +207,12 @@ class App:
 
     def routes(self, path, a):
         s = self.studio
+        if path.startswith("/api/spoken-translation/"):
+            operation=path.removeprefix("/api/spoken-translation/")
+            if operation=="prepare":return self.spoken_translation.prepare(a)
+            if operation=="cancel":return self.spoken_translation.cancel(a)
+            if operation in ("asr","translate","render"):return self.spoken_translation.step(operation,a)
+            raise Problem("Unknown spoken translation action.")
         if path == "/api/translate-text":
             return self.translation.translate(a)
         if path == "/api/translate-text/cancel":
@@ -599,9 +608,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(403, {"error": "Only the local app origin is allowed."})
         path = urlsplit(self.path).path
         app = self.server.app
-        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/translation.js": ("translation.js", "text/javascript"), "/live-caption-preview.js": ("live-caption-preview.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/signature-ui.js": ("signature-ui.js", "text/javascript"), "/canon-review.js": ("canon-review.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
+        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/translation.js": ("translation.js", "text/javascript"), "/live-caption-preview.js": ("live-caption-preview.js", "text/javascript"), "/spoken-translation.js": ("spoken-translation.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/signature-ui.js": ("signature-ui.js", "text/javascript"), "/canon-review.js": ("canon-review.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
         try:
-            if path in ("/translation.js", "/live-caption-preview.js") and not (HERE / static[path][0]).is_file():
+            if path in ("/translation.js", "/live-caption-preview.js", "/spoken-translation.js") and not (HERE / static[path][0]).is_file():
                 return self.json(404, {"error": "Not found."})
             if path in static:
                 f, mime = static[path]
@@ -702,6 +711,8 @@ class Handler(BaseHTTPRequestHandler):
             limit = MAX_WAV * 4 // 3 + 2048 if path == "/api/import" else 2_668_000 if path == "/api/transcribe" else MAX_MIC*4//3+2048 if path == "/api/live/utterance" else 110_000 if path in ("/api/script/preview","/api/script/create") else 49152 if path in ("/api/profile/preview-portable-settings","/api/profile/apply-portable-settings") else 16000
             if path in ("/api/translate-text", "/api/translate-text/cancel"):
                 limit = TRANSLATION_BODY_LIMIT
+            if path=="/api/spoken-translation/asr":
+                limit=SPOKEN_BODY_LIMIT
             if not 0 < n <= limit:
                 return self.json(413, {"error": "Request too large or empty."})
             request = json.loads(self.rfile.read(n))
