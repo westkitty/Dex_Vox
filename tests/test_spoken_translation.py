@@ -124,6 +124,25 @@ class SpokenTranslationTests(unittest.TestCase):
         self.post("render",{"request_id":prepared["request_id"],"text":"Español aprobado."},status=409)
         self.synthesize.assert_not_called()
 
+    def test_active_spoken_turn_prevents_rollout_between_calls(self):
+        def occupancy():
+            connection=HTTPConnection("127.0.0.1",self.port,timeout=4)
+            try:
+                connection.request("POST","/api/release-occupancy","{}",
+                    {"Content-Type":"application/json","X-Dex-Vox":"desk"})
+                response=connection.getresponse()
+                self.assertEqual(response.status,200)
+                return json.loads(response.read())["open_sessions"]
+            finally:
+                connection.close()
+        self.assertEqual(occupancy(),0)
+        prepared=self.prepare()
+        self.assertEqual(occupancy(),1)
+        self.audio(prepared)
+        self.assertEqual(occupancy(),1)
+        self.post("cancel",{"request_id":prepared["request_id"]})
+        self.assertEqual(occupancy(),0)
+
     def test_cancellation_withholds_late_asr_and_never_continues_to_translation(self):
         entered,release=Event(),Event()
         def blocked(_pcm,_pin,_source,_stop):

@@ -125,6 +125,8 @@ class ForegroundReleaseOccupancyTests(unittest.TestCase):
         app.live = Mock()
         app.director = Mock()
         app.comparison = Mock()
+        app.spoken_translation = Mock()
+        app.spoken_translation.busy.return_value = False
 
         def live_counts():
             return {"open_sessions": 0, "model_preparations": 0, "pronunciation_rehearsals": 0}

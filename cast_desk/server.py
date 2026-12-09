@@ -130,7 +130,7 @@ class App:
         self.worker_thread.join(timeout=2)
 
     def foreground_busy(self):
-        return self.talking.locked() or self.director.busy() or self.comparison.busy() or any(self.live.release_occupancy().values())
+        return self.talking.locked() or self.director.busy() or self.comparison.busy() or self.spoken_translation.busy() or any(self.live.release_occupancy().values())
 
     def render_status(self, job):
         row=self.studio.status(job)
@@ -222,7 +222,7 @@ class App:
             # Director/comparison can be between one-shot LiveDesk sessions.
             # Preserve the release protocol's exact keys but never report idle
             # during admission, cancellation drain, or a legacy spoken turn.
-            if self.talking.locked() or self.director.busy() or self.comparison.busy():
+            if self.talking.locked() or self.director.busy() or self.comparison.busy() or self.spoken_translation.busy():
                 occupancy["open_sessions"] = max(1, occupancy["open_sessions"])
             return occupancy
         if path.startswith("/api/comparison/"):

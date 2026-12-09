@@ -36,7 +36,11 @@ PY
 export DEX_TEST_URL="http://127.0.0.1:$port"
 export MIC_FIXTURE="$work/fake-input.wav"
 
-PYTHONPATH=".:tests" python3 tests/live_fixture_server.py "$port" >"$work/fixture.log" 2>&1 &
+fixture=tests/live_fixture_server.py
+if [[ "${DEX_SPOKEN_REAL_PROTOCOL:-0}" == 1 ]]; then
+    fixture=tests/spoken_translation_fixture.py
+fi
+PYTHONPATH=".:tests" python3 "$fixture" "$port" >"$work/fixture.log" 2>&1 &
 pid=$!
 ready=0
 for ((i=0;i<200;i++)); do

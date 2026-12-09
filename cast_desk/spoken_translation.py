@@ -122,6 +122,10 @@ class SpokenTranslation:
         self._closed=False
         self._cancelled=deque(maxlen=32)
 
+    def busy(self):
+        with self._lock:
+            return self._busy or bool(self._turn and monotonic() < self._turn.expires)
+
     def close(self):
         with self._lock:
             self._closed=True
