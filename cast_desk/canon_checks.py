@@ -43,6 +43,7 @@ def review(contract: object, reply: object) -> dict:
         return indexes[phrase]
 
     findings = []
+    checked = 0
     for idx, rule in enumerate(rules, 1):
         if not isinstance(rule, dict) or set(rule) - {"kind", "phrases", "when"}:
             raise ValueError(f"Invalid canon rule {idx}.")
@@ -58,11 +59,12 @@ def review(contract: object, reply: object) -> dict:
             raise ValueError(f"Duplicate phrase in canon rule {idx}.")
         if gate and not has(gate):
             continue
+        checked += 1
         matches = sum(map(has, needles))
         if kind == "require" and matches != len(needles):
             findings.append({"rule": idx, "finding": "required_phrase_missing", "count": len(needles) - matches})
         elif matches and kind in ("avoid", "review"):
             findings.append({"rule": idx, "finding": "avoided_phrase_found" if kind == "avoid" else "human_review", "count": matches})
-    return {"version": 1, "rules_checked": len(rules), "findings": findings,
+    return {"version": 1, "rules_total": len(rules), "rules_checked": checked, "findings": findings,
             "verdict": "human_review_needed" if findings else "no_literal_flags",
             "semantic_verdict": "not_assessed"}

@@ -23,6 +23,7 @@ class CanonChecksTest(unittest.TestCase):
             {"rule": 2, "finding": "avoided_phrase_found", "count": 1},
             {"rule": 3, "finding": "human_review", "count": 1},
         ])
+        self.assertEqual((result["rules_total"], result["rules_checked"]), (4, 3))
         self.assertEqual(result["semantic_verdict"], "not_assessed")
         self.assertNotIn("beacon", json.dumps(result).lower())
 
