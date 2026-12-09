@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **37 verified**, **40 implemented with acceptance still open**, **3 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **38 verified**, **39 implemented with acceptance still open**, **3 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -11,7 +11,7 @@ Current source tally: **37 verified**, **40 implemented with acceptance still op
 | U02 | Character-specific typography, geometry and accents | verified | All five built-in cast members have distinct chamber geometry and name accents. Chromium verifies narrow/desktop contrast, Migraine Mode, reduced motion, and no mic side effects. |
 | U03 | Real microphone RMS meter, reuse existing calculation | implemented | live.js reuses existing RMS and updates the meter at most 10 Hz; physical clipping test pending. |
 | U04 | Immersive conversation mode | implemented | Focus mode keeps mic status, Start, Interrupt and End; desktop/narrow fixture proves keyboard exit and immediate active/pending track release. Physical microphone remains unverified. |
-| U05 | Sticky Interrupt/End transport | implemented | Sticky active transport in index.html and desk.css. |
+| U05 | Sticky Interrupt/End transport | verified | Actual 1280×760 and 320×300 Chromium smoke exercises pending speech, playback, scroll, resize, keyboard and pointer. Removing sticky positioning fails the test. Physical microphone not certified. |
 | U06 | Compact workspace navigation | verified | Named workspaces with active marker in a 57 px desktop and 100 px narrow mast. Keyboard, reflow and automatic synthetic mic release on navigation verified. |
 | U07 | Explicit conversation phases | implemented | Live status and SVG share one existing transport state. |
 | U08 | Service connection/readiness indicator | verified | Chromium at 390/1280 px checks passive startup, delayed response, stale refresh suppression, unavailable service, reconnect and retry. This is a service readout, not a physical mic or model quality test. |
