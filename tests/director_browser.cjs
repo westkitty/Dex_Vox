@@ -25,7 +25,7 @@ function bounded(promise,message){
       await page.route("**/director.js",route=>route.fulfill({
         contentType:"text/javascript",path:path.join(__dirname,"../cast_desk/director.js"),
       }));
-      let stage="ready",completed=0,round="fixture-round",limit=2,order=[],result=null,attempts=0,pollRelease,pollHeld;
+      let stage="ready",completed=0,round="fixture-round",limit=2,order=[],result=null,attempts=0,pollRelease,pollHeld,cancelGate;
       const names={mabel:"Mabel",codec:"Codec",projector:"Projector Narrator"};
       await page.route("**/api/director/*",async route=>{
         const action=new URL(route.request().url()).pathname.split("/").at(-1),args=route.request().postDataJSON();
@@ -37,7 +37,7 @@ function bounded(promise,message){
           if(action==="turn"){assert.equal(args.speaker,order[completed%order.length]);stage="thinking";attempts++;}
           if(action==="pause")stage="paused";
           if(action==="resume")stage="ready";
-          if(action==="cancel")stage="cancelled";
+          if(action==="cancel"){stage="cancelled";if(cancelGate)await cancelGate;}
           if(action==="poll"&&stage==="thinking"){
             if(attempts===1){
               await new Promise(resolve=>{pollRelease=resolve;pollHeld?.();});
@@ -113,11 +113,16 @@ function bounded(promise,message){
       assert(await send.isHidden());
       await page.locator("#directorDiscard").press("Enter");
       assert(await page.locator("#directorReply").isHidden());
+      let releaseCancel;
+      cancelGate=new Promise(resolve=>{releaseCancel=resolve;});
       const cancellation=page.waitForRequest(r=>r.url().endsWith("/api/director/cancel"));
       await page.locator("#directorEnd").press("Enter");
       await cancellation;
       assert.equal(await page.locator("#directorEdit").inputValue(),"");
       await page.waitForFunction(()=>document.activeElement===document.querySelector("#directorMode summary"));
+      assert(await setup.isDisabled(),"New rounds are locked until the host acknowledges cancellation");
+      releaseCancel();cancelGate=null;
+      await page.waitForFunction(()=>!document.getElementById("directorStart").disabled);
       if(name==="desktop"){
         await page.locator("#directorFirst").selectOption("codec");
         await page.locator("#directorSecond").selectOption("mabel");
