@@ -166,13 +166,11 @@ class DockLauncherTests(unittest.TestCase):
             self.executable(self.system_brave, '#!/bin/bash\nexit 0\n')
             self.write_resource("server-build", "not-a-release")
             self.assert_rejected((), 1, "no valid release identity")
-            run, events = self.launch_once("--check")
-            self.assertEqual(run.returncode, 1, run)
-            self.assertEqual(run.stdout, "")
-            # At present check mode is parsed after release-identity validation,
-            # so this early failure may use AppleScript instead of stderr.
-            self.assertFalse(any(item.startswith(("brave|", "ssh|")) for item in events), events)
-            self.assertIn("no valid release identity", run.stderr + "\n".join(events))
+            self.assert_rejected(("--check",), 1, "no valid release identity")
+            (self.resources / "server-build").write_bytes(BUILD.encode()+b"\x00\n")
+            for flags in ((), ("--check",)):
+                with self.subTest(reason="binary release identity", flags=flags):
+                    self.assert_rejected(flags, 1, "no valid release identity")
             self.assertEqual(requests, [])
 
     def test_missing_host_resource_or_no_saved_host_never_launches(self):
@@ -182,13 +180,26 @@ class DockLauncherTests(unittest.TestCase):
             for flags in ((), ("--check",)):
                 with self.subTest(flags=flags):
                     self.assert_rejected(flags, 1, "local Dex Vox service is not running")
-            (self.resources / "ssh-host").unlink()
+    def test_missing_resources_self_diagnose_before_network_or_app(self):
+        with health_service((200, HEALTH)) as (port, requests):
+            self.write_resource("port", port)
+            for name, diagnostic in (
+                ("server-build", "no valid release identity"),
+                ("port", "no valid service port"),
+                ("ssh-host", "missing its saved connection settings"),
+            ):
+                resource = self.resources / name
+                saved = resource.read_bytes()
+                resource.unlink()
+                for flags in ((), ("--check",)):
+                    with self.subTest(resource=name, flags=flags):
+                        self.assert_rejected(flags, 1, diagnostic)
+                resource.write_bytes(saved)
+            self.resources.rename(self.resources.with_name("MissingResources"))
             for flags in ((), ("--check",)):
-                with self.subTest(reason="missing resource", flags=flags):
-                    run, events = self.launch_once(*flags)
-                    self.assertNotEqual(run.returncode, 0, run)
-                    self.assertEqual(events, [])
-                    self.assertEqual(run.stdout, "")
+                with self.subTest(reason="missing Resources directory", flags=flags):
+                    self.assert_rejected(flags, 1, "missing its settings folder")
+            self.assertEqual(requests, [])
 
     def test_inert_http_peer_times_out_without_opening_app(self):
         with socket.socket() as listener:
@@ -218,11 +229,19 @@ class DockLauncherTests(unittest.TestCase):
                 peer.join(timeout=8)
 
     def test_invalid_port_cannot_launch(self):
-        for invalid in ("not-a-port", 65536):
-            self.write_resource("port", invalid)
+        with health_service((200, HEALTH)) as (port, requests):
+            self.write_resource("ssh-host", "valid-alias")
+            for invalid in ("not-a-port", 0, 65536, f"{port}/", f"{port}\n{port}"):
+                self.write_resource("port", invalid)
+                for flags in ((), ("--check",)):
+                    with self.subTest(invalid=invalid, flags=flags):
+                        self.assert_rejected(flags, 1, "no valid service port")
+            self.write_resource("port", port)
+            self.write_resource("ssh-host", "invalid metadata with spaces")
             for flags in ((), ("--check",)):
-                with self.subTest(invalid=invalid, flags=flags):
-                    self.assert_rejected(flags, 1, "local Dex Vox service is not running")
+                with self.subTest(reason="malformed saved host", flags=flags):
+                    self.assert_rejected(flags, 1, "no valid saved connection alias")
+            self.assertEqual(requests, [])
 
     def test_saved_forward_requires_verified_health_before_success(self):
         self.write_resource("ssh-host", "fixture.invalid")
