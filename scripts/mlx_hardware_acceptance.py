@@ -39,8 +39,11 @@ else:
 FIXTURE = "A blue folder is beside the window. Please close the side door after the rain stops."
 FIXTURES = {
     "en": FIXTURE,
-    "es": "El tren sale a las seis de la tarde. No olvides el paraguas azul junto a la puerta.",
+    "es": "Esto parece tener sentido, ya que en la Tierra no se percibe su movimiento, ¿cierto?",
 }
+# Google FLEURS es_419 test utterance 7285658688146080595; CC BY 4.0.
+# Exact repackaged PCM from podscripter-project/test-fixtures, 6e1c1ec; see docs.
+FIXTURE_AUDIO_SHA256 = {"es": "9dc159a02ad706936a0af3a69f78a5afb37686e27e8e05ceecdabcd8e31185e2"}
 PINNED_MLX_WHISPER = "0.4.3"
 SEATBELT = Path("/usr/bin/sandbox-exec")
 OFFLINE_PROFILE = "(version 1) (allow default) (deny network*)"
@@ -331,6 +334,8 @@ def run_lab(args):
     language = args.fixture_language
     if type(language) is not str or language not in FIXTURES:
         raise LabError("Use the pinned English or Spanish speech fixture.")
+    if language in FIXTURE_AUDIO_SHA256 and args.wav_sha256 != FIXTURE_AUDIO_SHA256[language]:
+        raise LabError("The Spanish benchmark requires the exact published fixture WAV.")
     root = authorize_model_shape(args.model_dir)
     wav = _absolute(args.wav)
     request = {

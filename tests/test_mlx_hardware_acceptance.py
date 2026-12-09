@@ -51,7 +51,7 @@ class HardwareLabBoundaries(unittest.TestCase):
         spanish = lab.FIXTURES["es"]
         shots = list(lab.compare_fixture(pcm, lambda _: spanish, language="es"))
         self.assertEqual(shots[-1]["errors"], 0)
-        self.assertEqual(shots[-1]["reference_words"], 18)
+        self.assertEqual(shots[-1]["reference_words"], 15)
         self.assertNotIn(spanish, str(shots))
         self.assertGreater(list(lab.compare_fixture(pcm, lambda _: lab.FIXTURE,
                                                    language="es"))[-1]["errors"], 0)
@@ -62,6 +62,14 @@ class HardwareLabBoundaries(unittest.TestCase):
                 [sys.executable, "-I", "-B", "scripts/mlx_hardware_acceptance.py",
                  "--fixture-language", language, "--fixture-text"], text=True).strip()
             self.assertEqual(value, lab.FIXTURES[language])
+
+    def test_spanish_hash_cannot_select_arbitrary_audio(self):
+        from types import SimpleNamespace
+        with patch.object(lab, "_require_seatbelt"), patch.object(lab, "authorize_model_shape") as model:
+            args = SimpleNamespace(fixture_language="es", wav_sha256="0" * 64)
+            with self.assertRaisesRegex(lab.LabError, "exact published fixture"):
+                lab.run_lab(args)
+            model.assert_not_called()
 
     def test_bad_wavs_fail_by_format_time_or_silence(self):
         for raw in (b"not a wave", pcm_wav(rate=24000), pcm_wav(seconds=1), pcm_wav(sample=b"\0\0")):
