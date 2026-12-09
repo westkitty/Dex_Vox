@@ -57,9 +57,10 @@ function bounded(promise,message){
       await page.locator("#talkView").waitFor();
       const summary=page.locator("#directorMode > summary"),setup=page.locator("#directorStart"),status=page.locator("#directorStatus");
       const startText=page.locator("#openLiveText"),send=page.locator("#directorSend"),prompt=page.locator("#directorPrompt");
+      await summary.press("Enter");
       await startText.press("Enter");
       await page.getByText("Text only. Microphone and voice playback are off.",{exact:true}).waitFor();
-      await summary.press("Enter");
+      assert(await summary.isHidden(),"the active call only shows its own tools");
       assert(await setup.isDisabled(),"Director cannot start while a text chat is active");
       assert.deepEqual(calls,[]);
       let releaseTextClose;
