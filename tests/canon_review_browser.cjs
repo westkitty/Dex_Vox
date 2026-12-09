@@ -50,6 +50,10 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await run.press("Enter");
       await page.getByText("1 of 2 rules applied. No literal flags. Meaning and canon fidelity were not assessed.",
         {exact:true}).waitFor();
+      await contract.fill(JSON.stringify({version:1,rules:[{kind:"require",phrases:["later"],when:"unrelated cue"}]}));
+      await run.press("Enter");
+      await page.getByText("0 of 1 rules applied. No applicable rules. Meaning and canon fidelity were not assessed.",
+        {exact:true}).waitFor();
       await page.getByRole("button",{name:"Clear draft and checklist",exact:true}).press("Enter");
       assert.equal(await draft.inputValue(),"");
       assert.equal(await contract.inputValue(),"");

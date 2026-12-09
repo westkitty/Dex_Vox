@@ -62,6 +62,7 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
 
     await page.getByText("Timeline and captions",{exact:true}).click();
     const finishPath=async id=>page.locator("#"+id).getAttribute("href");
+    if(process.env.EVIDENCE_DIR)await page.locator("#sceneTiming").screenshot({path:process.env.EVIDENCE_DIR+"/finish-"+(process.env.FINISH_WIDTH||390)+".png"});
     const rendered=await showBytes(await finishPath("finishedWav"));
     const raw=new Int16Array(rendered.buffer,rendered.byteOffset+44,rendered.readUInt32LE(40)/2);
     assert.equal(raw.length,12528);

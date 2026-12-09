@@ -174,6 +174,22 @@ jobs:
             sleep .2
           done
           DEX_TEST_URL=http://127.0.0.1:4510/ node tests/canon_review_browser.cjs
+      - name: Verify the exact finished mix and immutable source audio
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
+          export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
+          for width in 390 1280; do
+            (
+              PYTHONPATH=. python3 tests/timeline_fixture.py 4516 &
+              pid=$!
+              trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+              for attempt in $(seq 1 25); do
+                curl -fsS http://127.0.0.1:4516/api/health >/dev/null && break
+                sleep .2
+              done
+              DEX_TEST_URL=http://127.0.0.1:4516 FINISH_WIDTH="$width" node tests/finishing_browser.cjs
+            )
+          done
       - name: Verify nondestructive scene edits, timeline, and caption exports
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"

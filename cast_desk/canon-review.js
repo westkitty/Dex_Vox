@@ -139,7 +139,8 @@ if(typeof document!=="undefined")(()=>{
     catch(error){status.textContent=error.message;return;}
     const flagged=review.findings.length;
     status.textContent=review.rules_checked+" of "+review.rules_total+" rules applied. "+
-      (flagged?flagged+(flagged===1?" rule flagged. ":" rules flagged. "):"No literal flags. ")+
+      (!review.rules_checked?"No applicable rules. ":flagged
+        ?flagged+(flagged===1?" rule flagged. ":" rules flagged. "):"No literal flags. ")+
       "Meaning and canon fidelity were not assessed.";
     const reasons={required_phrase_missing:"required phrases missing",avoided_phrase_found:"avoid phrases found",human_review:"phrases for human review"};
     for(const row of review.findings){
