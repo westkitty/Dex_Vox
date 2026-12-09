@@ -18,6 +18,8 @@ with tempfile.TemporaryDirectory() as home:
     if os.environ.get("DEX_WORDING_TEST"):
         def recognize(raw, model):
             assert model == "fixture-only-msa"
+            if raw == canonical_wav(b"\x01\x01"*2401):
+                return "Original fixture wording."
             if raw == canonical_wav(b"\x01\x01"*4801):
                 return "Selected selected."
             if raw == canonical_wav(b"\x02\x02"*4799):

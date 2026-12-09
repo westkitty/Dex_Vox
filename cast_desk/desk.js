@@ -38,6 +38,7 @@ async function loadScenes(sid){
   $("#scenes").disabled=!haveScenes;
   if(!haveScenes){
     resetSceneWording();
+    clearTakeWordingChecks();
     if(/^\/(?:mix|finished)\//.test(player.getAttribute("src")||""))stopAudio();
     current=null;
     $("#sheet").hidden=$("#lineEntry").hidden=true;
@@ -60,6 +61,7 @@ async function show(id=current?.id){
   $("#scenes").value=id;$("#sceneName").textContent=s.title;
   const ready=s.lines.filter(l=>l.ready).length;
   $("#time").textContent=ready+" / "+s.lines.length+" ready · "+(ready===s.lines.length&&ready?sec(s.samples)+" total":(s.lines.length-ready)+" missing");
+  clearTakeWordingChecks();
   $("#lines").replaceChildren(...s.lines.map(line));
   $("#undoSceneEdit").hidden=!s.can_undo;
   const ok=s.timing.complete;
@@ -244,6 +246,7 @@ function line(l){
   const input=node("textarea");input.value=draft?.text?.value??l.text;input.maxLength=700;input.setAttribute("aria-label","Dialogue for line "+(l.ord+1));
   const selected=l.takes.find(t=>t.id===l.active&&t.playable);
   const measurement=selected?takeCheck(selected,current.id):null;
+  const wording=selected?checkWording(l,selected,current.id,current.edit_revision):null;
   const info=node("p",sec(l.start_sample)+" start · "+(selected?sec(selected.n)+" · "+selected.source+" · SHA "+selected.sha.slice(0,12):(l.active?"This take cannot play. Import a WAV or render a replacement with an approved voice.":"No take yet. Import a WAV or render with an approved voice.")));
   info.className="line-meta";wrap.append(input,info);
   const row=node("div");row.className="actions";wrap.append(row);
@@ -266,11 +269,13 @@ function line(l){
     sel.onchange=async()=>{
       if(busy){sel.value=l.active;return;}
       measurement?.clearForSelection("Changing the selected take…");
+      wording?.clearForSelection("Changing the selected take…");
       try{
         await request("/api/select",{line_id:l.id,take_id:sel.value});
         await show();notice("Previous take restored.");
       }catch(e){
         measurement?.clearForSelection("Refresh the scene before measuring this selection.");
+        wording?.clearForSelection("Refresh the scene before checking this selection.");
         err(e);
       }
     };row.append(sel);
@@ -328,7 +333,7 @@ function line(l){
   editButton("Duplicate script only","duplicate",current.lines.length>=24);
   editButton("Remove from scene","remove");
   wrap.append(edits);
-  if(selected)wrap.append(measurement.panel,checkWording(l,selected,current.id,current.edit_revision),finishingControls(l,selected));
+  if(selected)wrap.append(measurement.panel,wording.panel,finishingControls(l,selected));
   if(draft)edits.open=true;
   syncDraft();
   return wrap;
@@ -388,18 +393,43 @@ function takeCheck(take,scene){
   panel.append(check,status,result,notes);
   return {panel,clearForSelection};
 }
+const takeWordingChecks=new WeakMap();
+function clearTakeWordingChecks(){
+  for(const panel of $("#lines").querySelectorAll(".take-wording"))takeWordingChecks.get(panel)?.();
+}
 function checkWording(line,take,scene,revision){
-  const panel=node("details");panel.className="secondary";
-  const status=node("p","Checks up to 20 seconds on the local host. Listen before deciding; recognition can be wrong.");
+  const panel=node("details");panel.className="secondary take-wording";
+  const summary=node("summary","Check recorded wording");
+  const neutral="Checks saved audio up to 20 seconds on the local host. Listen before deciding; recognition can be wrong.";
+  const status=node("p",neutral);
   status.className="hint";status.setAttribute("role","status");
   const findings=node("div");findings.hidden=true;
   const run=node("button","Check this take’s wording");run.type="button";
+  let active=null, selectionMessage="";
+  const inScope=()=>panel.isConnected&&panel.open&&!$("#sceneView").hidden&&!selectionMessage&&
+    $("#scenes").value===scene&&current?.id===scene&&current?.edit_revision===revision;
+  function reset(){
+    active?.abort();active=null;
+    findings.replaceChildren();findings.hidden=true;
+    status.textContent=selectionMessage||neutral;
+    run.disabled=!!selectionMessage;
+  }
+  function clearForSelection(message){selectionMessage=message;reset();}
+  takeWordingChecks.set(panel,reset);
+  // Native toggle events can coalesce closing and reopening. Retire the
+  // receipt on the closing keyboard/click activation rather than waiting.
+  summary.addEventListener("click",()=>{if(panel.open)reset();});
+  panel.addEventListener("toggle",()=>{if(!panel.open)reset();});
   run.onclick=async()=>{
+    if(active||!inScope())return;
+    const controller=active=new AbortController();
+    const valid=()=>active===controller&&inScope();
     run.disabled=true;findings.replaceChildren();findings.hidden=true;
-    status.textContent="Listening to the selected take with local speech recognition…";
+    status.textContent="Comparing the selected take with local speech recognition…";
     try{
-      const r=await request("/api/take/check-wording",{scene_id:scene,line_id:line.id,take_id:take.id,sha256:take.sha,revision},AbortSignal.timeout(65000));
-      if(!panel.isConnected)return;
+      const signal=AbortSignal.any([controller.signal,AbortSignal.timeout(65000)]);
+      const r=await request("/api/take/check-wording",{scene_id:scene,line_id:line.id,take_id:take.id,sha256:take.sha,revision},signal);
+      if(!valid())return;
       if(r.schema!==1||r.take_id!==take.id||r.sha256!==take.sha)throw Error("The selected take could not be confirmed.");
       findings.append(node("p","Script: "+r.script_text),node("p","Recognized: "+(r.heard_text||"No reliable wording returned.")));
       if(r.changes.length){
@@ -412,10 +442,11 @@ function checkWording(line,take,scene,revision){
         ?"No word differences flagged. Listen before approving the take."
         :r.status==="inconclusive"?"Recognition could not confirm the wording. Listen to the take."
         :"Review the flagged wording against the audio. Nothing was edited.";
-    }catch(error){if(panel.isConnected)status.textContent=error.message;}
-    finally{run.disabled=false;}
+    }catch(error){if(valid())status.textContent=error.message;}
+    finally{if(active===controller){active=null;run.disabled=!!selectionMessage;}}
   };
-  panel.append(node("summary","Check recorded wording"),run,status,findings);return panel;
+  panel.append(summary,run,status,findings);
+  return {panel,clearForSelection};
 }
 const sceneWording=$("#sceneWording"), wordingStatus=$("#sceneWordingStatus"), wordingResults=$("#sceneWordingResults");
 const checkScene=$("#checkSceneWording"), cancelScene=$("#cancelSceneWording");
@@ -435,7 +466,7 @@ cancelScene.onclick=()=>{
   checkScene.focus();
 };
 sceneWording.addEventListener("toggle",()=>{if(!sceneWording.open)resetSceneWording();});
-window.addEventListener("pagehide",()=>resetSceneWording());
+window.addEventListener("pagehide",()=>{resetSceneWording();clearTakeWordingChecks();});
 checkScene.onclick=async()=>{
   if(wordingTask||!current?.id)return;
   resetSceneWording();
@@ -572,7 +603,7 @@ function finishingControls(line,take){
   reset.onclick=()=>persist(true).catch(err);
   actions.append(save,reset);box.append(duration,actions);update();return box;
 }
-$("#scenes").onchange=()=>{if(busy){$("#scenes").value=current.id;return;}resetSceneWording();show($("#scenes").value).catch(err);};
+$("#scenes").onchange=()=>{if(busy){$("#scenes").value=current.id;return;}resetSceneWording();clearTakeWordingChecks();show($("#scenes").value).catch(err);};
 function showNewSceneForm(open){
   $("#newScene").hidden=!open;
   $("#create").setAttribute("aria-expanded",String(open));
@@ -602,7 +633,7 @@ $("#firstLine").onclick=()=>{$("#lineEntry").open=true;$("#text").focus();};
 $("#add").onsubmit=async e=>{e.preventDefault();if(busy)return;try{await request("/api/line",{scene_id:current.id,speaker:$("#speaker").value,text:$("#text").value,gap:Number($("#gap").value)});$("#text").value="";await show();}catch(e){err(e);}};
 $("#fill").onclick=async()=>{if(busy)return;busy=true;$("#fill").disabled=true;try{for(const l of current.lines.filter(l=>!l.ready)){notice("Rendering line "+(l.ord+1)+"…");await render(l,l.text);}notice("Scene ready to play.");}catch(e){err(e);}finally{busy=false;await show().catch(err);}};
 $("#play").onclick=()=>play("/mix/"+current.id+"?rev="+current.timing.revision,current.title).catch(err);
-function tab(talk){resetSceneWording();window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk){window.voxLive.away();stopLegacyCapture();}$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
+function tab(talk){resetSceneWording();clearTakeWordingChecks();window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk){window.voxLive.away();stopLegacyCapture();}$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
 function focusWorkspace(){
   const section=$("#workspace > section:not([hidden])");
   const heading=section?.querySelector("h2")||$("#workspace");
