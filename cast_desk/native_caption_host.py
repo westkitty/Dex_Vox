@@ -7,6 +7,7 @@ import re
 from threading import Event, Lock
 
 from .native_caption_cache import CacheModelLease, CacheModelWorker, model_sources
+from .native_caption_preference import caption_pins
 from .studio import Problem
 
 
@@ -39,22 +40,29 @@ def _native_worker(path, *, config_sha256, weights_sha256, stop):
         raise
 
 
-def configured_native_caption_host(model, *, synthetic, environ=None):
+def configured_native_caption_host(model, *, synthetic, environ=None, data_root=None):
     environ = os.environ if environ is None else environ
-    if (synthetic or environ.get(ENABLE) != "1" or model is None or platform.system() != "Darwin"
-            or platform.machine() != "arm64"):
+    explicit=environ.get(ENABLE)
+    if (synthetic or model is None or platform.system()!="Darwin" or platform.machine()!="arm64"
+            or explicit not in (None,"1")):
         return None
     try:
-        root = Path(model)
-        config, weights = environ.get(CONFIG_PIN, ""), environ.get(WEIGHTS_PIN, "")
-        if not root.is_absolute() or not _PIN.fullmatch(config) or not _PIN.fullmatch(weights):
+        root=Path(model)
+        if not root.is_absolute():
+            return None
+        if explicit is None:
+            if data_root is None:
+                return None
+            # No directory/model read or worker initialization during startup.
+            private=Path(data_root)
+            return NativeCaptionHost(root,None,None,pin_provider=lambda:caption_pins(private,root))
+        config,weights=environ.get(CONFIG_PIN,""),environ.get(WEIGHTS_PIN,"")
+        if not _PIN.fullmatch(config) or not _PIN.fullmatch(weights):
             return None
         model_sources(root)
-    except (OSError, ValueError, TypeError, RuntimeError):
+        return NativeCaptionHost(root,config,weights)
+    except (OSError,ValueError,TypeError,RuntimeError):
         return None
-    # Passive app startup observes only shape. Exact model checksums are read
-    # only after an explicit, authorized caption-enabled Start.
-    return NativeCaptionHost(root, config, weights)
 
 
 @dataclass
@@ -152,9 +160,9 @@ class NativeCaptionLease:
 class NativeCaptionHost:
     """Supervisor gate: one resident, no automatic restart, quarantine after uncertain cleanup."""
 
-    def __init__(self, path, config, weights, *, worker_factory=_native_worker):
+    def __init__(self, path, config, weights, *, worker_factory=_native_worker, pin_provider=None):
         self._path,self._config,self._weights=path,config,weights
-        self._factory=worker_factory
+        self._factory,self._pin_provider=worker_factory,pin_provider
         self._lock=Lock()
         self._preparing=None
         self._preparation_done=None
@@ -166,25 +174,31 @@ class NativeCaptionHost:
     @property
     def available(self):
         with self._lock:
-            return not self._closed and not self._quarantined
+            return not self._closed and not self._quarantined and self._read_pins() is not None
+
+    def _read_pins(self):
+        return self._pin_provider() if self._pin_provider is not None else (self._config,self._weights)
 
     def open(self):
         with self._lock:
             if self._closed or self._quarantined or self._lease is not None or self._preparing is not None:
                 raise Problem("Native captions are unavailable or already in use.")
+            pins=self._read_pins()
+            if pins is None:
+                raise Problem("Native captions are unavailable. Enable them locally first.")
             stop=self._preparing=Event()
             done=self._preparation_done=Event()
         worker=None
         accepted=False
         try:
-            kwargs={"config_sha256":self._config,"weights_sha256":self._weights}
+            kwargs={"config_sha256":pins[0],"weights_sha256":pins[1]}
             if self._factory is _native_worker:
                 kwargs["stop"]=stop
             worker=self._factory(self._path,**kwargs)
             if worker.prepare(stop) is None or stop.is_set():
                 raise Problem("The native caption worker did not become ready.")
             with self._lock:
-                if self._closed or stop.is_set():
+                if self._closed or stop.is_set() or self._read_pins()!=pins:
                     raise Problem("Native caption preparation was stopped.")
                 lease=self._lease=NativeCaptionLease(self,worker)
                 accepted=True

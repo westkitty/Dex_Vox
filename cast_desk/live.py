@@ -85,7 +85,8 @@ class LiveBackend:
         # The synchronous built-in MLX adapter does not prove bounded cancellation.
         self._prefix_recognizer = prefix_recognizer
         self.native_caption_host = (
-            configured_native_caption_host(whisper,synthetic=bool(getattr(studio,"test_voices",True)))
+            configured_native_caption_host(whisper,synthetic=bool(getattr(studio,"test_voices",True)),
+                                           data_root=getattr(studio,"root",None))
             if prefix_recognizer is None and model and whisper is not None else None
         )
         self.asr_lock = Lock()
