@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **33 verified**, **37 implemented with acceptance still open**, **10 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **33 verified**, **38 implemented with acceptance still open**, **9 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -54,7 +54,7 @@ Current source tally: **33 verified**, **37 implemented with acceptance still op
 | 45 | Editable recognition confirmation | verified | Chromium and unit fixtures prove opt-in transcript edits are confirmed before generation, discard sends nothing, and stale confirmations fail. Physical recognition quality unverified. |
 | 46 | Character revision history | verified | Private, capped, previewed and stale-safe revisions; syntax/voice slot/current no-history unaffected. Browser confirms rollback changes instructions and pronunciation only. |
 | 47 | Character comparison arena | pending | Same inputs/settings, attributable revisions, blind review option |
-| 48 | Canon boundary checks | pending | Private contracts, deterministic checks, semantic flags for human review |
+| 48 | Canon boundary checks | implemented | Optional local owner-only checklist flags required, avoided and review phrases without retaining text or claiming semantic fidelity. Unit and CLI fixtures pass; in-app and owner-canon acceptance remain open. |
 | 49 | Situational character modes | implemented | One-conversation Reflect, Challenge and Practice guidance yields to owner instructions and privacy. Prompt and local browser fixtures confirm neutral default, mode reset and no voice substitution. Real response quality unverified. |
 | 50 | Signature performance library | pending | Private approved reference clips linked to exact revisions; no fake emotion controls |
 | 51 | Multi-scene productions | verified | Ordered production groups preserve existing scenes and takes; browser create/reorder/reopen/delete and exact read-only group chapter export/resume pass using fixtures. |
