@@ -48,6 +48,40 @@ class VoiceHardwareSmokeTests(unittest.TestCase):
             with self.assertRaisesRegex(BadReceipt,"current production app"):
                 summarize(records)
 
+    def test_timing_estimates_suppress_small_samples_and_explain_missing_coverage(self):
+        value=summarize(example())["output_clock_summary"]
+        self.assertEqual(value, {
+            "measured_replies":1,"all_completed_replies_measured":True,
+            "p50_ms":None,"p95_ms":None,
+        })
+        records=example()
+        records[1].pop("mic_to_ear_ms")
+        records[1]["outcome"]="played_unmeasured"
+        self.assertFalse(summarize(records)["output_clock_summary"]["all_completed_replies_measured"])
+        self.assertFalse(summarize(records)["hardware_release_gate_passed"])
+
+    def test_aggregate_estimates_are_order_independent_and_do_not_certify_hardware(self):
+        records=example()[:1]
+        sid=records[0]["session_id"]
+        for i in reversed(range(1,21)):
+            records.append({"kind":"turn","session_id":sid,"turn_id":i,"outcome":"played",
+                            "elapsed_ms":70000,"mic_to_ear_ms":100*i})
+        out=summarize(records)
+        self.assertEqual(out["output_clock_summary"],{
+            "measured_replies":20,"all_completed_replies_measured":True,
+            "p50_ms":1000,"p95_ms":1900,
+        })
+        self.assertFalse(out["physical_io_independently_verified"])
+        self.assertFalse(out["hardware_release_gate_passed"])
+        self.assertNotIn(sid,json.dumps(out))
+        self.assertNotIn("turn_id",json.dumps(out))
+        records.append({"kind":"turn","session_id":sid,"turn_id":21,
+                        "outcome":"played_unmeasured","elapsed_ms":71000})
+        incomplete=summarize(records)["output_clock_summary"]
+        self.assertFalse(incomplete["all_completed_replies_measured"])
+        self.assertIsNone(incomplete["p50_ms"])
+        self.assertIsNone(incomplete["p95_ms"])
+
     def test_rejected_contents_are_not_echoed(self):
         records=example()
         records[1]["transcript"]="not-to-be-printed"

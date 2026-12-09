@@ -7,9 +7,9 @@ from pathlib import Path
 import sys
 
 if __package__:
-    from .voice_release_gate import BadReceipt, load_records, validate_records
+    from .voice_release_gate import BadReceipt, load_records, nearest_rank, validate_records
 else:
-    from voice_release_gate import BadReceipt, load_records, validate_records
+    from voice_release_gate import BadReceipt, load_records, nearest_rank, validate_records
 
 
 def summarize(records):
@@ -18,6 +18,8 @@ def summarize(records):
             or session.get("measurement")!="web-audio-output-clock"):
         raise BadReceipt("Use the current production app's physical-I/O timing export, not a fixture or acoustic report.")
     counts=Counter(row["outcome"] for row in turns)
+    latencies=sorted(row["mic_to_ear_ms"] for row in turns if row["outcome"]=="played")
+    complete=bool(latencies) and not counts["played_unmeasured"]
     return {
         "status":"receipt_metadata_validated",
         "scope":"short owner check; not physical release acceptance",
@@ -25,6 +27,12 @@ def summarize(records):
         "duration_ms":session["duration_ms"],
         "completed_replies":counts["played"]+counts["played_unmeasured"],
         "timed_replies":counts["played"],
+        "output_clock_summary":{
+            "measured_replies":len(latencies),
+            "all_completed_replies_measured":complete,
+            "p50_ms":nearest_rank(latencies,.50) if complete and len(latencies)>=5 else None,
+            "p95_ms":nearest_rank(latencies,.95) if complete and len(latencies)>=20 else None,
+        },
         "recorded_interruptions":counts["interrupted"],
         "failed_turns":counts["failed"],
         "caption_routing_echo_and_mic_off_require_manual_observation":True,

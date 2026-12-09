@@ -58,7 +58,11 @@ python3 -m scripts.voice_hardware_smoke "$HOME/Downloads/dex-vox-timing.json"
 
 Use the actual fresh download path if Brave gave it a different name or
 location. The summary validates the closed v2 app format and reports counts
-of completed replies, timed replies, interruptions and failures. Success
+of completed replies, timed replies, interruptions and failures. When every
+completed reply was timed, it also reports the browser output-clock median
+after five samples and the 95th percentile after twenty. Otherwise those
+estimates are omitted. These are browser estimates, not acoustic measurements
+or proof that the headset played. Success
 means **the metadata is valid**, not that any device, caption, echo,
 interruption or latency check passed. No hardware gate is changed or passed.
 If no replies were sent or there is no report, the manual observation above
