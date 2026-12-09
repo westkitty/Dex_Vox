@@ -161,6 +161,94 @@ class ForegroundPriority(TestCase):
     def test_http_worker_resumes_if_synchronous_close_raises(self):
         self.exercise_close_boundary(close_ok=None)
 
+    def exercise_async_close(self, *, expire=False, supersede=False):
+        self.port=self.enterContext(broker(self.app))
+        self.queue("first-async","1","First fixture line.")
+        self.assertTrue(self.first.wait(2),"Studio is already rendering its previous turn")
+        entered,release,worker_checked=Event(),Event(),Event()
+        old_signal,observed,model_inputs=[],[],[]
+        foreground=self.app.foreground_busy
+
+        def delayed_text(messages,stop):
+            model_inputs.append(messages[-1]["content"])
+            old_signal.append(stop)
+            entered.set()
+            if not release.wait(4):
+                raise AssertionError("fixture never released its asynchronous conversation worker")
+            yield "This stopped fixture must not be delivered."
+
+        def observe_admission():
+            occupied=foreground()
+            if current_thread() is self.app.worker_thread and entered.is_set() and not release.is_set():
+                observed.append(occupied)
+                worker_checked.set()
+            return occupied
+
+        with patch.object(self.app.live.backend,"generate",side_effect=delayed_text), \
+                patch.object(self.app,"foreground_busy",side_effect=observe_admission):
+            try:
+                token=self.api("live/start",{"speaker":"codec","text_only":True,"no_history":True})["session"]
+                self.api("live/text",{"session":token,"text":"Blocked conversation fixture."})
+                self.assertTrue(entered.wait(2),"server started actual asynchronous text work")
+                session=self.app.live.get(token)
+                running=session.future
+                if supersede:
+                    # Solely advance the fixture's next-input throttle without a sleep.
+                    with session.cv:session.last_turn_mono-=1
+                    self.api("live/text",{"session":token,"text":"Queued replacement must never run."})
+                    self.assertIsNot(session.future,running)
+                    self.assertFalse(session.future.done())
+                self.queue("cancel-async","2","Never revive this canceled render.")
+                self.queue("after-async","3","Only render after the old text worker stops.")
+                if expire:
+                    # This request, not the Studio reaper (already blocked by the
+                    # first render), takes the actual expired-token cleanup path.
+                    with session.cv:session.last_use=monotonic()-181
+                    self.assertIn("session ended",self.api("live/diagnostics",{"session":token},status=400)["error"])
+                else:
+                    self.assertIs(self.api("live/close",{"session":token})["closed"],True)
+                self.assertTrue(old_signal[0].is_set(),"closing signals cooperative cancellation")
+                self.assertFalse(running.done(),"the HTTP close does not wait for model cleanup")
+                if supersede:self.assertTrue(session.future.cancelled())
+                self.finish.set()
+                self.wait_http_status("first-async","complete")
+                self.assertTrue(worker_checked.wait(2),"the actual render scheduler revisited the queue")
+                self.assertTrue(all(observed),"queued Studio work was admitted while closed inference was still running")
+                self.assertEqual(self.api("release-occupancy",{}),
+                                 {"open_sessions":1,"model_preparations":0,"pronunciation_rehearsals":0})
+                for job in ("after-async","cancel-async"):
+                    row=self.api("status/"+job)
+                    self.assertEqual(row["status"],"queued")
+                    self.assertIs(row["waiting_for_foreground"],True)
+                self.assertIn("session ended",self.api("live/diagnostics",{"session":token},status=400)["error"])
+                self.assertIs(self.api("live/close",{"session":token})["closed"],True)
+                self.assertEqual(self.api("release-occupancy",{})["open_sessions"],1)
+                self.assertEqual(self.api("cancel",{"render_id":"cancel-async"})["status"],"cancelled")
+                self.assertEqual([text for _,text in self.rendered],["First fixture line."])
+            finally:
+                self.finish.set()
+                release.set()
+            running.result(timeout=3)
+        self.wait_http_status("after-async","complete")
+        self.assertEqual(self.api("release-occupancy",{})["open_sessions"],0)
+        self.assertEqual(self.api("status/cancel-async")["status"],"cancelled")
+        self.assertEqual(model_inputs,["Blocked conversation fixture."])
+        self.assertFalse(session.heard)
+        self.assertIsNone(session.pending)
+        self.assertFalse(self.app.live.backend.seen.is_set(),"no inference path renders conversation audio")
+        self.assertEqual([text for _,text in self.rendered],
+                         ["First fixture line.","Only render after the old text worker stops."])
+        # The close and its retired worker leave no sticky capacity blocker.
+        later=self.api("live/start",{"speaker":"codec","text_only":True,"no_history":True})["session"]
+        self.assertIs(self.api("live/close",{"session":later})["closed"],True)
+        self.assertEqual(self.api("release-occupancy",{})["open_sessions"],0)
+
+    def test_http_ended_text_worker_still_defers_render_with_canceled_replacement(self):
+        self.exercise_async_close(supersede=True)
+
+    def test_http_expired_text_worker_still_defers_render_until_drained(self):
+        self.exercise_async_close(expire=True)
+
     def test_exclusive_director_turn_mutually_excludes_ordinary_sessions(self):
         ordinary=self.app.live.start("codec")["session"]
         with self.assertRaisesRegex(Problem,"End the current conversation"):

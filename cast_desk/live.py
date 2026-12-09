@@ -288,7 +288,21 @@ class LiveSession:
         self.pending=None
         self.last_use=time.monotonic()
         self.work=ThreadPoolExecutor(max_workers=1,thread_name_prefix="dex-live")
+        self.worker_idle=Event()
+        self.worker_idle.set()
         self.last_turn_mono=None
+
+    def _foreground_work(self, fn, *args):
+        with self.cv:
+            # A Future may have started but not acquired this lock before
+            # close. It must not run an engine or claim a drain in that case.
+            if self.done:
+                return
+            self.worker_idle.clear()
+        try:
+            return fn(*args)
+        finally:
+            self.worker_idle.set()
 
     def _record_frame(self, row):
         if self._trace is not None:
@@ -407,7 +421,7 @@ class LiveSession:
             answer, schedule=self._caption.append(turn,capture,offset,pcm)
             if schedule and not self._caption_working:
                 self._caption_working=True
-                self.work.submit(self._pump_captions)
+                self.work.submit(self._foreground_work,self._pump_captions)
             self.last_use=time.monotonic()
             return answer
 
@@ -537,7 +551,8 @@ class LiveSession:
             # Bound pending work: stop/cancel older queued futures, not the running ASR.
             prior=getattr(self,"future",None)
             if prior:prior.cancel()
-            self.future=self.work.submit(self._run,gen,stop,value,past,self.last_turn_mono,review,branch)
+            self.future=self.work.submit(self._foreground_work,self._run,gen,stop,value,past,
+                                         self.last_turn_mono,review,branch)
         return {"turn":gen}
 
     def _run(self,gen,stop,pcm,past,received,review=False,branch=None):
@@ -804,16 +819,35 @@ class LiveDesk:
         self.lock=Lock()
         self.sessions={}
         self.closing_sessions=0
+        self._draining_workers=set()
         self.preparing=False
         self.native_preparing=False
         self.closed=False
         self.rehearsing=None
 
+    def _prune_drained_workers(self):
+        self._draining_workers={idle for idle in self._draining_workers if not idle.is_set()}
+
+    def _remember_worker_drain(self, session):
+        # Called under the desk lock after close. Keep only a signal, never
+        # a closed session, its token, conversation content or engine future.
+        self._prune_drained_workers()
+        if not session.worker_idle.is_set():
+            self._draining_workers.add(session.worker_idle)
+
+    def _close_expired_locked(self, token):
+        expired=self.sessions.pop(token)
+        try:
+            expired.close()
+        finally:
+            self._remember_worker_drain(expired)
+
     def release_occupancy(self):
-        """Read aggregate blockers, including held, text-only, and closing sessions."""
+        """Read aggregate blockers, including held, text-only, closing and draining work."""
         with self.lock:
+            self._prune_drained_workers()
             return {
-                "open_sessions": len(self.sessions)+self.closing_sessions,
+                "open_sessions": len(self.sessions)+self.closing_sessions+len(self._draining_workers),
                 "model_preparations": int(self.preparing or self.native_preparing),
                 "pronunciation_rehearsals": int(bool(self.rehearsing)),
             }
@@ -847,8 +881,7 @@ class LiveDesk:
         with self.lock:
             s=self.sessions.get(token) if isinstance(token,str) else None
             if s and s.expired(time.monotonic()):
-                self.sessions.pop(token)
-                s.close()
+                self._close_expired_locked(token)
                 s=None
             if not s:
                 raise Problem("Live session ended or expired. Start a new conversation.")
@@ -967,8 +1000,7 @@ class LiveDesk:
                 self._check_rehearsing()
                 for k,v in list(self.sessions.items()):
                     if v.expired(time.monotonic()):
-                        v.close()
-                        self.sessions.pop(k)
+                        self._close_expired_locked(k)
                 if any(s.native_caption for s in self.sessions.values()):
                     raise Problem("End the private foreground conversation before opening another.")
                 if any(s.exclusive for s in self.sessions.values()):
@@ -1025,6 +1057,7 @@ class LiveDesk:
         finally:
             with self.lock:
                 self.closing_sessions-=1
+                self._remember_worker_drain(s)
 
 
     def shutdown(self):
