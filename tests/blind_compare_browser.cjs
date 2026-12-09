@@ -32,6 +32,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await prefer.waitFor();
       assert.equal(await page.locator("#comparisonTitleA").textContent(),"Reply A");
       assert.equal(await page.locator("#comparisonTitleB").textContent(),"Reply B");
+      if(process.env.DEX_SCREEN_DIR)await page.locator("#blindComparison").screenshot({path:process.env.DEX_SCREEN_DIR+"/blind-"+width+".png"});
       const ready=snapshots.find(s=>s.state==="ready");
       assert(ready);
       assert.deepEqual(ready.replies.map(r=>Object.keys(r).sort()),[["label","text"],["label","text"]]);

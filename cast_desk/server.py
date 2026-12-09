@@ -177,7 +177,13 @@ class App:
     def routes(self, path, a):
         s = self.studio
         if path == "/api/release-occupancy":
-            return self.live.release_occupancy()
+            occupancy = self.live.release_occupancy()
+            # Director/comparison can be between one-shot LiveDesk sessions.
+            # Preserve the release protocol's exact keys but never report idle
+            # during admission, cancellation drain, or a legacy spoken turn.
+            if self.talking.locked() or self.director.busy() or self.comparison.busy():
+                occupancy["open_sessions"] = max(1, occupancy["open_sessions"])
+            return occupancy
         if path.startswith("/api/comparison/"):
             action = path.rsplit("/", 1)[-1]
             if action == "start" and (self.talking.locked() or self.director.busy()):
@@ -186,7 +192,7 @@ class App:
         if path.startswith("/api/director/"):
             action=path.rsplit("/",1)[-1]
             if action in ("start","turn") and (self.talking.locked() or self.comparison.busy()):
-                raise Problem("End the current voice or wording check before directing a turn.")
+                raise Problem("End the current comparison, voice turn, or wording check before directing a turn.")
             return self.director.routes(action,a)
         if path.startswith("/api/live/"):
             action=path.rsplit("/",1)[-1]
@@ -209,7 +215,10 @@ class App:
                     return {"installed":[],"default":None}
                 names=backend.models()
                 return {"installed":names,"default":backend.model if configured_name(backend.model,names) else None}
-            if action=="prepare-model":return self.live.prepare_model(a.get("model"),inference_preset=a.get("inference_preset","standard"))
+            if action=="prepare-model":
+                if self.talking.locked() or self.director.busy() or self.comparison.busy():
+                    raise Problem("Wait for the current foreground reply to stop before loading a model.")
+                return self.live.prepare_model(a.get("model"),inference_preset=a.get("inference_preset","standard"))
             if action=="close":return self.live.close(a["session"])
             session=self.live.get(a["session"])
             if action=="bookmark":return session.save_bookmark(self.profiles,a["name"],a["turn"])

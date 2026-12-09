@@ -135,6 +135,18 @@ jobs:
             sleep .2
           done
           DEX_TEST_URL=http://127.0.0.1:4503/ node tests/alternate_reply_browser.cjs
+      - name: Verify paired private replies and blind attribution
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
+          export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
+          PYTHONPATH=. python3 tests/blind_compare_fixture.py 4504 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            curl -fsS http://127.0.0.1:4504/api/health >/dev/null && break
+            sleep .2
+          done
+          DEX_TEST_URL=http://127.0.0.1:4504/ node tests/blind_compare_browser.cjs
       - name: Verify nondestructive scene edits, timeline, and caption exports
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"

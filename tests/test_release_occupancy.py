@@ -1,11 +1,12 @@
 """Release admission sees live, held, and silent text sessions without private details."""
 import time
 import unittest
-from threading import Event, Thread
+from threading import Event, Lock, Thread
 from unittest.mock import Mock
 
 from cast_desk.live import IDLE_SECONDS, LiveBackend, LiveDesk
 from cast_desk.studio import Problem
+from cast_desk.server import App
 
 
 class ReleaseOccupancyTests(unittest.TestCase):
@@ -114,3 +115,31 @@ class ReleaseOccupancyTests(unittest.TestCase):
         self.assert_occupancy(0)
         self.desk.start("codec", text_only=True)
         self.assert_occupancy(1)
+
+
+class ForegroundReleaseOccupancyTests(unittest.TestCase):
+    def test_non_session_foreground_work_reports_nonidle_without_new_metadata(self):
+        app = App.__new__(App)
+        app.studio = Mock()
+        app.talking = Lock()
+        app.live = Mock()
+        app.director = Mock()
+        app.comparison = Mock()
+
+        def live_counts():
+            return {"open_sessions": 0, "model_preparations": 0, "pronunciation_rehearsals": 0}
+
+        app.live.release_occupancy.side_effect = live_counts
+        app.director.busy.return_value = False
+        app.comparison.busy.return_value = True  # even before first/between two sessions
+        self.assertEqual(app.routes("/api/release-occupancy", {}), {**live_counts(), "open_sessions": 1})
+        with self.assertRaisesRegex(Problem, "foreground reply"):
+            app.routes("/api/live/prepare-model", {})
+        app.live.prepare_model.assert_not_called()
+        app.comparison.busy.return_value = False
+        app.director.busy.return_value = True
+        self.assertEqual(app.routes("/api/release-occupancy", {})["open_sessions"], 1)
+        app.director.busy.return_value = False
+        with app.talking:
+            self.assertEqual(app.routes("/api/release-occupancy", {})["open_sessions"], 1)
+        self.assertEqual(app.routes("/api/release-occupancy", {}), live_counts())
