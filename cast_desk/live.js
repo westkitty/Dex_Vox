@@ -530,7 +530,7 @@
       const capture=captionReceipt?await captionReceipt:null;
       if(s!==run||epoch!==s.gate)return;
       if(s.caption&&!capture){
-        stopRun("Live captions could not finish. Nothing was sent. Start again with captions off to continue.");
+        stopRun("Live captions could not finish. No message was sent to the character. Start again with captions off.");
         return;
       }
       s.caption?.clear();
