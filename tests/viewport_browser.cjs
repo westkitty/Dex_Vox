@@ -56,6 +56,12 @@ async function fit(page,label,selectors){
   try{
     const page=await browser.newPage({viewport:{width:390,height:880}});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
+    // Host fallback typefaces differ. Force broader labels for the mast budget
+    // without changing font size or preventing line wrapping.
+    await page.route("**/desk.css",async route=>{
+      const response=await route.fetch();
+      await route.fulfill({response,body:(await response.text())+"\n.workspace-nav button{font-family:DejaVu Sans,system-ui,sans-serif;letter-spacing:.05em}"});
+    });
     await page.goto(url);
     await page.locator("#talkView").waitFor();
     const mastHeights=[];
