@@ -98,6 +98,7 @@ jobs:
           node tests/viewport_browser.cjs
           node tests/script_and_shelf_browser.cjs
           node tests/workspace_a11y_browser.cjs
+          node tests/service_readiness_browser.cjs
       - name: Verify installed model presets through local text conversation
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"

@@ -900,10 +900,13 @@ let statusRevision=0;
 async function refreshServices(){
   const version=++statusRevision;
   const button=$("#serviceRefresh");button.disabled=true;
+  serviceLimits.hidden=true;serviceLimits.textContent="";
+  serviceResults.replaceChildren(node("dt","Local services"),node("dd","Checking…"));
   try {
     for(let i=0;i<4;i++){
       const r=await request("/api/readiness",undefined,AbortSignal.timeout(3500));
       if(version!==statusRevision||!services.open)return;
+      if(!r.services||typeof r.services!=="object"||Array.isArray(r.services))throw Error("Invalid local service status.");
       const rows=[];
       for(const [name,label] of Object.entries(componentNames)){
         const service=r.services[name];
@@ -915,7 +918,7 @@ async function refreshServices(){
         input.languages.length===1&&input.languages[0]==="en"&&input.automatic_language_detection===false;
       serviceLimits.hidden=!englishOnly;
       serviceLimits.textContent=englishOnly?"Speech recognition is English only. These checks don’t test the microphone or play audio.":"";
-      if(!Object.values(r.services).some(x=>x.state==="checking"))return;
+      if(!Object.values(r.services).some(x=>x?.state==="checking"))return;
       if(i<3)await wait(600);
     }
   } catch {
