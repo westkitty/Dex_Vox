@@ -77,8 +77,12 @@
             scope.sequence=draft.sequence;
             this.display(draft.text.trim());
           }
-        }catch{ /* The final audio still uses the ordinary reviewed speech path. */ }
-        finally{
+        }catch{
+          // A rejected read can no longer vouch for the old tentative words.
+          // Preserve the sequence fence: a duplicate must stay hidden, and a
+          // late failure from a revoked capture must not clear a newer one.
+          if(this.valid(scope)&&!scope.sealed)this.display("");
+        }finally{
           if(scope.timer===timer){scope.timer=null;this.read(scope,receipt);}
         }
       },180);

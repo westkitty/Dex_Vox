@@ -15,19 +15,20 @@ from cast_desk.studio import Studio, canonical_wav
 
 
 DRAFT = "Tentative fixture only."
+LATER_DRAFT = "New tentative fixture after more audio."
 FINAL = "Fresh final fixture."
 EDITED = "Only the owner-edited fixture reaches inference."
 REPLY = "The owner-approved edit reached the fixture."
 
 
-def make_audio(path):
+def make_audio(path, *, tone_seconds=3):
     rate = 48_000
     with wave.open(str(path), "wb") as target:
         target.setparams((1, 2, rate, 0, "NONE", "not compressed"))
         target.writeframes(bytes(2 * 16_800))
         # More than the first 75 capture frames, with time to see a partial.
         target.writeframes(b"".join(struct.pack("<h", round(9000*sin(2*pi*147*i/rate)))
-                                    for i in range(3 * rate)))
+                                    for i in range(tone_seconds * rate)))
         target.writeframes(bytes(2 * 6 * rate))
 
 
@@ -51,12 +52,12 @@ def run():
     signal.signal(signal.SIGTERM, shutdown)
     with tempfile.TemporaryDirectory(prefix="dex-caption-browser-") as root:
         wav = Path(root, "synthetic.wav")
-        make_audio(wav)
+        make_audio(wav, tone_seconds=4)
         studio = Studio(Path(root, "studio"), test_voices=True, renderer=render)
         app = App(studio, model="fixture", whisper="/synthetic-fixture")
         ports = LiveEnginePorts(lambda *_: FINAL, chat, render)
         backend = LiveBackend(studio, "fixture", "/synthetic-fixture", engines=ports,
-                              prefix_recognizer=lambda *_: DRAFT)
+                              prefix_recognizer=lambda pcm,*_: DRAFT if len(pcm)<125*640 else LATER_DRAFT)
         backend.ollama = lambda path, *_args, **_kwargs: (
             {"models": [{"name": "fixture:latest", "digest": "d" * 64}]} if path == "/api/tags"
             else {"capabilities": ["completion"]}

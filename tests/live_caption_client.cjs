@@ -2,7 +2,7 @@
 const assert=require("node:assert/strict");
 const {LiveCaptionPreview,encodeFrames}=require("../cast_desk/live-caption-preview.js");
 const token="0123456789abcdef0123456789abcdef";
-const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {resolve,promise};};
+const deferred=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;reject=j;});return {resolve,reject,promise};};
 const frames=Array.from({length:175},(_,i)=>new Int16Array(320).fill(-i));
 async function waitFor(predicate){
   const end=Date.now()+1800;
@@ -94,5 +94,33 @@ async function waitFor(predicate){
   assert.deepEqual(await fallback.finish(Promise.resolve()),{session:"fixture-session",turn:1,capture:secondToken});
   assert.deepEqual(fallbackRequests.map(([name])=>name),["caption-begin","caption-append","caption-cancel","caption-begin"]);
   fallback.clear();
+  // Fail an in-flight read belonging to a replaced capture after the new
+  // capture has already rendered text. No revoked promise may erase it.
+  const oldRead=deferred(), oldRequested=deferred();
+  const replacementToken="a".repeat(32),replacementShown=[];
+  let current=8;
+  const replaced=new LiveCaptionPreview({
+    session:"fixture-session",currentTurn:()=>current,current:()=>true,display:t=>replacementShown.push(t),
+    request:async(name,args)=>{
+      if(name==="caption-begin")return {turn:args.turn,capture:args.turn===8?token:replacementToken,
+        offset:0,frame_bytes:640,max_batch_frames:15,max_prefix_frames:175};
+      if(name==="caption-append")return {turn:args.turn,capture:args.capture,
+        offset:args.offset+Buffer.from(args.pcm,"base64").length/640};
+      assert.equal(name,"caption-read");
+      if(args.turn===8){oldRequested.resolve();return oldRead.promise;}
+      return {turn:9,capture:replacementToken,phase:"collecting",
+        caption:{stage:"partial",sequence:1,text:"New capture kept"}};
+    },
+  });
+  replaced.observe(frames.slice(0,75),0,Promise.resolve());
+  await oldRequested.promise;
+  replaced.clear();current=9;
+  replaced.observe(frames.slice(0,75),0,Promise.resolve());
+  await waitFor(()=>replacementShown.at(-1)==="New capture kept");
+  oldRead.reject(Error("The old read failed late."));
+  await new Promise(setImmediate);
+  assert.equal(replacementShown.at(-1),"New capture kept");
+  replaced.clear();
+
   console.log("PASS opt-in caption client: committed prefixes only, ordered PCM, stale/revoked results suppressed, and no retry of uncertain PCM.");
 })().catch(e=>{console.error(e);process.exitCode=1;});

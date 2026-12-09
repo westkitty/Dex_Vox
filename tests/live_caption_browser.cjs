@@ -7,6 +7,7 @@ const readline = require("node:readline");
 const {chromium} = require("playwright");
 
 const DRAFT = "Tentative fixture only.";
+const LATER_DRAFT = "New tentative fixture after more audio.";
 const FINAL = "Fresh final fixture.";
 const EDITED = "Only the owner-edited fixture reaches inference.";
 const STALE = "Stale caption response from the former capture.";
@@ -38,6 +39,21 @@ async function watch(page, url) {
     const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
     window.fixtureStreams = [];
     window.seenCaptions = [];
+    window.fixturePauseFrames=false;
+    const NativeWorklet=window.AudioWorkletNode;
+    window.AudioWorkletNode=class extends NativeWorklet {
+      constructor(context,name,options){
+        super(context,name,options);
+        if(name!=="vox-capture")return;
+        const descriptor=Object.getOwnPropertyDescriptor(MessagePort.prototype,"onmessage");
+        Object.defineProperty(this.port,"onmessage",{
+          get:()=>descriptor.get.call(this.port),
+          set:handler=>descriptor.set.call(this.port,typeof handler==="function"
+            ?event=>{if(!window.fixturePauseFrames)handler.call(this.port,event);}
+            :handler),
+        });
+      }
+    };
     navigator.mediaDevices.getUserMedia = async (...args) => {
       const stream = await capture(...args); fixtureStreams.push(stream); return stream;
     };
@@ -133,6 +149,56 @@ async function approvedFinalOnly(browser, url) {
   } finally { await page.close(); }
 }
 
+async function readErrorDoesNotLeaveAnOldDraft(browser,url){
+  const page=await browser.newPage();
+  const repeated=deferred();
+  try{
+    const trace=await watch(page,url);
+    let remembered=null,failRequested=false,failed=false,repeatedOnce=false;
+    await page.route("**/api/live/caption-read",async route=>{
+      if(failRequested&&remembered){
+        if(!failed){
+          failed=true;
+          return route.fulfill({status:503,json:{error:"Fixture preview refused."}});
+        }
+        await route.fulfill({json:remembered});
+        if(!repeatedOnce){repeatedOnce=true;repeated.resolve();}
+        return;
+      }
+      const response=await route.fetch(),data=await response.json();
+      if(response.ok()&&data.caption?.stage==="partial")remembered=data;
+      await route.fulfill({response});
+    });
+    await page.locator("#liveNoHistory").check();
+    await page.locator("#liveCaptionPreview").check();
+    await page.getByRole("button",{name:"Start conversation",exact:true}).click();
+    await page.waitForFunction(text=>document.getElementById("liveCaptionText").textContent.trim()===text,DRAFT);
+    // Keep the actual capture alive, but temporarily pause only synthetic frame
+    // delivery so normal end-of-turn cannot hide the stale caption for this proof.
+    await page.evaluate(()=>{window.fixturePauseFrames=true;});
+    const rejection=page.waitForResponse(response=>
+      response.url().endsWith("/api/live/caption-read")&&response.status()===503);
+    failRequested=true;
+    await rejection;
+    await page.locator("#liveCaptionDraft").waitFor({state:"hidden",timeout:4000});
+    const afterClear=await page.evaluate(()=>seenCaptions.length);
+    await Promise.race([repeated.promise,page.waitForTimeout(4000).then(()=>{throw Error("No repeated sequence checked");})]);
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    assert(await page.locator("#liveCaptionDraft").isHidden());
+    assert(!await page.evaluate(({start,text})=>seenCaptions.slice(start).includes(text),{start:afterClear,text:DRAFT}));
+    assert(await page.locator("#speechReview").isHidden(),"no final was requested before the draft was cleared");
+    assert.equal(trace.calls.some(row=>row.name==="confirm-review"||row.name==="text"),false);
+    failRequested=false;
+    await page.evaluate(()=>{window.fixturePauseFrames=false;});
+    await page.waitForFunction(text=>document.getElementById("liveCaptionText").textContent.trim()===text,LATER_DRAFT);
+    await page.waitForFunction(text=>document.getElementById("speechReviewText").value===text,FINAL);
+    assert(await page.locator("#speechReview").isVisible(),"the fresh whole-turn review remains available");
+    assert.equal(trace.frames.some(row=>row.type==="audio"),false,"no reply without confirming the final");
+    await end(page);
+    assert.deepEqual(trace.errors,[]);
+  }finally{await page.unrouteAll({behavior:"ignoreErrors"});await page.close();}
+}
+
 async function staleResponse(browser, url, stop) {
   const page = await browser.newPage();
   const intercepted = deferred(), late = deferred(), sent = deferred();
@@ -195,11 +261,12 @@ async function staleResponse(browser, url, stop) {
         "--use-fake-ui-for-media-stream", "--autoplay-policy=no-user-gesture-required",
         "--use-file-for-fake-audio-capture=" + fixture.wav],
     });
+    await readErrorDoesNotLeaveAnOldDraft(browser,fixture.url);
     await optionalAndExplicit(browser, fixture.url);
     await approvedFinalOnly(browser, fixture.url);
     await staleResponse(browser, fixture.url, "hold");
     await staleResponse(browser, fixture.url, "end");
-    console.log("PASS: unavailable/default-off preview; ephemeral partial; fresh final review only; late caption suppressed on hold and end.");
+    console.log("PASS: unavailable/default-off preview; ephemeral partial; network outage and repeated part clear, fresh final review only; late caption suppressed on hold and end.");
   } finally {
     await browser?.close();
     lines.close();
