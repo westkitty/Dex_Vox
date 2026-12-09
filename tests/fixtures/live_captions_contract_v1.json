@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "description": "Synthetic caption lifecycle. None of this text is real utterances or approved recall.",
+  "events": [
+    {"action":"begin","ticket":"first","session":"fixture-a","actor":"codec","turn":1,"no_history":false},
+    {"action":"update","ticket":"first","sequence":1,"stage":"partial","text":"The draft","applied":true,"visible":"The draft","visible_stage":"partial"},
+    {"action":"update","ticket":"first","sequence":3,"stage":"partial","text":"The draft changes","applied":true,"visible":"The draft changes","visible_stage":"partial"},
+    {"action":"update","ticket":"first","sequence":2,"stage":"partial","text":"Older tentative text","applied":false,"visible":"The draft changes","visible_stage":"partial"},
+    {"action":"confirm","ticket":"first","sequence":3,"replacement":null,"answer":null},
+    {"action":"context","ticket":"first","sequence":3,"reply_acknowledged":true,"answer":null},
+    {"action":"update","ticket":"first","sequence":4,"stage":"final","text":"The draft has settled.","applied":true,"visible":"The draft has settled.","visible_stage":"final"},
+    {"action":"update","ticket":"first","sequence":5,"stage":"partial","text":"Arrival after final","applied":false,"visible":"The draft has settled.","visible_stage":"final"},
+    {"action":"context","ticket":"first","sequence":4,"reply_acknowledged":true,"answer":null},
+    {"action":"confirm","ticket":"first","sequence":4,"replacement":"The approved correction.","answer":"The approved correction."},
+    {"action":"context","ticket":"first","sequence":4,"reply_acknowledged":false,"answer":null},
+    {"action":"context","ticket":"first","sequence":4,"reply_acknowledged":true,"answer":"The approved correction."},
+    {"action":"interrupt","ticket":"first","applied":true},
+    {"action":"context","ticket":"first","sequence":4,"reply_acknowledged":true,"answer":null},
+    {"action":"begin","ticket":"second","session":"fixture-a","actor":"codec","turn":2,"no_history":false},
+    {"action":"update","ticket":"first","sequence":12,"stage":"final","text":"Stale after interrupt","applied":false,"visible":null,"visible_stage":null},
+    {"action":"update","ticket":"second","sequence":1,"stage":"partial","text":"Second in progress","applied":true,"visible":"Second in progress","visible_stage":"partial"},
+    {"action":"begin","ticket":"private","session":"fixture-b","actor":"mabel","turn":1,"no_history":true},
+    {"action":"update","ticket":"second","sequence":2,"stage":"final","text":"Stale other actor","applied":false,"visible":null,"visible_stage":null},
+    {"action":"update","ticket":"private","sequence":1,"stage":"final","text":"A private fixture final.","applied":true,"visible":"A private fixture final.","visible_stage":"final"},
+    {"action":"confirm","ticket":"private","sequence":1,"replacement":null,"answer":"A private fixture final."},
+    {"action":"context","ticket":"private","sequence":1,"reply_acknowledged":true,"answer":null},
+    {"action":"begin","ticket":"reopened","session":"fixture-a","actor":"codec","turn":1,"no_history":false},
+    {"action":"update","ticket":"first","sequence":20,"stage":"final","text":"Stale even after returning to same logical scope","applied":false,"visible":null,"visible_stage":null},
+    {"action":"interrupt","ticket":"private","applied":false},
+    {"action":"update","ticket":"reopened","sequence":1,"stage":"partial","text":"Fresh capture, new epoch.","applied":true,"visible":"Fresh capture, new epoch.","visible_stage":"partial"}
+  ]
+}
