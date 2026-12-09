@@ -56,6 +56,17 @@ class NativeResidentLab(ResidentPrefixBench):
             lab._check(path,pin)
         isolated._validate_model(self._root,self._pins)
 
+    def _retire(self, trigger):
+        if self._owned is not None and self._owned.no_descendants_verified:
+            try:
+                self._verify_request_identity()
+            except Exception:
+                # A pin change invalidates the cleanup shortcut, not the
+                # obligation to terminate the already-owned direct child.
+                self._owned.no_descendants_verified=False
+                self._poisoned=True
+        super()._retire(trigger)
+
     def _read_ready(self, stop, deadline):
         self._owned.verify_native_admission(stop,deadline)
         self._verify_request_identity()
