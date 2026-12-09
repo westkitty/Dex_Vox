@@ -38,6 +38,7 @@ from .studio import Studio, Problem, cast_list, ident, load_cast, MAX_WAV
 from .voice_integrity import VoiceIntegrityMonitor
 from .text_translation import TRANSLATION_BODY_LIMIT, TextTranslation
 from .spoken_translation import SPOKEN_BODY_LIMIT, SpokenTranslation
+from .canon_advisory import CANON_ADVISORY_BODY_LIMIT, advise as canon_advisory
 
 HERE = Path(__file__).resolve().parent
 WIDGET = "ui://widget/dex-vox-cast-v1.html"
@@ -213,6 +214,9 @@ class App:
             if operation=="cancel":return self.spoken_translation.cancel(a)
             if operation in ("asr","translate","render"):return self.spoken_translation.step(operation,a)
             raise Problem("Unknown spoken translation action.")
+        if path == "/api/canon/advisory":
+            return canon_advisory(self.live, self.talking, lambda: self.director.busy() or
+                                  self.comparison.busy() or self.spoken_translation.busy(), a)
         if path == "/api/translate-text":
             return self.translation.translate(a)
         if path == "/api/translate-text/cancel":
@@ -711,6 +715,8 @@ class Handler(BaseHTTPRequestHandler):
             limit = MAX_WAV * 4 // 3 + 2048 if path == "/api/import" else 2_668_000 if path == "/api/transcribe" else MAX_MIC*4//3+2048 if path == "/api/live/utterance" else 110_000 if path in ("/api/script/preview","/api/script/create") else 49152 if path in ("/api/profile/preview-portable-settings","/api/profile/apply-portable-settings") else 16000
             if path in ("/api/translate-text", "/api/translate-text/cancel"):
                 limit = TRANSLATION_BODY_LIMIT
+            if path == "/api/canon/advisory":
+                limit = CANON_ADVISORY_BODY_LIMIT
             if path=="/api/spoken-translation/asr":
                 limit=SPOKEN_BODY_LIMIT
             if not 0 < n <= limit:

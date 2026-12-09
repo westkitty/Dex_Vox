@@ -247,7 +247,7 @@
   </details>
   <details class="secondary" id="canonReview">
     <summary>Check a draft against canon rules</summary>
-    <p class="hint">Paste your own checklist and one draft. This literal phrase check runs only in this tab. Nothing is sent, saved, or taken from Live Talk. It can’t judge meaning. Closing this panel or switching characters clears both fields.</p>
+    <p class="hint">Paste your own checklist and one draft. The literal phrase check runs only in this tab. It doesn’t send or save anything, and it can’t judge meaning. Closing this panel or switching characters clears the drafts.</p>
     <details>
       <summary>Checklist format</summary>
       <p>Version 1 JSON. Use <code>require</code> for phrases that must appear, <code>avoid</code> for terms to flag, and <code>review</code> for phrases to double-check yourself. Add <code>when</code> to apply a rule only if that phrase appears.</p>
@@ -261,6 +261,14 @@
     </form>
     <p id="canonResult" role="status"></p>
     <ul id="canonFindings" aria-label="Flagged canon rules" hidden></ul>
+    <details id="canonAdvisory">
+      <summary>Optional: ask the private local model about meaning</summary>
+      <p class="hint" id="canonAdvisoryHelp">Clicking the button sends the draft above and these boundaries to the configured model on your private paired host, not to a cloud service. The app doesn’t save them. This is a reading aid, not canon approval.</p>
+      <label class="full">Meaning boundaries, one per line <textarea id="canonBoundaries" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="966" aria-describedby="canonAdvisoryHelp"></textarea></label>
+      <button type="button" id="canonAsk" aria-describedby="canonAdvisoryHelp" disabled>Ask the private local model</button>
+      <p id="canonAdvisoryStatus" role="status"></p>
+      <ul id="canonAdvisoryFindings" aria-label="Advisory flags for human review" hidden></ul>
+    </details>
   </details>
   <details class="secondary" id="spokenText"><summary>Type a message and hear a spoken reply</summary><p>Optional. This route uses the assigned voice. For silent text, choose Chat by text above.</p>
     <form id="talk"><button id="newTalk" type="button">New text conversation</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send</button></form><p id="talkReply" aria-live="polite"></p></details>

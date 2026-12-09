@@ -128,8 +128,72 @@ if(typeof document!=="undefined")(()=>{
   if(!panel)return;
   const form=$("canonReviewForm"), contract=$("canonContract"),draft=$("canonDraft"),
     status=$("canonResult"),list=$("canonFindings");
+  const advisory=$("canonAdvisory"), boundaries=$("canonBoundaries"), ask=$("canonAsk"),
+    advisoryStatus=$("canonAdvisoryStatus"), advisoryFindings=$("canonAdvisoryFindings");
+  let active=null;
+  const visible=()=>panel.open&&advisory.open&&!$("talkView").hidden;
+  function paintAdvisory(){ask.disabled=Boolean(active)||!visible()||!boundaries.value.trim()||!draft.value.trim();}
+  function retireAdvisory(eraseBoundaries=false){
+    const retired=active;active=null;retired?.abort();
+    if(eraseBoundaries)boundaries.value="";
+    advisoryStatus.textContent="";advisoryFindings.replaceChildren();advisoryFindings.hidden=true;
+    paintAdvisory();
+  }
   function eraseResult(){status.textContent="";list.replaceChildren();list.hidden=true;}
-  function erase(){form.reset();eraseResult();}
+  function erase(){form.reset();eraseResult();retireAdvisory(true);}
+  draft.addEventListener("input",()=>retireAdvisory());
+  boundaries.addEventListener("input",()=>retireAdvisory());
+  const observeClosures=records=>{if(records.some(r=>r.oldValue!==null))retireAdvisory(true);};
+  const advisoryScope=new MutationObserver(observeClosures);
+  advisoryScope.observe(advisory,{attributes:true,attributeFilter:["open"],attributeOldValue:true});
+  advisory.addEventListener("toggle",paintAdvisory);
+  ask.onclick=async()=>{
+    observeClosures(advisoryScope.takeRecords());
+    if(!visible()||ask.disabled||active)return;
+    const rules=boundaries.value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean), text=draft.value.trim();
+    if([...text].length>850||rules.length>6||rules.some(rule=>[...rule].length>160)){
+      advisoryStatus.textContent="Use a draft up to 850 characters and 1–6 boundaries up to 160 characters each.";
+      return;
+    }
+    retireAdvisory();
+    const controller=active=new AbortController(), deadline=AbortSignal.timeout(60000);
+    paintAdvisory();
+    advisoryStatus.textContent="Asking the private local model for potential concerns…";
+    const current=()=>active===controller&&visible();
+    try{
+      const response=await fetch("/api/canon/advisory",{
+        method:"POST",cache:"no-store",headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},
+        body:JSON.stringify({private_host_ack:true,draft:text,boundaries:rules}),
+        signal:AbortSignal.any([controller.signal,deadline])
+      });
+      const result=await response.json().catch(()=>null);
+      observeClosures(advisoryScope.takeRecords());
+      if(!current())return;
+      if(!response.ok)throw Error(typeof result?.error==="string"?result.error:"The local advisory could not run.");
+      const labels={possible_conflict:"Possible conflict",uncertain:"Uncertain interpretation"};
+      const findings=result?.findings;
+      if(result?.version!==1||result.advisory_only!==true||result.boundaries_reviewed!==rules.length||
+         !Array.isArray(findings)||findings.length>rules.length||
+         findings.some((row,i)=>!row||!Number.isInteger(row.rule)||row.rule<1||row.rule>rules.length||
+           (i>0&&row.rule<=findings[i-1].rule)||!Object.hasOwn(labels,row.signal))){
+        throw Error("The local model did not return a usable advisory.");
+      }
+      for(const row of findings){
+        const item=document.createElement("li");
+        item.textContent="Boundary "+row.rule+": "+labels[row.signal]+". Review it yourself.";
+        advisoryFindings.append(item);
+      }
+      advisoryFindings.hidden=!findings.length;
+      advisoryStatus.textContent=(findings.length?"Possible concerns for your review. ":"No advisory flags. ")+
+        "This does not verify meaning or approve canon.";
+    }catch(error){
+      observeClosures(advisoryScope.takeRecords());
+      if(current())advisoryStatus.textContent=deadline.aborted
+        ?"The local advisory took too long. No retry was sent.":error.message;
+    }finally{
+      if(active===controller){active=null;paintAdvisory();}
+    }
+  };
   form.addEventListener("input",eraseResult);
   form.addEventListener("submit",e=>{
     e.preventDefault();if(!panel.open)return;
@@ -154,7 +218,7 @@ if(typeof document!=="undefined")(()=>{
   // A native toggle event can coalesce a rapid close/reopen. Erase on
   // the closing activation itself so keyboard users never revive a draft.
   panel.querySelector(":scope > summary").addEventListener("click",()=>{if(panel.open)erase();});
-  panel.addEventListener("toggle",()=>{if(!panel.open)erase();});
+  panel.addEventListener("toggle",()=>{if(!panel.open)erase();else paintAdvisory();});
   const close=()=>{panel.open=false;erase();};
   $("enterFocus").addEventListener("click",close);
   window.addEventListener("vox:character",close);
