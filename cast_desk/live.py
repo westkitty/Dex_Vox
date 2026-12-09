@@ -16,6 +16,7 @@ from .asr_vocabulary import spelling_hints
 from .engine_lifecycle import PASSIVE_TIMEOUT, resident_seconds
 from .engine_ports import LiveEnginePorts, local_engine_ports
 from .live_events import VoiceEvent, MAX_TRACE
+from .live_caption_capture import LiveCaptionCapture
 from .local_model import configured_name, local_catalog, remote_metadata
 from .profiles import DEFAULT_RESPONSE_POLICY, pronunciations_for
 from .session_modes import DEFAULT_SESSION_MODE, select_session_mode, session_mode_guidance
@@ -76,15 +77,31 @@ class VoiceNotReady(Problem):
 
 
 class LiveBackend:
-    def __init__(self, studio, model, whisper, *, engines: LiveEnginePorts | None = None):
+    def __init__(self, studio, model, whisper, *, engines: LiveEnginePorts | None = None, prefix_recognizer=None):
         self.studio, self.model, self.whisper = studio, model, whisper
         self.engines = local_engine_ports(studio) if engines is None else engines
+        # Only internal, explicitly supplied fixture/host capabilities may opt in.
+        # The synchronous built-in MLX adapter does not prove bounded cancellation.
+        self._prefix_recognizer = prefix_recognizer
         self.asr_lock = Lock()
         self.tts_lock = Lock()
 
     @property
     def enabled(self):
         return bool(self.model and self.whisper)
+
+    @property
+    def caption_preview_available(self):
+        return self.enabled and callable(self._prefix_recognizer)
+
+    def hear_prefix(self, pcm, stop):
+        recognize = self._prefix_recognizer
+        if not callable(recognize) or stop.is_set() or not self.asr_lock.acquire(blocking=False):
+            return ""  # A speculative decode never queues ahead of ordinary ASR.
+        try:
+            return "" if stop.is_set() else recognize(pcm, self.whisper, stop)
+        finally:
+            self.asr_lock.release()
 
     def preflight(self, speaker):
         if speaker not in CAST:
@@ -223,7 +240,7 @@ class LiveSession:
     def __init__(self, character, backend, *, model=None, settings=None, recap="", no_history=False,
                  text_only=False, warm=False, synthetic=False, pinned_voice=None, capture_events=False,
                  inference_preset=STANDARD_INFERENCE_PRESET, spelling=(), model_digest=None,
-                 session_mode=DEFAULT_SESSION_MODE, exclusive=False):
+                 session_mode=DEFAULT_SESSION_MODE, exclusive=False, caption_preview=False):
         self.exclusive=exclusive
         self.session_mode=select_session_mode(session_mode)
         self.model_digest=model_digest
@@ -252,6 +269,9 @@ class LiveSession:
         self.held=False
         self.review_turn=None
         self.review_ready=False
+        self.review_presented=False
+        self._caption=LiveCaptionCapture(self.receipt_id, character) if caption_preview else None
+        self._caption_working=False
         self.active=False
         self.stop=Event()
         self.heard=deque(maxlen=6)
@@ -295,6 +315,8 @@ class LiveSession:
 
     def _interrupt(self):
         self.stop.set()
+        if self._caption:
+            self._caption.reset()
         if self.active and self.turn in self.metrics:
             self._terminal(self.turn,"interrupted")
         self.turn+=1
@@ -305,6 +327,7 @@ class LiveSession:
         self.pending=None
         self.review_turn=None
         self.review_ready=False
+        self.review_presented=False
         self.cv.notify_all()
         return self.turn
 
@@ -338,11 +361,70 @@ class LiveSession:
             self.last_use=time.monotonic()
             return {"turn":self.turn,"held":False}
 
-    def submit(self, pcm, review=False):
+    def _caption_gate(self, turn):
+        if not self._caption or not self.backend.caption_preview_available:
+            raise Problem("Live caption preview is not available for this conversation.")
+        if (self.done or self.text_only or self.held or self.active or self.review_turn is not None
+                or type(turn) is not int or turn != self.turn):
+            raise Problem("Start captioning only in the current listening voice turn.")
+
+    def caption_begin(self, turn):
+        with self.cv:
+            self._caption_gate(turn)
+            # Detect a pinned-voice change before admitting a fresh mic scope.
+            if self.backend.preflight(self.character) != self.pinned_voice:
+                raise VoiceNotReady("The cast voice changed. Start a new conversation.")
+            answer=self._caption.begin(turn)
+            self.last_use=time.monotonic()
+            return answer
+
+    def caption_append(self, turn, capture, offset, pcm):
+        with self.cv:
+            self._caption_gate(turn)
+            answer, schedule=self._caption.append(turn,capture,offset,pcm)
+            if schedule and not self._caption_working:
+                self._caption_working=True
+                self.work.submit(self._pump_captions)
+            self.last_use=time.monotonic()
+            return answer
+
+    def _pump_captions(self):
+        while True:
+            with self.cv:
+                revision=self._caption.revision
+            if self._caption.run_next(self.backend.hear_prefix):
+                continue
+            with self.cv:
+                # Don't lose a threshold crossed while the worker was deciding to leave.
+                if revision==self._caption.revision:
+                    self._caption_working=False
+                    return
+
+    def caption_read(self, turn, capture):
+        with self.cv:
+            self._caption_gate(turn)
+            return self._caption.read(turn,capture)
+
+    def caption_cancel(self, turn, capture):
+        with self.cv:
+            self._caption_gate(turn)
+            self._caption.require(turn,capture)
+            self._caption.reset()
+            return {"turn":turn,"capture":capture,"cancelled":True}
+
+    def submit(self, pcm, review=False, *, capture=None, capture_turn=None):
         if self.text_only:
             raise Problem("This conversation is transcript-only.")
         if not isinstance(pcm,bytes) or not MIC_RATE//2<=len(pcm)<=MAX_MIC or len(pcm)%2:
             raise Problem("Speak for at least a short phrase and no more than 15 seconds.")
+        if self._caption:
+            with self.cv:
+                self._caption_gate(capture_turn)
+                self._caption.validate_final(capture_turn,capture,pcm)
+                # The ordinary worker uses fresh whole-turn ASR and the existing editable review.
+                return self._submit(pcm,review=True)
+        if capture is not None:
+            raise Problem("Live caption preview is not available for this conversation.")
         return self._submit(pcm,review=review or bool(self.spelling))
 
     def submit_text(self, text):
@@ -397,7 +479,8 @@ class LiveSession:
             if branch is None and self._text_branch is not None and self._text_branch.alternate_turn is not None:
                 raise Problem("Choose a reply or cancel the alternative before sending new text.")
             if confirmed is not None:
-                if self.text_only or self.review_turn!=confirmed or not self.review_ready:
+                if (self.text_only or self.review_turn!=confirmed or not self.review_ready
+                        or (self._caption and not self.review_presented)):
                     raise Problem("This speech draft has expired or was already sent.")
             elif self.review_turn is not None:
                 raise Problem("Send or discard the current speech draft before speaking again.")
@@ -611,6 +694,9 @@ class LiveSession:
             while self.events and self.events[0].seq<=cursor:self.events.popleft()
             self.cv.notify_all()
             self.cv.wait_for(lambda:self.done or bool(self.events) or cursor<self.seq,timeout=wait_seconds)
+            if (self._caption and not self.done and self.review_ready and
+                    any(event.kind=="review" and event.turn==self.review_turn for event in self.events)):
+                self.review_presented=True
             if not self.done and not self.no_history:
                 for event in self.events:
                     branch=self._text_branch
@@ -747,10 +833,21 @@ class LiveDesk:
             with self.lock:
                 self.preparing=False
 
+    @property
+    def caption_preview_available(self):
+        # The only admitted provider is an explicitly synthetic fixture. An
+        # installed host needs its own bounded stop proof before removing this gate.
+        return self.synthetic and isinstance(self.backend,LiveBackend) and self.backend.caption_preview_available
+
     def start(self,speaker,*,model=None,recap_id=None,no_history=False,text_only=False,warm=False,
               inference_preset=STANDARD_INFERENCE_PRESET, asr_vocabulary=False, session_mode=DEFAULT_SESSION_MODE, exclusive=False,
-              comparison_pin=None):
+              comparison_pin=None, caption_preview=False):
         session_mode=select_session_mode(session_mode)
+        if type(caption_preview) is not bool:
+            raise Problem("Choose whether to preview live captions.")
+        if caption_preview and (not self.caption_preview_available or text_only or no_history is not True
+                                or asr_vocabulary or recap_id is not None):
+            raise Problem("Live caption preview needs a compatible local recognizer and a private voice session without spelling hints.")
         if exclusive and (not text_only or not no_history or warm or recap_id is not None):
             raise Problem("Director turns require private text only.")
         effective=inference_selection(inference_preset)
@@ -805,9 +902,10 @@ class LiveDesk:
             self.sessions[sid]=LiveSession(speaker,self.backend,model=selected,settings=settings,recap=recap,
                                            no_history=no_history,text_only=text_only,warm=warm,synthetic=self.synthetic,
                                            pinned_voice=pinned,inference_preset=inference_preset,spelling=spelling,model_digest=digest,
-                                           session_mode=session_mode,exclusive=exclusive)
+                                           session_mode=session_mode,exclusive=exclusive,caption_preview=caption_preview)
         return {"session":sid,"model":selected,"text_only":text_only,"no_history":no_history,
-                "idle_seconds":IDLE_SECONDS,"asr_vocabulary":bool(spelling),"session_mode":session_mode,**effective}
+                "idle_seconds":IDLE_SECONDS,"asr_vocabulary":bool(spelling),"session_mode":session_mode,
+                **({"caption_preview":True} if caption_preview else {}),**effective}
 
     def close_character(self,speaker):
         with self.lock:

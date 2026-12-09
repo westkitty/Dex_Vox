@@ -190,6 +190,18 @@ class App:
             return shelf.bind(a["speaker"],a["profile_id"],a["fingerprint"],a.get("reviewed") is True)
         raise Problem("Unknown Voice Shelf action.")
 
+    def _transcribe(self, raw):
+        backend=self.live.backend
+        if not self.live.caption_preview_available:
+            return transcribe(raw,self.whisper)
+        # When admitted, all ordinary recognition and optional prefixes share the slot.
+        if not backend.asr_lock.acquire(blocking=False):
+            raise Problem("Speech recognition is busy. Try again in a moment.")
+        try:
+            return transcribe(raw,self.whisper)
+        finally:
+            backend.asr_lock.release()
+
     def routes(self, path, a):
         s = self.studio
         if path == "/api/translate-text":
@@ -228,7 +240,8 @@ class App:
                                        warm=a.get("warm") is True,
                                        inference_preset=a.get("inference_preset","standard"),
                                        asr_vocabulary=a.get("asr_vocabulary",False),
-                                       session_mode=a.get("session_mode","neutral"))
+                                       session_mode=a.get("session_mode","neutral"),
+                                       caption_preview=a.get("caption_preview",False))
             if action=="models":
                 backend=self.live.backend
                 if not isinstance(backend,LiveBackend) or not backend.model:
@@ -245,7 +258,13 @@ class App:
             if action=="interrupt":return session.interrupt()
             if action=="hold":return session.hold()
             if action=="resume":return session.resume()
-            if action=="utterance":return session.submit(base64.b64decode(a["pcm"],validate=True),review=a.get("review") is True)
+            if action=="caption-begin":return session.caption_begin(a["turn"])
+            if action=="caption-append":return session.caption_append(a["turn"],a["capture"],a["offset"],base64.b64decode(a["pcm"],validate=True))
+            if action=="caption-read":return session.caption_read(a["turn"],a["capture"])
+            if action=="caption-cancel":return session.caption_cancel(a["turn"],a["capture"])
+            if action=="utterance":
+                return session.submit(base64.b64decode(a["pcm"],validate=True),review=a.get("review") is True,
+                                      capture=a.get("capture"),capture_turn=a.get("turn"))
             if action=="confirm-review":return session.confirm_review(a["turn"],a["text"])
             if action=="text":return session.submit_text(a["text"])
             if action=="text-alternate":return session.request_text_alternate(a["turn"])
@@ -376,7 +395,7 @@ class App:
                 if not self.talking.acquire(blocking=False):
                     raise Problem("Wait for the current conversation reply to finish.")
                 try:
-                    recognize = lambda raw: transcribe(raw, self.whisper)
+                    recognize = self._transcribe
                     if path == "/api/scene/check-wording":
                         return check_scene_review_step(s, a["scene_id"], a["revision"], a["plan_revision"],
                                                        a["index"], recognize)
@@ -399,7 +418,7 @@ class App:
         if path == "/api/import":
             return {"take_id": s.import_take(a["line_id"], a["text"], base64.b64decode(a["wav"], validate=True))}
         if path == "/api/transcribe":
-            return {"text": transcribe(base64.b64decode(a["audio"], validate=True), self.whisper)}
+            return {"text": self._transcribe(base64.b64decode(a["audio"], validate=True))}
         if path == "/api/talk":
             if self.director.busy() or self.comparison.busy():raise Problem("Wait for the Director reply or comparison to stop first.")
             if not self.talking.acquire(blocking=False):
@@ -592,7 +611,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/readiness":
                 return self.json(200, app.runtime.readiness())
             if path == "/api/cast":
-                return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "text_translation_enabled": app.translation.enabled, "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "live_requirements":{"model_configured":bool(app.model),"whisper_configured":bool(app.whisper)}, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
+                return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "text_translation_enabled": app.translation.enabled, "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "caption_preview_available": app.live.caption_preview_available, "live_requirements":{"model_configured":bool(app.model),"whisper_configured":bool(app.whisper)}, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
             if path == "/api/scenes":
                 return self.json(200, app.studio.scenes())
             if path.startswith("/api/scene/"):
