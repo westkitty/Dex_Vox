@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlsplit
 from .mic import transcribe
 from .timeline import captions
 from .take_metrics import measure_take
-from .spoken_check import check_selected_take
+from .spoken_check import check_scene_review_step, check_selected_take, plan_scene_review
 from .scene_package import export_package
 from .production_groups import ProductionGroups
 from .finishing import scene_finish, save_finish
@@ -288,15 +288,22 @@ class App:
         if path == "/api/scene/edit":
             return s.edit_scene(a["scene_id"], a["revision"], a["action"], a.get("line_id"),
                                 text=a.get("text"), gap=a.get("gap"))
-        if path == "/api/take/check-wording":
+        if path == "/api/scene/check-wording" and "index" not in a:
+            plan = plan_scene_review(s, a["scene_id"], a["revision"])
+            return {**plan, "available": self.whisper is not None}
+        if path in ("/api/take/check-wording", "/api/scene/check-wording"):
             if self.whisper is None:
                 raise Problem("Word checks need the existing local Whisper model on the host.")
             with self.live.pronunciation_slot(kind="script check"):
                 if not self.talking.acquire(blocking=False):
                     raise Problem("Wait for the current conversation reply to finish.")
                 try:
-                    return check_selected_take(s,a["scene_id"],a["line_id"],a["take_id"],a["sha256"],a["revision"],
-                                               lambda raw: transcribe(raw,self.whisper))
+                    recognize = lambda raw: transcribe(raw, self.whisper)
+                    if path == "/api/scene/check-wording":
+                        return check_scene_review_step(s, a["scene_id"], a["revision"], a["plan_revision"],
+                                                       a["index"], recognize)
+                    return check_selected_take(s, a["scene_id"], a["line_id"], a["take_id"], a["sha256"],
+                                               a["revision"], recognize)
                 finally:
                     self.talking.release()
         if path == "/api/take/measure":
@@ -545,6 +552,8 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(request, dict):
                 raise Problem("JSON object required.")
             return self.json(200, a.routes(path, request))
+        except (BrokenPipeError, ConnectionResetError):
+            return  # A local client may stop after its already-running check returns.
         except VoiceNotReady as e:
             return self.json(409, {"error":str(e),"code":"voice_not_ready"})
         except (Problem, KeyError, TypeError, ValueError, binascii.Error) as e:

@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **26 verified**, **33 implemented with acceptance still open**, **21 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **30 verified**, **34 implemented with acceptance still open**, **16 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -12,7 +12,7 @@ Current source tally: **26 verified**, **33 implemented with acceptance still op
 | U03 | Real microphone RMS meter, reuse existing calculation | implemented | live.js reuses existing RMS and updates the meter at most 10 Hz; physical clipping test pending. |
 | U04 | Immersive conversation mode | implemented | Focus mode keeps mic status, Start, Interrupt and End; desktop/narrow fixture proves keyboard exit and immediate active/pending track release. Physical microphone remains unverified. |
 | U05 | Sticky Interrupt/End transport | implemented | Sticky active transport in index.html and desk.css. |
-| U06 | Compact workspace navigation | pending | Preserve Live Talk, Voice Shelf, Recording Desk routing |
+| U06 | Compact workspace navigation | verified | Named workspaces with active marker in a 57 px desktop and 100 px narrow mast. Keyboard, reflow and automatic synthetic mic release on navigation verified. |
 | U07 | Explicit conversation phases | implemented | Live status and SVG share one existing transport state. |
 | U08 | Service connection/readiness indicator | implemented | Passive service readout in desk.js and /api/readiness. |
 | U09 | Monotonic session clock | implemented | Live clock uses performance.now and is cleared on detach. |
@@ -23,7 +23,7 @@ Current source tally: **26 verified**, **33 implemented with acceptance still op
 | U14 | Keyboard command palette | verified | Keyboard navigation with central registry, native dialog, unavailable command gating, no mic action. |
 | U15 | Persistent low-stimulation Migraine Mode | verified | tests/viewport_browser.cjs: persists on reload; separate reduced-motion CSS. |
 | U16 | Responsive layout | verified | Chromium: four ordinary widths, 200% and 400% reflow equivalents, and doubled text at 390 px across workspaces. Long titles and cast options fit. Native Brave toolbar zoom and physical devices remain unverified. |
-| U17 | Typography and spacing hierarchy | pending | Preserve Chamber identity; readable controls and diagnostics |
+| U17 | Typography and spacing hierarchy | verified | Smaller mast, clearer diagnostics, unchanged Starsilk identity; Chromium normal widths, enlarged text and magnified reflow reviewed. |
 | U18 | Useful empty states | verified | No-voice cold path and service self-check preserved; Chromium desktop/narrow confirms first script line, missing-take guidance and first voice form. No recording or binding from any empty state. |
 | U19 | Structured actionable errors | implemented | Brave verifies a terminal model error preserves the failed message separately from newer typing without auto-resend. Full error catalog still open. |
 | U20 | Accessibility | implemented | Keyboard-only desktop and 390px semantics, skip/workspace focus, New Scene Escape and success focus, and Voice Shelf roving focus/explicit selection. VoiceOver and full-surface review remain. |
@@ -67,7 +67,7 @@ Current source tally: **26 verified**, **33 implemented with acceptance still op
 | 58 | Local capability adapters | implemented | Narrow injectable recognition, streamed replies and exact-voice rendering protocols. Fixture parity keeps existing backends, bounded Ollama, lazy recognition and voice approval; real model performance unavailable. |
 | 59 | Automation API/MCP | implemented | Existing bearer-gated local MCP and production endpoints; comprehensive authorization and ChatGPT connector acceptance remain. |
 | 60 | Self-diagnosing launcher | implemented | Dock launcher checks protocol and exact serving SHA before launch. |
-| 61 | Typed voice event bus | implemented | Versioned typed frames preserve the prior cursor and turn fields; correlation ID is not the session token. Browser evidence pending. |
+| 61 | Typed voice event bus | verified | Chromium on actual synthetic audio validates version, monotonic cursor and sequence, stable non-token correlation ID, typed WAV/sample counts, correct turn, drain and exact playback acknowledgement. |
 | 62 | Priority interruption channel | implemented | Server interrupt clears bounded queue and releases blocked producer without waiting for playback; network priority benchmark pending. |
 | 63 | Bounded pipeline queues | verified | Browser acknowledgement/backpressure and deterministic saturated queue interruption regression. |
 | 64 | Deterministic event replay | verified | Fixture-only capture and deterministic metadata replay prove stale generation rejection, duplicate ACK, close, and redaction. |
@@ -81,9 +81,9 @@ Current source tally: **26 verified**, **33 implemented with acceptance still op
 | 72 | Concurrent ordered sentence synthesis | implemented | Isolated scheduler proves actual overlap, bounded lookahead, ordered audio, stale cancellation and earlier-sentence failure semantics. Not enabled; live backend serializes TTS and still needs approved-engine concurrency and playback proof. |
 | 73 | Punctuation-aware segmentation | implemented | Stable phrase boundaries with abbreviations, versions, quotes and names; text bypasses the five-chunk speech cap. Fixture proof only; no timing claim. |
 | 74 | Adaptive playback buffering | pending | RealtimeTTS; measure gaps, latency and cancellation |
-| 75 | Data-driven character registry | pending | Open-LLM-VTuber; stable IDs, validated configuration, separate voice authority |
+| 75 | Data-driven character registry | verified | Versioned checked-in public metadata preserves all five stable built-in identities and order. Rejects malformed metadata; exact approved voice binding remains separate. |
 | 76 | Shared engine lifecycle | pending | Open-LLM-VTuber; avoid duplicate model loading, isolated session state |
 | 77 | Service capability manifests | implemented | Versioned passive manifest and explicit ASR capability. |
 | 78 | Client/server compatibility negotiation | implemented | Local client checks protocol + exact release; existing loopback/origin policy unchanged. |
-| 79 | Spoken-script discrepancy detection | pending | ebook2audiobook; ASR comparison flags omissions/repetition; human review |
+| 79 | Spoken-script discrepancy detection | implemented | Pin selected takes per scene, compare exact WAVs sequentially, report differences for human listening, stop safely and refuse stale changes. Browser and HTTP fixture proof; accuracy on real performances unverified. |
 | 80 | Chaptered production export | verified | Advanced local CLI chooses complete scenes by exact title/ID; individually verified ZIP chapters, exact ordered sample bounds, owner-only folder, checksum and safe resumability. Isolated synthetic content, no physical playback claim. |

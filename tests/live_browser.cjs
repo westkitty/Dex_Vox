@@ -164,12 +164,63 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    console.log("PASS: identical audio buffers replayed locally, no duplicate inference/ACK/history, local stop and cleanup.");
    return;
  }
- let heard;
- const ack=p.waitForResponse(r=>r.url().endsWith("/api/live/heard")&&r.ok(),{timeout:25000}).then(r=>r.json()).then(v=>heard=v.heard);
+ // Inspect the actual browser/server boundary before Chromium consumes the
+ // frames. Only capture the synthetic envelope metadata for this proof.
+ const wire=new Map(), wireIssues=[];
+ const kinds=new Set(["transcribing","thinking","audio","drained","transcript","review","empty","error"]);
+ await p.route("**/api/live/poll",async route=>{
+   const response=await route.fetch();
+   if(response.ok()){
+     try {
+       const {session,cursor}=route.request().postDataJSON();
+       const data=await response.json();
+       assert(Number.isSafeInteger(data.cursor)&&data.cursor>=cursor);
+       assert(Number.isSafeInteger(data.turn)&&data.turn>=0);
+       assert.equal(typeof data.closed,"boolean");
+       if(!wire.has(session))wire.set(session,{id:null,events:new Map()});
+       const track=wire.get(session);
+       let seq=cursor;
+       for(const frame of data.events){
+         assert.equal(frame.event_version,1);
+         assert.match(frame.session_id,/^[0-9a-f]{32}$/);
+         assert.notEqual(frame.session_id,session);
+         assert.equal(frame.session,undefined);
+         if(track.id===null)track.id=frame.session_id;
+         assert.equal(frame.session_id,track.id);
+         assert(Number.isSafeInteger(frame.seq)&&frame.seq>seq&&frame.seq<=data.cursor);
+         assert(Number.isSafeInteger(frame.turn)&&frame.turn>0&&frame.turn<=data.turn);
+         assert(kinds.has(frame.type));
+         if(frame.type==="audio"){
+           assert(Number.isSafeInteger(frame.samples)&&frame.samples>0);
+           assert.equal(typeof frame.wav,"string");
+           assert.equal(Buffer.from(frame.wav,"base64").subarray(0,4).toString(),"RIFF");
+         }
+         if(frame.type==="drained")assert(Number.isSafeInteger(frame.samples)&&frame.samples>0);
+         const meta={turn:frame.turn,type:frame.type,samples:frame.samples||0};
+         if(track.events.has(frame.seq))assert.deepEqual(meta,track.events.get(frame.seq));
+         track.events.set(frame.seq,meta);
+         seq=frame.seq;
+       }
+     }catch(err){wireIssues.push(err.message);}
+   }
+   await route.fulfill({response});
+ });
+ let heard, heardRequest;
+ const ack=p.waitForResponse(r=>r.url().endsWith("/api/live/heard")&&r.ok(),{timeout:25000}).then(r=>{heardRequest=r.request().postDataJSON();return r.json();}).then(v=>heard=v.heard);
  await p.getByRole("button",{name:"Start conversation"}).click();
  await p.locator("#liveStatus").filter({hasText:"is speaking"}).waitFor({timeout:14000});
  await ack;
  assert(heard,"playback completion reached the server");
+ assert.deepEqual(wireIssues,[]);
+ const witnessed=wire.get(heardRequest.session);
+ assert(witnessed?.id);
+ const firstTurn=[...witnessed.events].sort(([a],[b])=>a-b).map(([,v])=>v).filter(v=>v.turn===heardRequest.turn);
+ const chunks=firstTurn.filter(v=>v.type==="audio"), drain=firstTurn.filter(v=>v.type==="drained");
+ assert(chunks.length>0);
+ assert.equal(drain.length,1);
+ assert(firstTurn.indexOf(drain[0])>firstTurn.lastIndexOf(chunks.at(-1)));
+ assert.equal(chunks.reduce((n,e)=>n+e.samples,0),heardRequest.samples);
+ assert.equal(drain[0].samples,heardRequest.samples);
  await p.locator("#liveStatus").filter({hasText:"is speaking"}).waitFor({timeout:16000});
  await p.getByRole("button",{name:"Interrupt",exact:true}).click();
  await p.getByText("Interrupted. Listening…",{exact:true}).waitFor({timeout:4000});
@@ -213,6 +264,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  await p.getByRole("button",{name:"Recording Desk"}).click();
  if(captures)await p.screenshot({path:captures+"/Dex-Vox-Desk-phone.png"});
  assert.deepEqual(issues,[]);
- console.log("PASS: real Chromium MediaStream + AudioWorklet with synthetic input; adjustable silence; playback ACK and timing; manual interruption; device loss and restart; transcript continuation; 390px fit.");
+ assert.deepEqual(wireIssues,[]);
+ console.log("PASS: typed browser frames, exact playback samples, and real Chromium MediaStream + AudioWorklet with synthetic input; adjustable silence; playback ACK and timing; manual interruption; device loss and restart; transcript continuation; 390px fit.");
  }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

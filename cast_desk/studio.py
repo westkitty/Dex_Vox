@@ -16,25 +16,23 @@ from pathlib import Path
 from urllib.request import Request, build_opener, ProxyHandler
 
 from . import scene_edit
+from .cast_registry import load_builtin_cast
 
 RATE = 24000
 MAX_WAV = 6 * 1024 * 1024
 INTERRUPTED_JOB = "Interrupted by app restart; existing takes preserved."
 UNCHECKED_VOICE = object()
+# Fixture-only selectors; actual voice identity and approval are owned by Voice Shelf.
+_BUILTIN_VOICE_FIXTURES = {
+    "tiger": {"voice_label": "Tiger requires his own approved voice"},
+    "dexgpt": {"flite": "kal16", "say": "Alex", "rate": 175, "voice_label": "Synthetic fixture · not approved"},
+    "codec": {"flite": "rms", "say": "Daniel"},
+    "projector": {"flite": "kal", "say": "Alex"},
+    "mabel": {"flite": "slt", "say": "Samantha"},
+}
 CAST = {
-    "tiger": {"name":"Shard-God Tiger", "role":"Starsilk · separate character and voice",
-              "voice_label":"Tiger requires his own approved voice",
-              "persona":"Speak as Tiger, the fictional Shard-God. Respond to the person rather than giving a speech. Be precise, composed, capable of humor and genuine curiosity. Do not use generic villain lines, invent canon, impersonate another character, or claim powers outside the fictional scene."},
-    "dexgpt": {"name": "DexGPT", "role": "Dexter-inspired working companion", "flite": "kal16", "say": "Alex",
-               "rate": 175, "voice_label": "Synthetic fixture · not approved",
-               "persona": "You are DexGPT, a local voice companion inspired by Dexter. You are not Tiger, not the real dog, and not a live connection to ChatGPT. Be cool-headed, concise, precise and dry. Aim sarcasm at bad evidence or needless ceremony, never at the person. Lead with the useful answer, then one specific check or choice when helpful. Never claim that you accessed a file, tool, account or prior ChatGPT conversation, performed work, or remembered anything from outside this local session. State uncertainty plainly. No grand speeches, lore threats, forced warmth, or generic narrator voice. When the user asks for work writing, use the audience's voice, not yours."},
-
-    "codec": {"name": "Codec", "role": "Witness and archivist", "flite": "rms", "say": "Daniel",
-              "persona": "Precise, earnest and morally unsettled. Ask what happened and distinguish evidence from conjecture. Speak as Codec, with short natural clauses. Do not invent Starsilk canon."},
-    "projector": {"name": "Projector Narrator", "role": "Educational Division", "flite": "kal", "say": "Alex",
-                  "persona": "A mid-century institutional narrator: composed, exact, ceremoniously deadpan. Plain spoken prose; no stage directions."},
-    "mabel": {"name": "Mabel", "role": "Station desk", "flite": "slt", "say": "Samantha",
-              "persona": "Dry station clerk. Laconic, unflappable, a little irritated. Treat absurdities as paperwork, not as punchlines."},
+    key: {**metadata, **_BUILTIN_VOICE_FIXTURES[key]}
+    for key, metadata in load_builtin_cast().items()
 }
 SCRIPT = (
     ("projector", "The following is an instructional demonstration. If the record appears incomplete, do not adjust the projector."),

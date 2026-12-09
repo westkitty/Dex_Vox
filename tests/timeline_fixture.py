@@ -18,8 +18,11 @@ with tempfile.TemporaryDirectory() as home:
     if os.environ.get("DEX_WORDING_TEST"):
         def recognize(raw, model):
             assert model == "fixture-only-msa"
-            assert raw == canonical_wav(b"\x01\x01"*4801)
-            return "Selected selected."
+            if raw == canonical_wav(b"\x01\x01"*4801):
+                return "Selected selected."
+            if raw == canonical_wav(b"\x02\x02"*4799):
+                return "Second take."
+            raise AssertionError("Wording check did not use an exact selected fixture WAV.")
         app_server.transcribe = recognize
     with ThreadingHTTPServer(("127.0.0.1",int(sys.argv[1])),Handler) as s:
         s.app=App(studio,whisper="fixture-only-msa" if os.environ.get("DEX_WORDING_TEST") else None)

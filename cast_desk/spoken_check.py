@@ -1,4 +1,4 @@
-"""Flag differences between one authored line and locally recognized words.
+"""Read-only wording review for exact original selected takes, one ASR call at a time.
 
 Read-only script-versus-speech review is inspired by ebook2audiobook's documented
 QA workflow (Apache-2.0, upstream 6be186622779015fce11c2fc2132571de331cefd).
@@ -6,16 +6,19 @@ No upstream algorithm, code, models or persistence are used here. This is an
 alignment of recognized words, not evidence that those words were spoken.
 """
 from hashlib import sha256
+import json
 import re
 import unicodedata
 
 from .studio import Problem, RATE, audio_info, ident
 
 MAX_SCRIPT = 700
+MAX_SCENE_LINES = 24
 MAX_HEARD = 4000
 MAX_WORDS = 256
 MAX_SECONDS = 20  # Existing local push-to-talk ASR has a 20-second decode cap.
 WORD = re.compile(r"[^\W_]+(?:['’ʼ][^\W_]+)*")
+CHECKSUM = re.compile(r"[0-9a-f]{64}")
 APOSTROPHES = str.maketrans({"’": "'", "ʼ": "'"})
 KINDS = ("omission", "addition", "repeat", "substitution")
 
@@ -102,7 +105,8 @@ def compare(script, heard):
             "heard_text": heard, "counts": counts, "changes": changes}
 
 
-def check_selected_take(studio, scene_id, line_id, take_id, expected_sha, script_revision, transcribe):
+def check_selected_take(studio, scene_id, line_id, take_id, expected_sha, script_revision, transcribe,
+                        *, expected_samples=None):
     """Read one pinned selected take, transcribe its full WAV, and never mutate it.
 
     The transcribe callback receives audio only, never a script or expected words.
@@ -122,17 +126,82 @@ def check_selected_take(studio, scene_id, line_id, take_id, expected_sha, script
             raise Problem("The selected take cannot be confirmed. Refresh the scene.")
         return line["text"]
 
-    if not isinstance(expected_sha, str) or not re.fullmatch("[0-9a-f]{64}", expected_sha):
+    if not isinstance(expected_sha, str) or not CHECKSUM.fullmatch(expected_sha):
         raise Problem("Refresh the scene before checking a take.")
     script = current_script()
     raw = studio.wav(take_id)
     if sha256(raw).hexdigest() != expected_sha:
         raise Problem("The selected audio changed. Refresh the scene.")
     n, _ = audio_info(raw)
+    if expected_samples is not None and n != expected_samples:
+        raise Problem("The selected audio timing no longer matches this plan. Refresh the scene.")
     if not RATE // 10 <= n <= RATE * MAX_SECONDS:
         raise Problem("Check a take from 0.1 to 20 seconds. Longer takes are not truncated.")
     heard = transcribe(raw)
     # Compare only while the same authored script and selected take remain current.
     if current_script() != script:
         raise Problem("The authored words changed. Refresh the scene.")
+    if sha256(studio.wav(take_id)).hexdigest() != expected_sha:
+        raise Problem("The selected audio changed. Refresh the scene.")
     return {**compare(script, heard), "take_id": take_id, "sha256": expected_sha}
+
+
+
+def plan_scene_review(studio, scene_id, script_revision):
+    """Project a bounded, read-only review queue without opening any WAVs."""
+    scene_id = ident(scene_id)
+    scene = studio.scene(scene_id)
+    if scene["edit_revision"] != script_revision:
+        raise Problem("The script or selected take changed. Refresh the scene.")
+    if len(scene["lines"]) > MAX_SCENE_LINES:
+        raise Problem("Scene wording review supports up to 24 lines.")
+    rows = []
+    for index, line in enumerate(scene["lines"]):
+        selected = line["active"]
+        take = next((row for row in line["takes"] if row["id"] == selected), None)
+        status, checksum, samples = "ready", None, None
+        if selected is None:
+            status = "no_selection"
+        elif take is None or not take["playable"]:
+            status = "not_playable"
+        else:
+            checksum, samples = take["sha"], take["n"]
+            if not isinstance(checksum, str) or not CHECKSUM.fullmatch(checksum) or type(samples) is not int:
+                status, checksum, samples = "not_playable", None, None
+            elif not RATE // 10 <= samples <= RATE * MAX_SECONDS:
+                status = "outside_duration"
+            else:
+                try:
+                    words, _ = _words(line["text"], MAX_SCRIPT)
+                    if not words:
+                        status = "no_words"
+                except Problem:
+                    status = "no_words"
+        rows.append({"index": index, "line_id": line["id"], "take_id": selected, "sha256": checksum,
+                     "samples": samples, "status": status})
+    plan = {"schema": 1, "scene_id": scene_id, "revision": script_revision, "human_review": True, "lines": rows}
+    token = sha256(json.dumps(plan, sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()).hexdigest()
+    return {**plan, "plan_revision": token}
+
+
+def check_scene_review_step(studio, scene_id, script_revision, plan_revision, index, transcribe):
+    """Review one eligible take without starting work on later lines.
+
+    The client controls continuation and can stop without cancelling an entire
+    scene job. The original local ASR call is bounded, and its result cannot be
+    emitted on changed scene metadata or a changed selected take.
+    """
+    plan = plan_scene_review(studio, scene_id, script_revision)
+    if plan["plan_revision"] != plan_revision:
+        raise Problem("The selected-take review plan changed. Refresh the scene.")
+    if type(index) is not int or not 0 <= index < len(plan["lines"]):
+        raise Problem("Choose a line from the current scene review plan.")
+    row = plan["lines"][index]
+    if row["status"] != "ready":
+        raise Problem("This line is not eligible for wording review. Listen to its take or choose another.")
+    report = check_selected_take(studio, scene_id, row["line_id"], row["take_id"], row["sha256"],
+                                 script_revision, transcribe, expected_samples=row["samples"])
+    if plan_scene_review(studio, scene_id, script_revision)["plan_revision"] != plan_revision:
+        raise Problem("The selected-take review plan changed. Refresh the scene.")
+    return {**report, "scene_id": scene_id, "revision": script_revision, "plan_revision": plan_revision,
+            "index": index, "line_id": row["line_id"]}

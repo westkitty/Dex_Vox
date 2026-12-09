@@ -4,6 +4,21 @@ const assert=require("node:assert/strict");
 const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
 const url=process.env.DEX_TEST_URL||"http://127.0.0.1:4316/";
 
+async function activeWorkspace(page,buttonId,panelId){
+  const nav=page.getByRole("navigation",{name:"Workspaces",exact:true});
+  assert.deepEqual(await nav.getByRole("button").allTextContents(),["Live Talk","Voice Shelf","Recording Desk"]);
+  const selection=nav.locator('[aria-pressed="true"]');
+  assert.equal(await selection.getAttribute("id"),buttonId);
+  assert.equal(await selection.getAttribute("aria-controls"),panelId);
+  assert.equal(await selection.evaluate(e=>getComputedStyle(e).borderBottomWidth),"2px");
+  assert(await page.locator("#"+panelId).isVisible());
+  const touchTargets=await nav.getByRole("button").evaluateAll(buttons=>buttons.every(button=>{
+    const r=button.getBoundingClientRect();
+    return r.width>=44&&r.height>=44;
+  }));
+  assert(touchTargets,"all named workspaces retain 44px targets");
+}
+
 async function fit(page,label,selectors){
   const result=await page.evaluate(selectors=>{
     const root=document.documentElement;
@@ -43,12 +58,18 @@ async function fit(page,label,selectors){
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     await page.goto(url);
     await page.locator("#talkView").waitFor();
+    const mastHeights=[];
     for(const width of [390,768,1024,1440]){
       await page.setViewportSize({width,height:900});
       await fit(page,width+"px default",["#enterFocus","#openLiveText"]);
+      const mast=await page.locator("header.mast").evaluate(e=>e.getBoundingClientRect().height);
+      assert(mast<=(width===390?101:62),`Workspace bar occupied ${mast}px at ${width}px`);
+      mastHeights.push(width+"px: "+mast+"px");
+      await activeWorkspace(page,"talkTab","talkView");
       if(process.env.EVIDENCE_DIR&&(width===390||width===1440))
         await page.screenshot({path:process.env.EVIDENCE_DIR+"/after-"+width+".png",fullPage:true});
     }
+    console.log("PASS: named workspace targets and mast height ("+mastHeights.join(", ")+").");
     await page.locator("#quietDisplay").check();
     assert.equal(await page.locator(".channel-art").isVisible(),false);
     await page.reload();
@@ -101,6 +122,7 @@ async function fit(page,label,selectors){
       await resized.locator("#exitFocus").press("Escape");
       await resized.locator("#shelfTab").press("Enter");
       await resized.locator("#savedVoices button").waitFor();
+      await activeWorkspace(resized,"shelfTab","shelfView");
       await fit(resized,label+" Voice Shelf",["#voiceSearch","#savedVoices button","#bindSpeaker"]);
       const voice=resized.locator("#savedVoices button").first();
       await voice.press("Enter");
@@ -108,6 +130,7 @@ async function fit(page,label,selectors){
       await resized.locator("#voiceTechnical > summary").press("Enter");
       await fit(resized,label+" Voice Shelf details",["#voiceReadiness","#selectedBinding","#voiceTechnicalCopy"]);
       await resized.locator("#sceneTab").press("Enter");
+      await activeWorkspace(resized,"sceneTab","sceneView");
       await resized.locator("#create").press("Enter");
       await fit(resized,label+" New scene",["#title","#newScene button"]);
       const title="Projektionsprotokoll".repeat(4);
