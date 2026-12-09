@@ -1,0 +1,24 @@
+# Dex Vox plan reconciliation
+
+This is a measured baseline against the 80-item Dex Vox Master Implementation and Release Directive and the original [twenty-upgrade checkpoint](../UPGRADES.md). It is not a claim that all 80 acceptance gates passed. The [tracked ledger](UPLIFT-LEDGER.md) is the item-by-item implementation and evidence record. Older entries reporting 48/31/1 grouped some incomplete behaviors under “implemented” and did not distinguish disabled experiments.
+
+## Baseline checked before new changes
+
+- Audited exact `ba247919c25a43cd7b6331d1ba2de1ed319dd89c`. GitHub main, the clean MacBook checkout, the Big Mac serving checkout, the launcher build marker and the served browser asset agreed. Inventory found one installed Brave-based Dex Vox app and one matching persistent Dock entry. Hosted [regression 48277450033](https://github.com/westkitty/Dex_Vox/actions/runs/48277450033) passed.
+- Independently reran 408 Python tests and five Chromium journeys: Start/Resume recovery, ordinary keyboard controls, session privacy, both explicitly reviewed translation directions, and vocabulary hints with review before generation. Browser audio inputs were isolated fixtures, not the owner's microphone. The source detector for the validated release returned no findings; this is not a new VoiceOver or native Brave visual acceptance run.
+- On the live release, one explicit local **text-only, no-history** session returned a reply from the real paired engine, closed its token, and returned all release-occupancy counts to zero. No microphone or voice output. The complete probe took roughly 23 seconds including startup and cleanup. Do not interpret that single text measurement as first-token, first-audio or acoustic p50/p95.
+- The live voice-readiness check accepted the existing Tiger binding. No voice was replaced, synthesized or approved during the audit. DexGPT's own speaking voice is unassigned; text still works. Only a manually made and approved voice should be promoted.
+
+## What the earlier count hid
+
+| Area | Proven boundary | Not verified or not shipped |
+|---|---|---|
+| Spoken roundtable (E10) | Bounded manual text Director, plus isolated spoken scheduler tests | Spoken browser route with one capture/output owner, matched approved voices and global Interrupt |
+| Translation (E19) | Two explicitly reviewed English/Spanish phrase journeys, exact language voice and explicit playback in fixture | Continuous call interpretation or Brave/Zoom overlay; real bidirectional voice/mic acceptance |
+| Canon review (48) | Offline private literal check with Unicode normalization and clearing on exit | The audited baseline did not flag meaning or paraphrases; automated advisories must never approve canon |
+| Automation (59) | Local permissioned MCP production operations in fixture | Working private ChatGPT connector and real browse/audition workflow; do not expose loopback as a public listener |
+| Experimental audio (65, 66, 72, 74) | Local comparisons and isolated race/queue proofs | Not enabled: semantic turn ending, false-interruption classification, parallel live TTS and adaptive playback buffering |
+| Mixed microphone (71) | Isolated-channel activity and evaluation of supplied labels | No installed qualifying detector or active mixed-mic speaker separation |
+| Vocabulary (70) and physical gates | Exact vocabulary-selection and manual review path; limited native file-fed recognition evidence | Paired accuracy evidence for ordinary speech and critical names; physical headset, echo, latency and listening gates |
+
+A metadata “ready” result is not voice likeness. A synthetic or file-fed browser test is not a physical microphone check. Follow [voice release checks](../VOICE-RELEASE.md) for actual headset and echo verification and the 30-minute performance gate. Leave features off rather than enable an unproven experiment for the sake of the tally.
