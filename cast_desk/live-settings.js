@@ -30,7 +30,14 @@
   let character=null, session=null, textRun=null, textStarting=false, textClosing=null, voiceStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
   const modelInfo=el("p","Choose an installed model to load it before you speak.");
   modelInfo.className="hint";modelInfo.setAttribute("role","status");modelRoot.append(modelInfo);
-  let defaultModel=null, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=0, expiryTimer;
+  let defaultModel=null, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=null, expiryTimer;
+  const MODEL_IDLE_MESSAGE="The model may be idle. Load it again, or start a conversation.";
+  const stillWarm=()=>expires!==null&&Date.now()<expires.wall&&performance.now()<expires.monotonic;
+  function refreshWarmStatus(){
+    if(prepared===currentPick().key&&!preparing&&!stillWarm())modelInfo.textContent=MODEL_IDLE_MESSAGE;
+  }
+  window.addEventListener("focus",refreshWarmStatus);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshWarmStatus();});
   const currentModel=()=>models.value||defaultModel;
   function currentPick(){
     const model=currentModel(),preset=presets.value;
@@ -80,7 +87,7 @@
   async function prepare(force=false,duringStartup=false){
     if(session||textRun||models.disabled&&!duringStartup)return;
     const choice=currentPick();if(!choice.model)return;
-    if(!force&&!preparing&&prepared===choice.key&&Date.now()<expires)return;
+    if(!force&&!preparing&&prepared===choice.key&&stillWarm())return;
     wanted=choice;
     if(preparing){
       modelInfo.textContent="Preparing "+choice.model+"…";
@@ -91,19 +98,26 @@
         const {model,preset,key}=wanted;wanted=null;
         // Another request can change which model is loaded even if it later
         // fails. Only a fresh confirmation can restore the ready indicator.
-        prepared=null;expires=0;clearTimeout(expiryTimer);
+        prepared=null;expires=null;clearTimeout(expiryTimer);
         modelInfo.textContent="Preparing "+model+"…";
         try{
+          const requestClock={wall:Date.now(),monotonic:performance.now()};
           const result=await api("live/prepare-model",{model,...(preset==="standard"?{}:{inference_preset:preset})});
           if(result.loaded!==model&&result.loaded!==model+":latest")throw Error("The selected model was not confirmed.");
           if(preset!=="standard"&&result.inference_preset!==preset)throw Error("The reply budget was not confirmed.");
-          prepared=key;expires=Date.now()+80000;
-          clearTimeout(expiryTimer);
-          expiryTimer=setTimeout(()=>{
-            if(currentPick().key===key&&!preparing)modelInfo.textContent="The model may be idle. Load it again, or start a conversation.";
-          },80000);
+          if(!Number.isInteger(result.idle_seconds)||result.idle_seconds<1||result.idle_seconds>90)
+            throw Error("The paired host did not confirm how long the model stays ready.");
+          const wall=Date.now(), mono=performance.now();
+          // Count the entire round trip conservatively; a slow receipt cannot
+          // claim a fresh warm window. Wall time also catches host sleep.
+          const windowMs=Math.max(0,Math.min(80000,result.idle_seconds*1000-
+            Math.max(wall-requestClock.wall,mono-requestClock.monotonic)-500));
+          prepared=key;expires={wall:wall+windowMs,monotonic:mono+windowMs};
+          if(windowMs>0)expiryTimer=setTimeout(refreshWarmStatus,Math.ceil(windowMs));
           if(wanted?.key===key)wanted=null;
-          if(currentPick().key===key&&!wanted)modelInfo.textContent=model+" · Ready to talk"+(preset==="standard"?"":" · "+presetLabels[preset]);
+          if(currentPick().key===key&&!wanted)modelInfo.textContent=windowMs>0
+            ?model+" · Ready to talk"+(preset==="standard"?"":" · "+presetLabels[preset])
+            :MODEL_IDLE_MESSAGE;
         }catch(error){
           if(wanted?.key===key)wanted=null;
           if(currentPick().key===key&&!wanted)modelInfo.textContent="Couldn’t load "+model+". "+error.message;
@@ -116,7 +130,7 @@
   modelPane.addEventListener("toggle",()=>{if(modelPane.open&&!menuLoaded)listModels();});
   window.voxLive.waitForModel=async onWait=>{
     if(preparing){onWait?.();await preparing;}
-    else if(prepared&&prepared===currentPick().key&&Date.now()>=expires){onWait?.();await prepare(false,true);}
+    else if(prepared&&prepared===currentPick().key&&!stillWarm()){onWait?.();await prepare(false,true);}
   };
   const hintHolder=el("div");
   const spelling=field(hintHolder,"Use saved spellings for speech recognition","input","liveSpellingHints");

@@ -15,7 +15,7 @@ const {setTimeout:after}=require("node:timers/promises");
     let holdExtended, releaseExtended;
     const extendedReceived=new Promise(resolve=>{holdExtended=resolve;});
     const allowExtended=new Promise(resolve=>{releaseExtended=resolve;});
-    let holdOnce=true;
+    let holdOnce=true, shortLease=false;
     await page.route("**/api/live/prepare-model",async route=>{
       const body=route.request().postDataJSON();
       preparation.push([body.model,body.inference_preset||"standard"]);
@@ -25,6 +25,14 @@ const {setTimeout:after}=require("node:timers/promises");
         holdExtended(result.status());
         await allowExtended;
         return route.fulfill({response:result});
+      }
+      if(shortLease){
+        shortLease=false;
+        const receipt=await route.fetch({timeout:5000});
+        assert.equal(receipt.status(),200);
+        const payload=await receipt.json();
+        await after(1100);
+        return route.fulfill({response:receipt,json:{...payload,idle_seconds:1}});
       }
       return route.continue();
     });
@@ -94,6 +102,15 @@ const {setTimeout:after}=require("node:timers/promises");
     assert.equal(await model.inputValue(),"","reloading must not replace the configured default");
     assert.equal(await preset.inputValue(),"standard","reply budget is a next-conversation choice, not a saved account setting");
     assert.equal(preparation.length,preparationsBeforeReload,"reloading or opening settings doesn't warm a model");
+    shortLease=true;
+    await page.getByRole("button",{name:"Load selected model",exact:true}).click();
+    await page.getByRole("status").filter({hasText:"The model may be idle. Load it again, or start a conversation."}).waitFor();
+    assert.equal(preparation.length,preparationsBeforeReload+1,"expired preparation does not automatically retry");
+    assert.equal(await page.getByText("test · Ready to talk",{exact:true}).count(),0);
+    await page.getByRole("button",{name:"Load selected model",exact:true}).click();
+    await page.getByText("test · Ready to talk",{exact:true}).waitFor();
+    assert.equal(preparation.length,preparationsBeforeReload+2,"explicit retry obtains a new verified ready window");
+
     assert.equal(await page.evaluate(()=>window.micRequests),0);
     assert.deepEqual(errors,[]);
     console.log("Inference presets: two installed fixture models; exact 56/160-token payloads, in-flight and failed re-selection, reload defaults, active lock, no capture.");
