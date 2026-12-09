@@ -191,6 +191,19 @@ jobs:
               DEX_TEST_URL=http://127.0.0.1:4516 FINISH_WIDTH="$width" node tests/finishing_browser.cjs
             )
           done
+      - name: Verify explicit private text translation
+        run: |
+          export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
+          export CHROMIUM="$(node -p 'require("playwright").chromium.executablePath()')"
+          PYTHONPATH=. python3 tests/translation_route_fixture.py 4519 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 25); do
+            curl -fsS http://127.0.0.1:4519/api/health >/dev/null && break
+            sleep .2
+          done
+          DEX_TEST_URL=http://127.0.0.1:4519/ node tests/translation_route_browser.cjs
+          DEX_TEST_URL=http://127.0.0.1:4519/ node tests/translation_panel_browser.cjs
       - name: Verify nondestructive scene edits, timeline, and caption exports
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
