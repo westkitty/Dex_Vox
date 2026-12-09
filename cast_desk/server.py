@@ -514,7 +514,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(403, {"error": "Only the local app origin is allowed."})
         path = urlsplit(self.path).path
         app = self.server.app
-        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/signature-ui.js": ("signature-ui.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
+        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/signature-ui.js": ("signature-ui.js", "text/javascript"), "/canon-review.js": ("canon-review.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
         try:
             if path in static:
                 f, mime = static[path]
