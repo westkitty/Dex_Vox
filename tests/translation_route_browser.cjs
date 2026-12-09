@@ -12,7 +12,7 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
     await page.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4519/");
     const panel=page.locator("#translateTextPanel");
     await panel.locator("summary").press("Enter");
-    const direction=page.getByLabel("Translation direction"), output=page.getByLabel("Draft translation");
+    const direction=panel.getByLabel("Translation direction",{exact:true}), output=page.getByLabel("Draft translation");
     for(const [arrow,src,answer] of [
       ["en-es","The letter is ready.","La carta está lista."],["es-en","La carta está lista.","The letter is ready."]
     ]){

@@ -83,7 +83,7 @@ function wav(){
     const status=page.locator("#spokenStatus");
     const button=name=>page.getByRole("button",{name,exact:true});
     const choose=async value=>{
-      await modal.getByLabel("Translation direction").selectOption(value);
+      await modal.getByLabel("Spoken input and output languages",{exact:true}).selectOption(value);
       await modal.getByLabel("Assigned output voice").selectOption(real?"codec":"dexgpt");
       await page.locator("#spokenApproval").check();
       await button("Check setup").press("Enter");

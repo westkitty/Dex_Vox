@@ -44,7 +44,7 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       });
       await page.goto(process.env.DEX_TEST_URL);
       const panel=page.locator("#translateTextPanel"), summary=panel.locator("summary"), form=panel.locator("form");
-      const direction=page.getByLabel("Translation direction"), input=page.getByLabel("Text to translate"), output=page.getByLabel("Draft translation");
+      const direction=panel.getByLabel("Translation direction",{exact:true}), input=page.getByLabel("Text to translate"), output=page.getByLabel("Draft translation");
       const translate=page.getByRole("button",{name:"Translate",exact:true}), status=panel.getByRole("status");
       await summary.press("Enter");
       await status.filter({hasText:"Text translation is unavailable"}).waitFor();
