@@ -67,6 +67,17 @@ class CanonAdvisoryTests(TestCase):
         with self.app.studio.connect() as db:
             self.assertEqual(tuple(db.iterdump()), before)
 
+    def test_generation_requires_one_result_per_boundary(self):
+        for count in (1, 2, 6, 1):
+            with self.subTest(count=count):
+                self.outputs = [json.dumps({"results": [
+                    {"rule": i, "signal": "not_flagged"} for i in range(1, count + 1)
+                ]})]
+                self.run_advice({**self.args, "boundaries": ["A boundary."] * count})
+        sizes = [call["format"]["properties"]["results"] for call in self.generations]
+        self.assertEqual([(row.get("minItems"), row.get("maxItems")) for row in sizes],
+                         [(1, 1), (2, 2), (6, 6), (1, 1)])
+
     def test_refuses_remote_embedding_unconfigured_without_loading_another_model(self):
         self.remote = True
         with self.assertRaisesRegex(Problem, "could not be verified"):
