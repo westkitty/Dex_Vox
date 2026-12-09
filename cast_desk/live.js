@@ -61,6 +61,48 @@
   let run = null, available = false, character = null, cast = [], busy = false,
     testVoices = false, shelfAvailable = false, deviceRevision = 0, viewRevision = 0;
   const focusView=$("talkView"), enterFocus=$("enterFocus"), exitFocus=$("exitFocus");
+  const mute=$("liveMute"), callTranscript=$("callTranscript"), voiceLog=$("callTranscriptEntries"),
+    emptyTranscript=$("callTranscriptEmpty"), textLog=$("callTextTranscriptLog"),
+    waveform=$("liveWaveform"), waveLine=$("liveWaveformLine");
+  const flatWave="0,22 320,22";
+  function chamberMode(mode){
+    const was=focusView.dataset.conversation;
+    if(!mode)delete focusView.dataset.conversation;
+    else focusView.dataset.conversation=mode;
+    callTranscript.hidden=!mode;
+    voiceLog.hidden=mode!=="voice";
+    textLog.hidden=mode!=="text";
+    waveform.toggleAttribute("hidden",mode!=="voice");
+    if(was!==mode){
+      voiceLog.replaceChildren();
+      waveLine.setAttribute("points",flatWave);
+      emptyTranscript.hidden=!mode;
+    }
+  }
+  function drawWave(frame, divisor=1){
+    if(!frame?.length||document.hidden||quiet.checked||matchMedia("(prefers-reduced-motion: reduce)").matches){
+      waveLine.setAttribute("points",flatWave);return;
+    }
+    const steps=48, points=[];
+    for(let i=0;i<=steps;i++){
+      const index=Math.min(frame.length-1,Math.floor(i*frame.length/(steps+1)));
+      const level=Math.max(-1,Math.min(1,frame[index]/divisor));
+      points.push((i*320/steps).toFixed(1)+","+(22-level*19).toFixed(1));
+    }
+    waveLine.setAttribute("points",points.join(" "));
+  }
+  function showPassage(turn, dialogue){
+    if(voiceLog.lastElementChild?.dataset.turn===String(turn)||
+        typeof dialogue?.input!=="string"||typeof dialogue?.reply!=="string")return;
+    emptyTranscript.hidden=true;
+    for(const [label,body] of [["You",dialogue.input],[characterLabel(),dialogue.reply]]){
+      const line=document.createElement("li"), name=document.createElement("strong"), words=document.createElement("p");
+      name.textContent=label;words.textContent=body;line.dataset.turn=String(turn);
+      line.dataset.speaker=label==="You"?"user":character;
+      line.append(name,words);voiceLog.append(line);
+    }
+    while(voiceLog.children.length>40)voiceLog.firstElementChild.remove();
+  }
   let cancelPendingCapture=null, cancelPendingStartForSelection=null;
   const startInputCheck=$("startInputCheck"),cancelInputCheck=$("cancelInputCheck"),
     inputCheckStatus=$("inputCheckStatus"),inputCheckResults=$("inputCheckResults"),inputCheckScale=$("inputCheckScale");
@@ -189,7 +231,11 @@
     document.querySelector(".channel").dataset.phase=phase;
     state.textContent = detail || phase;
     const mic=run?.stream?.getAudioTracks().find(track=>track.readyState==="live");
-    $("focusMicState").textContent=mic?(mic.enabled?"Mic on":"Mic paused"):"Mic off";
+    $("focusMicState").textContent=mic?(run.userMuted?"Mic muted":mic.enabled?"Mic on":"Mic paused"):"Mic off";
+    mute.hidden=!run||!!run.held;
+    mute.disabled=!mic||!!run?.transportDown;
+    mute.setAttribute("aria-pressed",String(!!run?.userMuted));
+    mute.textContent=run?.userMuted?"Unmute microphone":"Mute microphone";
     interrupt.hidden = !run;
     interrupt.disabled = !["Thinking","Speaking","Transcribing","Replay"].includes(phase);
     replay.hidden = !run?.replayCache?.length;
@@ -203,6 +249,8 @@
     const c = cast.find(x => x.id === character);
     $("talkView").dataset.character=character||"";
     transport.toggleAttribute("data-active",!!run);
+    if(run)chamberMode("voice");
+    else if(focusView.dataset.conversation==="voice")chamberMode(null);
     readout.hidden=!run;
     captionOption.hidden=!captionAvailable||!available;
     captionCheck.disabled=!!run||busy;
@@ -237,6 +285,7 @@
       node.disconnect();
     }
     s.nodes.clear();
+    drawWave(null);
     s.replaying=false;
     s.replayParts=[];s.replaySamples=0;
     s.playhead = s.audio?.currentTime||0; s.received = 0; s.finish = null; s.firstStart = null; s.firstStages = null;
@@ -249,11 +298,12 @@
     const draft=!!s.waitReview||s.reviewTurn!=null;
     s.waitReview=false;s.reviewTurn=null;
     reviewForm.hidden=true;reviewText.value="";confirmReview.disabled=false;discardReview.disabled=false;
-    if(draft&&unmute)for(const track of s.stream?.getAudioTracks()||[])track.enabled=true;
+    if(draft&&unmute&&!s.userMuted)for(const track of s.stream?.getAudioTracks()||[])track.enabled=true;
   }
   function releaseCapture(s){
-    const {tap,mic,stream,audio}=s;
-    s.tap=s.mic=s.stream=s.audio=null;
+    const {tap,mic,stream,audio,waveAnalyser,waveTimer}=s;
+    clearInterval(waveTimer);waveAnalyser?.disconnect();drawWave(null);
+    s.tap=s.mic=s.stream=s.audio=s.waveAnalyser=s.waveTimer=null;
     if(tap){tap.port.onmessage=null;tap.disconnect();}
     mic?.disconnect();
     stream?.getTracks().forEach(track=>track.stop());
@@ -266,7 +316,18 @@
   function attachCapture(s,audio,stream){
     const mic=audio.createMediaStreamSource(stream),tap=new AudioWorkletNode(audio,"vox-capture",{numberOfOutputs:0});
     mic.connect(tap);
-    Object.assign(s,{audio,stream,mic,tap,playhead:audio.currentTime});
+    const waveAnalyser=audio.createAnalyser?.();
+    let waveTimer=null;
+    if(waveAnalyser){
+      waveAnalyser.fftSize=512;waveAnalyser.connect(audio.destination);
+      const samples=new Float32Array(waveAnalyser.fftSize);
+      waveTimer=setInterval(()=>{
+        if(s!==run||!s.nodes.size||document.hidden)return;
+        waveAnalyser.getFloatTimeDomainData(samples);drawWave(samples);
+      },100);
+    }
+    if(s.userMuted)for(const track of stream.getAudioTracks())track.enabled=false;
+    Object.assign(s,{audio,stream,mic,tap,waveAnalyser,waveTimer,playhead:audio.currentTime});
     showEchoEvidence(stream,"call");
     tap.port.onmessage=e=>onSpeech(s,e.data);
     for(const track of stream.getTracks())track.addEventListener("ended",()=>{
@@ -528,7 +589,7 @@
     return s.recovery;
   }
   function onSpeech(s, frame) {
-    if (s !== run || s.transportDown || s.replaying || s.held || s.waitReview) return;
+    if (s !== run || s.transportDown || s.replaying || s.held || s.waitReview || s.userMuted) return;
     const phase = state.dataset.phase;
     let energy = 0; for (const sample of frame) energy += sample * sample;
     const rms = Math.sqrt(energy / frame.length) / 32768;
@@ -536,6 +597,7 @@
     if(now-s.lastMeter>=100&&!document.hidden){
       s.lastMeter=now;
       meter.value=Math.min(1,rms*3);
+      if(!s.nodes.size)drawWave(frame,32768);
       const clipping=frame.some(v=>Math.abs(v)>=32600);
       const label=clipping?"Clipping":rms>.018?"Signal":"Quiet";
       const level=$("micLevelState");
@@ -625,7 +687,7 @@
       if (Math.abs(pcm.duration - event.samples / 24000) > .03) throw Error("Unverified reply audio.");
       if (s.playhead - s.audio.currentTime > 24) throw Error("Playback fell behind.");
       const node = s.audio.createBufferSource();
-      node.buffer = pcm; node.connect(s.audio.destination);
+      node.buffer = pcm; node.connect(s.waveAnalyser||s.audio.destination);
       s.playhead = Math.max(s.audio.currentTime + .03, s.playhead);
       if (s.firstStart === null) {
         s.firstStart = s.playhead;
@@ -671,10 +733,11 @@
       // Commit playback and its optional estimate together; End still releases
       // all local devices immediately and waits only before closing the session.
       const estimate=Number.isInteger(ms)&&ms>0&&ms<=60000 ? ms : null;
-      const receipt=await action("heard", {session:s.token,turn,samples:actual,ms:estimate,stages});
+      const receipt=await action("heard", {session:s.token,turn,samples:actual,ms:estimate,stages,display_dialogue:true});
       if (!valid(s, epoch, turn)) return;
       if(receipt.heard){
         s.replayCache=replayParts;
+        showPassage(turn,receipt.dialogue);
         emit("heard",{session:s.token,turn});
       }
       show("Listening", "Listening…");
@@ -864,6 +927,19 @@
     }
   };
   finishTurn.onclick = () => { if (run) flush(run); };
+  mute.onclick=()=>{
+    const s=run;
+    if(!s||s.held||s.transportDown||!s.stream)return;
+    s.userMuted=!s.userMuted;
+    for(const track of s.stream.getAudioTracks())track.enabled=!s.userMuted&&!s.waitReview;
+    if(s.userMuted){
+      clearCapture(s);
+      if(!s.nodes.size)drawWave(null);
+      meter.value=0;$("micLevelState").textContent="Muted";
+    }else $("micLevelState").textContent=s.waitReview?"Mic paused":"Quiet";
+    // Preserve the playback phase and running reply; this is not Hold.
+    show(state.dataset.phase,state.textContent);
+  };
   hold.onclick=async()=>{
     const s=run;if(!s||s.held||s.transportDown)return;
     s.held=true;s.block=true;s.gate++;s.replayCache=null;
@@ -908,8 +984,8 @@
       if(audio.sampleRate<16000)throw Error("This device’s microphone sample rate is not supported.");
       attachCapture(s,audio,stream);
       s.held=false;s.block=false;s.resuming=false;s.holdReady=false;s.unhold();
-      $("micLevelState").textContent="Quiet";
-      show("Listening","Resumed. Listening…");
+      $("micLevelState").textContent=s.userMuted?"Muted":"Quiet";
+      show("Listening",s.userMuted?"Resumed. Microphone muted.":"Resumed. Listening…");
       hold.focus();
     }catch(e){
       cancel();
@@ -968,7 +1044,7 @@
     clearCapture(s);
     let at=s.audio.currentTime+.03;
     for(const pcm of s.replayCache){
-      const node=s.audio.createBufferSource();node.buffer=pcm;node.connect(s.audio.destination);
+      const node=s.audio.createBufferSource();node.buffer=pcm;node.connect(s.waveAnalyser||s.audio.destination);
       s.nodes.add(node);
       node.onended=()=>{
         node.disconnect();s.nodes.delete(node);
@@ -1024,6 +1100,7 @@
     },
     away() { invalidateCapture(); paintFocus(false); stopRun(); emit("away", null); },
     toTranscript,
+    chamberMode,
     handoffRevision:()=>viewRevision,
     hasConversation:()=>!!(run||busy||window.voxLive.isTextActive?.()||window.voxLive.isTextStarting?.()),
     isCalibrating:()=>!!calibration,

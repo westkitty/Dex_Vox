@@ -62,6 +62,37 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
  assert.equal(await p.getByLabel("Wait after speaking").inputValue(),"300");
  assert.equal(await p.getByRole("combobox",{name:"Microphone",exact:true}).inputValue(),"");
  await p.locator("#liveSettings > summary").click();
+ if(process.env.DEX_CHAMBER_TRANSCRIPT){
+   const ack=p.waitForResponse(r=>r.url().endsWith("/api/live/heard")&&r.ok(),{timeout:22000});
+   await p.getByRole("heading",{name:"Quick Settings"}).waitFor();
+   await p.getByRole("button",{name:"Start conversation"}).click();
+   await p.locator("#liveStatus").filter({hasText:"is speaking"}).waitFor({timeout:14000});
+   assert(await p.getByRole("heading",{name:"Quick Settings"}).isHidden());
+   assert(await p.locator("#liveWaveform").isVisible());
+   assert(await p.locator("#callTranscript").isVisible());
+   await p.waitForFunction(()=>document.getElementById("liveWaveformLine").getAttribute("points").split(" ").length>2);
+   await p.getByRole("button",{name:"Mute microphone",exact:true}).click();
+   assert(await p.getByRole("button",{name:"Unmute microphone",exact:true}).isVisible());
+   assert(await p.evaluate(()=>proof.streams[0].getAudioTracks().every(t=>!t.enabled&&t.readyState==="live")));
+   assert.equal(await p.locator("#liveStatus").getAttribute("data-phase"),"Speaking","mute leaves playback running");
+   const captured=await (await ack).json();
+   assert(captured.heard&&captured.dialogue.input&&captured.dialogue.reply);
+   const rows=p.locator("#callTranscriptEntries li");
+   await rows.nth(1).waitFor();
+   assert.deepEqual(await rows.locator("strong").allTextContents(),["You","DexGPT"]);
+   assert.deepEqual(await rows.locator("p").allTextContents(),[captured.dialogue.input,captured.dialogue.reply]);
+   assert(await p.evaluate(()=>proof.streams[0].getAudioTracks().every(t=>!t.enabled)));
+   await p.getByRole("button",{name:"Unmute microphone",exact:true}).click();
+   assert(await p.evaluate(()=>proof.streams[0].getAudioTracks().every(t=>t.enabled)));
+   await p.getByRole("button",{name:"End conversation"}).click();
+   assert(await p.locator("#callTranscript").isHidden());
+   assert.equal(await rows.count(),0,"End clears the visible dialogue");
+   assert(await p.getByRole("heading",{name:"Quick Settings"}).isVisible());
+   assert(await p.evaluate(()=>proof.streams[0].getAudioTracks().every(t=>t.readyState==="ended")));
+   assert.deepEqual(issues,[]);
+   console.log("PASS: pre-call settings/active transcript, measured waveform, mute leaves exact playback alive, End clears session.");
+   return;
+ }
  if(process.env.DEX_LONG_REPLY){
    let micTurns=0;
    p.on("request",r=>{if(r.url().endsWith("/api/live/utterance"))micTurns++;});

@@ -522,7 +522,7 @@
   function clearFailed(){failedBox.hidden=true;failedBox.open=false;failedText.value="";}
   function syncFailed(){restoreFailed.disabled=!!text.value||send.disabled;}
   text.addEventListener("input",syncFailed);
-  const log=el("div");log.setAttribute("aria-live","polite");
+  const log=el("div");byId("callTextTranscriptLog").append(log);
   const alternateBox=el("details");alternateBox.id="liveAlternateReply";alternateBox.hidden=true;
   alternateBox.append(el("summary","Try another reply"));
   const alternateHelp=el("p","One alternative for the last message. Keeping it replaces only the displayed reply. In a no-history conversation, neither reply is carried into the next turn.");
@@ -634,7 +634,7 @@
     alternateStatus.textContent="Alternative canceled. Original reply kept.";
     syncTextActions();text.focus();
   }
-  textSection.append(form,log,alternateBox);
+  textSection.append(form,alternateBox);
   button(textSection,"End text conversation",wrap(endText));
   const bookmarks=el("details");bookmarks.id="conversationBookmarks";bookmarks.className="secondary";
   const bookmarkStatus=el("p");bookmarkStatus.setAttribute("role","status");
@@ -825,7 +825,7 @@
       if(stale()){await api("live/close",{session:result.session}).catch(()=>{});return;}
       const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null,no_history:result.no_history,textOnly:result.text_only===true,
         model:result.model,inference_preset:result.inference_preset,inference_options:result.inference_options,session_mode:result.session_mode};
-      textRun=run;syncModelControls();form.hidden=false;log.replaceChildren();clearAlternateView();syncTextActions();
+      textRun=run;window.voxLive.chamberMode("text");syncModelControls();form.hidden=false;log.replaceChildren();clearAlternateView();syncTextActions();
       textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
       pollText(run);
     }catch(error){if(!stale())throw error;}
@@ -877,12 +877,14 @@
               continue;
             }
             textStatus.textContent="Text only. Microphone and voice playback are off.";
-            const replyNode=el("p",event.reply);
-            log.append(el("p","You: "+event.input),replyNode);
+            const replyNode=el("p",event.reply), replyLine=el("div");
+            replyLine.append(el("strong",byId("liveIdentity").textContent),replyNode);
+            log.append(el("p","You: "+event.input),replyLine);
+            byId("callTranscriptEmpty").hidden=true;
+            while(log.children.length>12){log.firstElementChild.remove();log.firstElementChild.remove();}
             if(alternateAllowed(run))run.lastTextReply={turn:event.turn,input:event.input,replyNode,used:false};
             syncTextActions();
             if(run.no_history===false){bookmarkTurn={session:run.session,turn:event.turn};syncBookmarks();}
-            while(log.childElementCount>12)log.firstElementChild.remove();
           }
           if(event.type==="error"){
             const pending=run.pending;run.pending=null;
@@ -905,7 +907,7 @@
     const run=textRun;
     if(!run&&textClosing)return textClosing.catch(()=>{});
     if(run)textClosing=api("live/close",{session:run.session},AbortSignal.timeout(8000));
-    textRun=null;if(run){mode.value="neutral";if(bookmarkTurn?.session===run.session)bookmarkTurn=null;}syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();
+    textRun=null;if(run){window.voxLive.chamberMode(null);mode.value="neutral";if(bookmarkTurn?.session===run.session)bookmarkTurn=null;}syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();
     if(keepStatus!==true)textStatus.textContent=run?"Closing the text conversation…":"";
     if(!run)return;
     textActivity();
@@ -940,7 +942,7 @@
     if(!textRun)return;
     const run=textRun;
     if(alternateAllowed(run)){
-      textRun=null;if(bookmarkTurn?.session===run.session)bookmarkTurn=null;form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();paintActivation();
+      textRun=null;window.voxLive.chamberMode(null);if(bookmarkTurn?.session===run.session)bookmarkTurn=null;form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();paintActivation();
     }
     fetch("/api/live/close",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:run.session})}).catch(()=>{});
   });

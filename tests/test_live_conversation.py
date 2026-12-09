@@ -87,6 +87,25 @@ class TestConversation(unittest.TestCase):
             self.assertEqual(len(self.backend.inputs[-1]),2)
             self.assertNotIn("first reply",str(self.backend.inputs[-1]))
         finally:self.desk.close(mid)
+    def test_private_playback_can_display_exact_acknowledged_passage_once(self):
+        private=self.desk.start("mabel",no_history=True)["session"]
+        try:
+            session=self.desk.get(private)
+            turn=session.submit(PCM)["turn"]
+            self.wait_for(session,"drained")
+            self.assertEqual(session.ack(turn,47999,display_dialogue=True),{"heard":False})
+            receipt=session.ack(turn,48000,display_dialogue=True)
+            self.assertEqual(receipt["dialogue"],{
+                "input":"Synthetic witness phrase.",
+                "reply":"The first reply was delivered. The second reply was delivered.",
+            })
+            self.assertEqual(session.ack(turn,48000,display_dialogue=True),{"heard":True})
+            self.assertEqual(list(session.heard),[])
+            self.assertIsNone(session.bookmark_passage)
+            self.assertIsNone(session.pending)
+        finally:
+            self.desk.close(private)
+
     def test_interrupt_drops_in_flight_reply_and_rejects_old_ack(self):
         self.backend.barrier=threading.Event()
         g=self.session.submit(PCM)["turn"]

@@ -806,7 +806,7 @@ class LiveSession:
                         self.bookmark_passage=(event.turn,event.payload.input,event.payload.reply)
             return {"turn":self.turn,"cursor":self.seq,"closed":self.done,"events":[event.wire() for event in self.events]}
 
-    def ack(self,gen,samples,ms=None,stages=None):
+    def ack(self,gen,samples,ms=None,stages=None,*,display_dialogue=False):
         with self.cv:
             if self.latest_ack==(gen,samples) and gen==self.turn:
                 return {"heard":True}
@@ -824,7 +824,12 @@ class LiveSession:
                 row=self.metrics.get(gen)
                 if row and row["utterance"]=="mic":
                     self._note_timing(row,ms,stages)
-                return {"heard":True}
+                reply={"heard":True}
+                if display_dialogue is True:
+                    # Return the acknowledged passage for the live view, without adding
+                    # it to history, logs or repeated acknowledgements in private mode.
+                    reply["dialogue"]={"input":u,"reply":a}
+                return reply
             return {"heard":False}
 
     def save_bookmark(self, profiles, name, turn):
