@@ -83,10 +83,13 @@ function within(promise,message){
       // boundary. It must not cue any playback after a character handoff.
       await within(audioCaptured.promise,"Fixture reply did not reach browser poll");
       assert.equal(await page.evaluate(()=>proof.scheduled),0);
-      await choose("dexgpt");
+      assert(await summary.isHidden(),"pre-call settings do not appear over the live dialogue");
+      // Exercise the existing handler directly to preserve the stale poll race
+      // test even though the ordinary UI now requires End before choosing.
+      await page.locator('#characterOptions [data-speaker="dexgpt"]').evaluate(button=>button.click());
       assert.equal(await noTracks(),false,"re-selecting the same character does not stop the call");
       const closed=page.waitForResponse(r=>r.ok()&&r.url().endsWith("/api/live/close")&&r.request().postDataJSON().session===active);
-      await choose("tiger");
+      await page.locator('#characterOptions [data-speaker="tiger"]').evaluate(button=>button.click());
       assert(await noTracks());
       await page.locator("#notice").filter({hasText:"Ended the session with DexGPT. Shard-God Tiger selected."}).waitFor();
       await within(tigerReadyArrived.promise,"Tiger readiness request did not arrive");
