@@ -11,6 +11,11 @@ from .local_model import configured_name, remote_metadata
 
 PROTOCOL = 1
 DIAGNOSTICS_SCHEMA = 3
+CAPABILITY_MANIFEST_SCHEMA = 1
+
+# Live and legacy speech input both pin the recognizer to English; this is
+# the app contract, not a claim about what the upstream model could do.
+SPEECH_INPUT_LANGUAGES = ("en",)
 
 def build_identity(root):
     try:
@@ -69,7 +74,7 @@ class RuntimeStatus:
             return {"state":"model_missing"}
         if not find_spec("mlx_whisper"):
             return {"state":"runtime_missing"}
-        return {"state":"configured", "languages":["en"], "streaming":False, "execution_verified":False}
+        return {"state":"configured", "languages":list(SPEECH_INPUT_LANGUAGES), "streaming":False, "execution_verified":False}
 
     def _shelf(self):
         if not self.app.studio.shelf:
@@ -86,6 +91,47 @@ class RuntimeStatus:
             # Readiness never emits URLs, paths, selected voice metadata, or exception text.
             return {"state":"unavailable"}
 
+    def _capabilities(self, services):
+        # These facts distinguish a configured path from a passive observation.
+        # None can be used to admit a live session or authorize an opt-in.
+        checks = {}
+        for name, configured, observed_state, evidence in (
+            ("ollama", bool(self.app.model), "available", "model_metadata"),
+            ("asr", bool(self.app.whisper), "configured", "model_files_and_runtime"),
+            ("voice_shelf", bool(self.app.studio.shelf), "available", "binding_metadata"),
+        ):
+            state = services[name]["state"]
+            observation = (
+                "pending" if state == "checking"
+                else evidence if state == observed_state
+                else "not_observed"
+            )
+            checks[name] = {
+                "configured": configured,
+                "observation": observation,
+                "execution_verified": False,
+            }
+        return {
+            "schema": CAPABILITY_MANIFEST_SCHEMA,
+            "checks": checks,
+            "speech_input": {
+                "languages": list(SPEECH_INPUT_LANGUAGES),
+                "automatic_language_detection": False,
+                "translation": False,
+                "streaming": False,
+                "live_speaker_labels": False,
+            },
+            "voice_output": {
+                "requires_exact_approved_voice": True,
+                "fallback_voice": False,
+            },
+            "opt_in": {
+                "asr_vocabulary": "per_session",
+                "model_warmup": "per_session",
+                "speaker_label_evaluation": "offline_only_unanimous_opt_in",
+            },
+        }
+
     def readiness(self):
         checked = monotonic()
         with self.lock:
@@ -97,4 +143,4 @@ class RuntimeStatus:
                     started=checked
                     self.jobs[name]=(job,started)
                 result[name]=job.result() if job.done() else {"state":"checking"}
-            return {"identity":self.identity(),"services":result}
+            return {"identity":self.identity(),"services":result,"capabilities":self._capabilities(result)}
