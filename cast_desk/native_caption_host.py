@@ -6,25 +6,37 @@ import platform
 import re
 from threading import Event, Lock
 
+from .native_caption_cache import CacheModelLease, CacheModelWorker, model_sources
 from .studio import Problem
 
 
 ENABLE = "DEX_VOX_NATIVE_CAPTION_PREVIEW"
 CONFIG_PIN = "DEX_VOX_NATIVE_CAPTION_CONFIG_SHA256"
 WEIGHTS_PIN = "DEX_VOX_NATIVE_CAPTION_WEIGHTS_SHA256"
-_MAX_WEIGHTS_BYTES = 1024 * 1024 * 1024
 _SHUTDOWN_BUDGET = 12
 _PIN = re.compile(r"[a-f0-9]{64}\Z")
 RESTART = "The native caption worker stopped. End this conversation and start a new one."
 
 
-def _native_worker(path, *, config_sha256, weights_sha256):
+def _native_worker(path, *, config_sha256, weights_sha256, stop):
     # The default application and unsupported hosts never import the lab
     # launcher. The pinned native transport independently owns sandbox,
     # no-fork, executable/model-pinning, protocol, and process-reap checks.
     from scripts.native_resident_prefix_lab import NativeResidentLab
-    return NativeResidentLab(path, config_sha256=config_sha256, weights_sha256=weights_sha256,
-                             language="en")
+    _,linked=model_sources(path)
+    staged=None
+    try:
+        if linked:
+            staged=CacheModelLease(path,{"config.json":config_sha256,"weights.npz":weights_sha256},stop)
+        if stop.is_set():
+            raise Problem("Native caption preparation was stopped.")
+        worker=NativeResidentLab(staged.path if staged else path,config_sha256=config_sha256,
+                                weights_sha256=weights_sha256,language="en")
+        return CacheModelWorker(worker,staged) if staged else worker
+    except BaseException:
+        if staged is not None:
+            staged.close()
+        raise
 
 
 def configured_native_caption_host(model, *, synthetic, environ=None):
@@ -37,13 +49,7 @@ def configured_native_caption_host(model, *, synthetic, environ=None):
         config, weights = environ.get(CONFIG_PIN, ""), environ.get(WEIGHTS_PIN, "")
         if not root.is_absolute() or not _PIN.fullmatch(config) or not _PIN.fullmatch(weights):
             return None
-        if (not root.is_dir() or root.resolve(strict=True) != root or
-                (root/"weights.safetensors").exists()):
-            return None
-        for name, limit in (("config.json", 64*1024), ("weights.npz", _MAX_WEIGHTS_BYTES)):
-            item=root/name
-            if item.is_symlink() or not item.is_file() or not 0 < item.stat().st_size <= limit:
-                return None
+        model_sources(root)
     except (OSError, ValueError, TypeError, RuntimeError):
         return None
     # Passive app startup observes only shape. Exact model checksums are read
@@ -171,7 +177,10 @@ class NativeCaptionHost:
         worker=None
         accepted=False
         try:
-            worker=self._factory(self._path,config_sha256=self._config,weights_sha256=self._weights)
+            kwargs={"config_sha256":self._config,"weights_sha256":self._weights}
+            if self._factory is _native_worker:
+                kwargs["stop"]=stop
+            worker=self._factory(self._path,**kwargs)
             if worker.prepare(stop) is None or stop.is_set():
                 raise Problem("The native caption worker did not become ready.")
             with self._lock:

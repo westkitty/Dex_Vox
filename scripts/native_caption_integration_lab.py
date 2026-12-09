@@ -24,6 +24,7 @@ import base64
 
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.incremental_asr import FRAME_BYTES
+from cast_desk.native_caption_cache import CacheModelWorker, model_sources
 from cast_desk.native_caption_host import CONFIG_PIN, ENABLE, WEIGHTS_PIN
 from cast_desk.server import App, Handler
 from cast_desk.studio import Studio
@@ -158,7 +159,7 @@ def loopback(app):
             task.join(2)
 
 
-def exercise(app, pcm, *, realtime=True):
+def exercise(app, pcm, *, realtime=True, require_cache_lease=False):
     """Run exact production handlers. Report timing and booleans, not preview/final text."""
     native_host=app.live.backend.native_caption_host
     if not native_host or not app.live.caption_preview_available:
@@ -175,7 +176,17 @@ def exercise(app, pcm, *, realtime=True):
             raise AcceptanceError("Server did not admit exact private native caption scope.")
         stale=False
         closed=False
+        scratch=None
         try:
+            if require_cache_lease:
+                worker=app.live.get(session).native_caption._worker
+                if not isinstance(worker,CacheModelWorker):
+                    raise AcceptanceError("No private cache clone lease served this session.")
+                scratch=worker._model_lease.path
+                if (stat.S_IMODE(scratch.stat().st_mode)!=0o700
+                        or any(stat.S_IMODE((scratch/name).lstat().st_mode)!=0o400
+                               or not stat.S_ISREG((scratch/name).lstat().st_mode) for name in _LIMITS)):
+                    raise AcceptanceError("Private cache clone lease permissions were not verified.")
             opened=_post(port,nonce,"caption-begin",{"session":session,"turn":0})
             scope={"session":session,"turn":0,"capture":opened["capture"]}
             onset=monotonic()
@@ -238,7 +249,11 @@ def exercise(app, pcm, *, realtime=True):
             stale=True
             if not native_host.available or app.live.release_occupancy()["open_sessions"]:
                 raise AcceptanceError("The native worker did not verify a clean private-session close.")
-            return {"prepare_ms":prepare_ms, "onset_to_partial_ms":round(1000*(first_draft-onset)),
+            if scratch is not None and os.path.lexists(scratch):
+                raise AcceptanceError("Private cache clone lease remained after worker close.")
+            return {"used_verified_temporary_cache_clone":scratch is not None,
+                    "temporary_cache_clone_removed":scratch is not None,
+                    "prepare_ms":prepare_ms, "onset_to_partial_ms":round(1000*(first_draft-onset)),
                     "fresh_final_after_submit_ms":round(1000*(reviewed-sent)),
                     "prefix_frames":committed,"complete_frames":len(pcm)//FRAME_BYTES,
                     "closed_owned_worker":closed,"stale_scope_refused":stale,
@@ -255,8 +270,15 @@ def _no_reply(*_):
 
 def native_run(args):
     inspected=inspect_model(args.model_dir,config_sha256=args.config_sha256,weights_sha256=args.weights_sha256)
-    if inspected["outcome"]!="regular_layout_pins_verified":
-        raise AcceptanceError("The exact test model layout is not admitted. Run inspect first.")
+    if args.require_cache_lease:
+        try:
+            _, linked=model_sources(args.model_dir)
+        except Exception:
+            linked=False
+        if not linked or not all(asset["pin_verified"] for asset in inspected["assets"].values()):
+            raise AcceptanceError("The exact cache-backed model layout and both pins are required.")
+    elif inspected["outcome"]!="regular_layout_pins_verified":
+        raise AcceptanceError("Use an admitted regular model, or require the temporary cache clone explicitly.")
     if not args.authorized_synthetic_fixture or not args.fixture_wav or not args.fixture_sha256:
         raise AcceptanceError("Native proof requires an explicitly authorized synthetic WAV and exact checksum.")
     pcm=load_approved_fixture(args.fixture_wav,args.fixture_sha256)
@@ -275,7 +297,7 @@ def native_run(args):
                 if path=="/api/tags" else {"capabilities":["completion"]}
             )
             backend.engines=LiveEnginePorts(_no_reply,_no_reply,_no_reply)
-            report=exercise(app,pcm)
+            report=exercise(app,pcm,require_cache_lease=args.require_cache_lease)
             return {"scope":"native resident; simulated file-clock through exact private HTTP handlers",
                     "voice_and_llm_test_stubs_only":True,"physical_or_browser_acceptance":False,**report}
         finally:
@@ -291,6 +313,7 @@ def main():
     parser.add_argument("--fixture-wav",type=Path)
     parser.add_argument("--fixture-sha256")
     parser.add_argument("--authorized-synthetic-fixture",action="store_true")
+    parser.add_argument("--require-cache-lease",action="store_true")
     args=parser.parse_args()
     try:
         if args.mode=="inspect":
