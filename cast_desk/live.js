@@ -140,6 +140,19 @@
   });
   const supported = () => !!(window.AudioContext && window.AudioWorkletNode && media?.getUserMedia);
   const outputSupported = () => !!window.AudioContext?.prototype.setSinkId;
+  const defaultDeviceHint=deviceHint.textContent, departedDevices=new Set();
+  function paintDeviceHint(){
+    let text=outputSupported()?defaultDeviceHint
+      :"Change playback in your system sound settings. Device names may appear after microphone permission.";
+    if(departedDevices.size){
+      const gone=[...(departedDevices.has(micDevice)?["microphone"]:[]),
+        ...(departedDevices.has(outputDevice)?["playback device"]:[])];
+      text="Unavailable: selected "+gone.join(" and ")+". The affected "+
+        (gone.length===1?"control now shows System default. Review it":"controls now show System default. Review them")+
+        " before starting. "+text;
+    }
+    if(deviceHint.textContent!==text)deviceHint.textContent=text;
+  }
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const emit = (name, detail) => window.dispatchEvent(new CustomEvent("vox:" + name, {detail}));
   const action = (name, args, keepalive = false) => fetch("/api/live/" + name, {
@@ -424,15 +437,14 @@
         named.forEach((device, i) => select.add(new Option(device.label || fallback + " " + (i + 1), device.deviceId)));
         if (before && named.some(d => d.deviceId === before)) select.value = before;
         if (before && !select.value) routingChanged = true;
-        if (before && !select.value && !s) {
-          deviceHint.textContent = "A selected device is no longer available. Check your selection before starting.";
-        }
+        if (before && !select.value && !s) departedDevices.add(select);
         if (s) {
           const id = kind === "audioinput" ? s.inputId : s.outputId;
           if (id && !named.some(d => d.deviceId === id)) removed = fallback;
         }
       }
       outputDevice.disabled = !outputSupported();
+      paintDeviceHint();
       if (removed) trackEnd(s, removed + " disconnected. Choose a device and start again.");
       if (routingChanged) {
         // Removing a choice via enumeration doesn't dispatch the select's change event.
@@ -889,6 +901,8 @@
     } catch { if (s === run) recover(s); }
   };
   for (const select of [micDevice, outputDevice]) select.addEventListener("change", () => {
+    departedDevices.delete(select);
+    paintDeviceHint();
     clearEchoEvidence();
     if(select===micDevice){
       const hadResult=!inputCheckResults.hidden;
@@ -900,7 +914,7 @@
     else cancelPendingStartForSelection?.();
   });
   outputDevice.disabled = !outputSupported();
-  if (!outputSupported()) deviceHint.textContent = "Change playback in your system sound settings. Device names may appear after microphone permission.";
+  paintDeviceHint();
   media?.addEventListener("devicechange",()=>{
     clearEchoEvidence();
     enumerateDevices();

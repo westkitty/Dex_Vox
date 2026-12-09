@@ -18,9 +18,23 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       });
       await page.addInitScript(()=>{
         window.captureAttempts=0;
+        window.playAttempts=0;
+        window.fixtureDevices=[
+          {kind:"audioinput",deviceId:"fixture-desk-input",label:"Fixture desk microphone"},
+          {kind:"audioinput",deviceId:"fixture-headset-input",label:"Fixture headset microphone"},
+          {kind:"audiooutput",deviceId:"fixture-headset-output",label:"Fixture headset playback"},
+        ];
         navigator.mediaDevices.getUserMedia=()=>{window.captureAttempts++;throw Error("Unexpected microphone use");};
+        navigator.mediaDevices.enumerateDevices=async()=>fixtureDevices;
+        // Locally synthetic selector support (no sink is opened).
+        Object.defineProperty(AudioContext.prototype,"setSinkId",{configurable:true,value:()=>{
+          throw Error("Unexpected output routing");
+        }});
+        HTMLMediaElement.prototype.play=async()=>{window.playAttempts++;throw Error("Unexpected playback");};
       });
       let emptyShelf=false;
+      await page.route("**/api/live/voice-readiness",r=>r.request().postDataJSON().speaker==="tiger"
+        ?r.fulfill({json:{state:"unavailable"}}):r.continue());
       await page.route("**/api/shelf/library",async route=>{
         const response=await route.fetch(),data=await response.json();
         const profile=data.profiles[0];
@@ -37,6 +51,62 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       const pressed=()=>page.locator("#savedVoices [aria-pressed=true]").evaluateAll(e=>e.map(b=>b.dataset.voice));
       await page.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4316/");
       await page.locator("#talkView").waitFor();
+      // Unavailable voice and disconnected audio routing must remain useful with a keyboard,
+      // without granting permission, binding an approval, or opening an output stream.
+      const tabTo=async (locator,direction="Tab")=>{
+        for(let i=0;i<36;i++){
+          if(await locator.evaluate(el=>document.activeElement===el))return;
+          await key(direction);
+        }
+        throw Error("Keyboard traversal missed "+locator);
+      };
+      await key("Tab");await key("Enter");await focus("liveHeading");
+      await tabTo(page.locator("#characterPicker > summary"));await key("Enter");
+      const tiger=page.locator('#characterOptions button[data-speaker="tiger"]');
+      await tabTo(tiger);await key("Enter");
+      const status=page.locator("#liveStatus"),blocked=page.locator("#liveStart"),setup=page.locator("#openVoiceShelf");
+      await status.filter({hasText:"assigned voice is unavailable"}).waitFor();
+      assert.equal(await blocked.isDisabled(),true);
+      assert.equal(await setup.getAttribute("aria-describedby"),"liveStatus");
+      await tabTo(page.locator("#liveSettings > summary"));await key("Enter");
+      const mic=page.getByRole("combobox",{name:"Microphone",exact:true});
+      const output=page.getByRole("combobox",{name:"Playback",exact:true});
+      const hint=page.locator("#liveDeviceHint");
+      await page.getByRole("option",{name:"Fixture headset playback",exact:true}).waitFor({state:"attached"});
+      assert.equal(await mic.getAttribute("aria-describedby"),"liveDeviceHint");
+      assert.equal(await output.getAttribute("aria-describedby"),"liveDeviceHint");
+      assert.equal(await hint.getAttribute("role"),"status");
+      await tabTo(mic);await key("End");
+      assert.equal(await mic.inputValue(),"fixture-headset-input");
+      await tabTo(output);await key("End");
+      assert.equal(await output.inputValue(),"fixture-headset-output");
+      await page.evaluate(()=>{
+        window.fixtureDevices=fixtureDevices.filter(d=>d.kind!=="audiooutput");
+        navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+      });
+      await hint.filter({hasText:/playback device.*System default/}).waitFor();
+      assert.equal(await output.inputValue(),"");
+      assert.equal(await mic.inputValue(),"fixture-headset-input");
+      await focus("liveOutputDevice");
+      await page.evaluate(()=>{
+        fixtureDevices.push({kind:"audiooutput",deviceId:"fixture-headset-output",label:"Fixture headset playback"});
+        navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+      });
+      await page.getByRole("option",{name:"Fixture headset playback",exact:true}).waitFor({state:"attached"});
+      assert.equal(await output.inputValue(),"","a returning device is not reselected without a choice");
+      await key("End");
+      assert.equal(await output.inputValue(),"fixture-headset-output");
+      await hint.filter({hasText:"Device names may appear"}).waitFor();
+      assert(!String(await hint.textContent()).includes("Unavailable:"));
+      await tabTo(setup,"Shift+Tab");await key("Enter");await focus("shelfHeading");
+      await page.getByText("3 saved voices",{exact:true}).waitFor();
+      assert.equal(await page.locator("#bindSpeaker").inputValue(),"tiger");
+      assert.equal(await page.locator("#manualReview").isChecked(),false);
+      assert.deepEqual(calls,[]);
+      assert.equal(await page.evaluate(()=>[captureAttempts,playAttempts].join(",")),"0,0");
+
+      // Return to a clean page for the other keyboard workspaces.
+      await page.reload();await page.locator("#talkView").waitFor();
       await key("Tab");
       await page.waitForFunction(()=>document.activeElement?.classList.contains("skip"));
       await key("Enter");await focus("liveHeading");
@@ -103,11 +173,11 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       assert.equal(await page.getByRole("button",{name:"Assign to cast",exact:true}).isDisabled(),true);
 
       assert.deepEqual(calls,[]);
-      assert.equal(await page.evaluate(()=>window.captureAttempts),0);
+      assert.equal(await page.evaluate(()=>[captureAttempts,playAttempts].join(",")),"0,0");
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
       assert.deepEqual(errors,[]);
       await page.close();
-      console.log("PASS "+label+": actual keyboard navigation, recording creation and first line, shelf selection and first voice, no capture, rendering or binding.");
+      console.log("PASS "+label+": keyboard device routing/recovery and unavailable voice guidance; Desk and Shelf flows; no audio/rendering/binding.");
     }
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

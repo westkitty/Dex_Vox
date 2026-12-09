@@ -66,7 +66,7 @@
     <button type="button" id="enterFocus">Focus mode</button>
     <button type="button" id="exitFocus" aria-describedby="focusHint" aria-keyshortcuts="Escape" hidden>Exit focus mode</button>
   </div>
-  <div class="channel-actions" id="voiceTransport" role="region" aria-label="Conversation controls"><button id="liveStart" class="primary" disabled>Start conversation</button><button id="openLiveText" type="button" disabled>Chat by text</button><button id="openVoiceShelf" type="button" hidden>Set up voice</button><button id="liveFinishTurn" hidden>Finish turn</button><button id="liveHold" type="button" hidden>Hold conversation</button><button id="liveResume" type="button" hidden>Resume microphone</button><button id="liveReplay" type="button" hidden>Replay last reply</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button><span id="focusMicState" aria-hidden="true" hidden>Mic off</span></div>
+  <div class="channel-actions" id="voiceTransport" role="region" aria-label="Conversation controls"><button id="liveStart" class="primary" aria-describedby="liveStatus" disabled>Start conversation</button><button id="openLiveText" type="button" disabled>Chat by text</button><button id="openVoiceShelf" type="button" aria-describedby="liveStatus" hidden>Set up voice</button><button id="liveFinishTurn" hidden>Finish turn</button><button id="liveHold" type="button" hidden>Hold conversation</button><button id="liveResume" type="button" hidden>Resume microphone</button><button id="liveReplay" type="button" hidden>Replay last reply</button><button id="liveInterrupt" hidden>Interrupt</button><button id="liveEnd" class="danger" hidden>End conversation</button><span id="focusMicState" aria-hidden="true" hidden>Mic off</span></div>
   <div class="chamber">
     <section class="castChoice">
       <details id="characterPicker">
@@ -123,7 +123,7 @@
           <select id="liveTurnEnd" aria-describedby="liveTurnEndHint"><option value="300">Quick · 0.3 s</option><option value="560" selected>Balanced · 0.56 s</option><option value="1000">Relaxed · 1 s</option><option value="adaptive">Adaptive · experimental</option></select>
           <p id="liveTurnEndHint" class="hint">Adaptive allows 0.64 to 1 second of silence, based on pauses in the current turn. Balanced is the default. You can always finish a turn manually.</p>
           <label for="liveMicDevice">Microphone</label>
-          <select id="liveMicDevice"><option value="">System default</option></select>
+          <select id="liveMicDevice" aria-describedby="liveDeviceHint"><option value="">System default</option></select>
           <section id="inputCheck" aria-labelledby="inputCheckHeading">
             <h3 id="inputCheckHeading">Check microphone levels</h3>
             <p class="hint" id="inputCheckHint">Stay quiet, then speak when prompted. This tab measures your microphone for four seconds. No audio is sent, saved, or played.</p>
@@ -142,7 +142,7 @@
           </section>
           <label for="liveOutputDevice">Playback</label>
           <select id="liveOutputDevice" aria-describedby="liveDeviceHint"><option value="">System default</option></select>
-          <p class="hint" id="liveDeviceHint">Device names may appear only after microphone permission. If audio disconnects, pick a device and start again.</p>
+          <p class="hint" id="liveDeviceHint" role="status" aria-atomic="true">Device names may appear only after microphone permission. If audio disconnects, pick a device and start again.</p>
           <details class="privacy" id="echoDiagnostics">
             <summary>Microphone processing</summary>
             <p class="hint" id="echoEvidence" role="status">Not checked. Start a conversation or use Check microphone to see what your browser reports.</p>
