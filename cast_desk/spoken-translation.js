@@ -6,7 +6,26 @@
     direction=$("Direction"), speaker=$("Speaker"), approval=$("Approval"), prepare=$("Prepare"),
     record=$("Record"), stop=$("Stop"), asr=$("Asr"), source=$("Source"), target=$("Target"),
     translate=$("Translate"), render=$("Render"), play=$("Play"), reset=$("Reset"), playback=$("Playback");
-  const maxSamples=8*16000;
+  const micDevice=document.getElementById("liveMicDevice"), outputDevice=document.getElementById("liveOutputDevice");
+  const captureSeconds=8, maxSamples=captureSeconds*16000;
+  const selectionChanged="Audio device selection changed. Nothing else will be sent. Close this panel to choose your devices in Live Talk.";
+  const expired="Spoken translation setup expired. Check setup again before recording.";
+  const clock=()=>[performance.now(),Date.now()];
+  function remaining(t){
+    // Server resets its idle lease when prepare completes; start our clock when the request
+    // starts so late transport or host setup cannot extend the hard server deadline.
+    const [mono,wall]=clock();
+    return t.lease-Math.max(mono-t.started[0],wall-t.started[1],0);
+  }
+  function sameDevices(t){return t.inputId===micDevice.value&&t.outputId===outputDevice.value;}
+  function captureReady(t,minTime=0){
+    if(!t||!valid(t))return false;
+    if(!sameDevices(t)){abandon(selectionChanged);return false;}
+    if(!(remaining(t)>minTime)){abandon(expired);return false;}
+    return true;
+  }
+  function stopTracks(stream){stream?.getTracks().forEach(track=>track.stop());}
+  function chosenLabel(select){return select.selectedOptions[0]?.textContent||"System default";}
   let turn=null, lookup=null, pendingPermission=false, phase="setup", objectURL=null;
   const busyElsewhere=()=>{
     const live=window.voxLive;
@@ -19,7 +38,7 @@
   function release(t){
     if(!t)return;
     clearTimeout(t.cutoff);
-    t.stream?.getTracks().forEach(track=>track.stop());
+    stopTracks(t.stream);
     if(t.node){t.node.port.onmessage=null;t.node.disconnect();}
     t.input?.disconnect();
     if(t.context&&t.context.state!=="closed")t.context.close().catch(()=>{});
@@ -35,6 +54,7 @@
     const old=turn;
     turn=null;
     if(old){
+      clearTimeout(old.leaseTimer);
       release(old);
       old.samples=null;
       old.network.abort();
@@ -63,6 +83,7 @@
     $("TargetTooLong").hidden=!tooLong;
     render.disabled=phase!=="target"||!target.value.trim()||tooLong;
     play.hidden=phase!=="playable";
+    play.disabled=turn?.routing===true;
     reset.hidden=phase==="setup";
   }
   function show(next,message){phase=next;status.textContent=message;paint();}
@@ -100,7 +121,7 @@
       }
       status.textContent=!canRecord()?"This browser can’t open the microphone. Text translation is still available.":
         busyElsewhere()?"End the current call, text session, or recording before starting a translation turn.":
-        "Choose the direction and approved output voice.";
+        "Choose the direction and approved output voice. Uses the microphone and playback device selected in Live Talk.";
     }catch{
       if(lookup===check&&dialog.open)status.textContent="Couldn’t check the local cast. Close and reopen when Dex Vox is reachable.";
     }finally{
@@ -119,6 +140,9 @@
   dialog.addEventListener("cancel",event=>{event.preventDefault();leave();});
   dialog.addEventListener("close",()=>{if(!dialog.open&&(turn||lookup))leave();});
   window.addEventListener("vox:away",leave);
+  function routeChanged(){if(turn&&dialog.open&&!sameDevices(turn))abandon(selectionChanged);}
+  for(const selector of [micDevice,outputDevice])selector.addEventListener("change",routeChanged);
+  window.addEventListener("vox:audio-routing",routeChanged);
   window.addEventListener("pagehide",leave);
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&dialog.open)leave();});
   for(const input of [direction,speaker,approval,source,target])input.addEventListener("input",paint);
@@ -128,19 +152,27 @@
     if(busyElsewhere()){status.textContent="End the current call, text session, or recording first.";return;}
     if(!["en-es","es-en"].includes(direction.value))return;
     const [from,to]=direction.value.split("-");
-    const t={id:crypto.randomUUID(),from,to,network:new AbortController()};
+    const t={id:crypto.randomUUID(),from,to,network:new AbortController(),
+      inputId:micDevice.value,outputId:outputDevice.value,started:clock()};
     turn=t;show("preparing","Checking the configured host and exact approved voice. The microphone is off.");
     try{
       const result=await request(t,"prepare",{source:from,target:to,speaker:speaker.value,acknowledged:true},12000);
       if(!valid(t))return;
       if(result.request_id!==t.id||result.source!==from||result.target!==to||typeof result.voice!=="string"||
-         result.max_seconds!==8)throw Error("The host did not confirm the requested turn.");
-      show("ready","Approved output voice: "+result.voice+". Record one phrase of up to 8 seconds.");
+         result.max_seconds!==captureSeconds)throw Error("The host did not confirm the requested turn.");
+      if(!Number.isInteger(result.capture_lease_ms)||result.capture_lease_ms<captureSeconds*1000||
+         result.capture_lease_ms>300000)
+        throw Error("The paired host could not confirm the recording window. Update both Dex Vox versions before recording.");
+      t.lease=result.capture_lease_ms;
+      if(!captureReady(t,captureSeconds*1000))return;
+      t.leaseTimer=setTimeout(()=>{if(valid(t))abandon(expired);},remaining(t));
+      show("ready","Approved output voice: "+result.voice+". Microphone: "+chosenLabel(micDevice)+
+        ". Playback: "+chosenLabel(outputDevice)+". Record one phrase of up to 8 seconds.");
       record.focus();
     }catch(error){fail(t,error);}
   });
   function finishRecording(t){
-    if(!valid(t)||phase!=="recording")return;
+    if(phase!=="recording"||!captureReady(t))return;
     release(t);
     if(t.count<4160){abandon("That recording was too short. Speak a short phrase and try again.");return;}
     show("recorded","Microphone off. Choose Transcribe to send this turn to your paired Dex Vox host.");
@@ -149,31 +181,42 @@
   stop.addEventListener("click",()=>finishRecording(turn));
   record.addEventListener("click",async()=>{
     const t=turn;
-    if(!t||phase!=="ready"||pendingPermission)return;
+    if(!t||phase!=="ready"||pendingPermission||!captureReady(t,captureSeconds*1000))return;
     if(busyElsewhere()){abandon("End the current call, text session, or recording before trying again.");return;}
     show("opening","Waiting for permission to open the microphone…");
-    let stream;
     try{
+      if(t.inputId&&navigator.mediaDevices.getSupportedConstraints?.().deviceId!==true)
+        throw Error("This browser cannot select that microphone. Choose System default in Live Talk only if that is the input you want.");
       const context=new AudioContext();
       t.context=context;
       await context.resume();
-      if(!valid(t))return;
+      if(!captureReady(t,captureSeconds*1000))return;
       if(context.sampleRate<16000)throw Error("This microphone sample rate is unavailable.");
       await context.audioWorklet.addModule("/capture.js");
-      if(!valid(t)||busyElsewhere()){if(valid(t))abandon("End the other microphone activity first.");return;}
+      if(!captureReady(t,captureSeconds*1000))return;
+      if(busyElsewhere()){abandon("End the other microphone activity first.");return;}
+      const audio={channelCount:1,echoCancellation:true,noiseSuppression:true};
+      if(t.inputId)audio.deviceId={exact:t.inputId};
+      let stream;
       pendingPermission=true;
-      try{stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});}
-      finally{pendingPermission=false;paint();}
-      if(!valid(t)){stream.getTracks().forEach(track=>track.stop());return;}
+      try{stream=await navigator.mediaDevices.getUserMedia({audio});}
+      catch(error){
+        if(t.inputId&&["NotFoundError","OverconstrainedError","NotReadableError"].includes(error.name))
+          throw Error("The selected microphone is unavailable. Reconnect it or choose another in Live Talk. Nothing was sent.");
+        throw error;
+      }finally{pendingPermission=false;paint();}
+      if(!captureReady(t,captureSeconds*1000)){stopTracks(stream);return;}
       t.stream=stream;
       if(busyElsewhere()){abandon("Another session started. The microphone is off; start a new turn.");return;}
       const track=stream.getAudioTracks()[0];
       if(!track||track.readyState!=="live")throw Error("No live microphone is available.");
+      if(t.inputId&&track.getSettings().deviceId!==t.inputId)
+        throw Error("The browser did not confirm the selected microphone. Choose a device in Live Talk. Nothing was sent.");
       t.input=context.createMediaStreamSource(stream);
       t.node=new AudioWorkletNode(context,"vox-capture",{numberOfOutputs:0});
       t.samples=new Int16Array(maxSamples);t.count=0;
       t.node.port.onmessage=({data})=>{
-        if(!valid(t)||phase!=="recording"||!(data instanceof Int16Array))return;
+        if(phase!=="recording"||!captureReady(t)||!(data instanceof Int16Array))return;
         const take=data.subarray(0,maxSamples-t.count);
         t.samples.set(take,t.count);t.count+=take.length;
         if(t.count>=maxSamples)finishRecording(t);
@@ -185,7 +228,7 @@
       });
       t.input.connect(t.node);
       show("recording","Microphone on. Speak one phrase, then choose Stop recording.");
-      t.cutoff=setTimeout(()=>finishRecording(t),8000);
+      t.cutoff=setTimeout(()=>finishRecording(t),captureSeconds*1000);
       stop.focus();
     }catch(error){fail(t,error);}
   });
@@ -198,7 +241,8 @@
   }
   asr.addEventListener("click",async()=>{
     const t=turn;
-    if(!t||phase!=="recorded")return;
+    if(!t||phase!=="recorded"||!captureReady(t))return;
+    clearTimeout(t.leaseTimer);
     show("transcribing","Microphone off. Transcribing on your paired Dex Vox host…");
     try{
       const pcm=encode(t.samples,t.count);
@@ -241,10 +285,41 @@
       play.focus();
     }catch(error){fail(t,error);}
   });
-  play.addEventListener("click",()=>{
-    if(phase!=="playable")return;
-    if(playback.paused)playback.play().catch(()=>{if(phase==="playable")status.textContent="Playback could not start. Check the audio output and try again.";});
-    else playback.pause();
+  play.addEventListener("click",async()=>{
+    const t=turn;
+    if(!t||!valid(t)||phase!=="playable"||t.routing)return;
+    if(!sameDevices(t)){abandon(selectionChanged);return;}
+    if(!playback.paused){playback.pause();return;}
+    t.routing=true;paint();
+    try{
+      if(t.outputId||(playback.sinkId||"")!==t.outputId){
+        if(typeof playback.setSinkId!=="function"){
+          status.textContent="This browser cannot select that playback device. Close this panel and choose System default in Live Talk only if you want the system output.";
+          return;
+        }
+        try{
+          // setSinkId may succeed as a no-op if it was previously bound. Check that an
+          // explicit target is still exposed before playback; never use default instead.
+          if(t.outputId){
+            const devices=await navigator.mediaDevices.enumerateDevices();
+            if(!valid(t))return;
+            if(!sameDevices(t)){abandon(selectionChanged);return;}
+            if(!devices.some(device=>device.kind==="audiooutput"&&device.deviceId===t.outputId))throw Error();
+          }
+          await playback.setSinkId(t.outputId);
+          if((playback.sinkId||"")!==t.outputId)throw Error();
+        }catch{
+          if(valid(t))status.textContent="Couldn’t open the selected playback device. Reconnect it and retry, or choose another in Live Talk. Nothing played.";
+          return;
+        }
+      }
+      if(!valid(t))return;
+      if(!sameDevices(t)){abandon(selectionChanged);return;}
+      await playback.play();
+      if(valid(t))status.textContent="Using the playback device selected in Live Talk.";
+    }catch{
+      if(valid(t))status.textContent="Playback could not start. Check the selected playback device and try again.";
+    }finally{t.routing=false;if(valid(t))paint();}
   });
   playback.addEventListener("play",()=>{if(phase==="playable")play.textContent="Pause translation";});
   for(const ev of ["pause","ended"])playback.addEventListener(ev,()=>{play.textContent="Play translation";});

@@ -77,7 +77,9 @@ class SpokenTranslationTests(unittest.TestCase):
     def prepare(self,source="en",*,speaker="codec",**kwargs):
         request={"request_id":str(uuid4()),"speaker":speaker,"source":source,
                  "target":"es" if source=="en" else "en","acknowledged":True}
-        self.assertEqual(self.post("prepare",request,**kwargs)["voice"],"Ready Voice")
+        response=self.post("prepare",request,**kwargs)
+        self.assertEqual(response["voice"],"Ready Voice")
+        self.assertEqual(response["capture_lease_ms"],120000)
         return request
 
     def audio(self,request,**kwargs):
@@ -142,6 +144,15 @@ class SpokenTranslationTests(unittest.TestCase):
         self.assertEqual(occupancy(),1)
         self.post("cancel",{"request_id":prepared["request_id"]})
         self.assertEqual(occupancy(),0)
+
+    def test_advertised_recording_window_matches_hard_server_expiry(self):
+        with patch("cast_desk.spoken_translation.monotonic", return_value=500) as now:
+            prepared=self.prepare()
+            now.return_value=620
+            response=self.audio(prepared,status=400)
+            self.assertIn("stale",response["error"])
+            self.fake.recognize.assert_not_called()
+            self.translate.assert_not_called()
 
     def test_cancellation_withholds_late_asr_and_never_continues_to_translation(self):
         entered,release=Event(),Event()

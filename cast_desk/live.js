@@ -416,13 +416,14 @@
       const devices = await media.enumerateDevices();
       if (revision !== deviceRevision) return;
       const s = run;
-      let removed = null;
+      let removed = null, routingChanged = false;
       for (const [select, kind, fallback] of [[micDevice, "audioinput", "Microphone"], [outputDevice, "audiooutput", "Output"]]) {
         const before = select.value;
         const named = devices.filter(v => v.kind === kind && v.deviceId && !["default","communications"].includes(v.deviceId));
         select.replaceChildren(new Option("System default", ""));
         named.forEach((device, i) => select.add(new Option(device.label || fallback + " " + (i + 1), device.deviceId)));
         if (before && named.some(d => d.deviceId === before)) select.value = before;
+        if (before && !select.value) routingChanged = true;
         if (before && !select.value && !s) {
           deviceHint.textContent = "A selected device is no longer available. Check your selection before starting.";
         }
@@ -433,6 +434,7 @@
       }
       outputDevice.disabled = !outputSupported();
       if (removed) trackEnd(s, removed + " disconnected. Choose a device and start again.");
+      if (routingChanged) emit("audio-routing");
     } catch { /* Authorization or device enumeration can be unavailable before starting. */ }
   }
   function sendInterrupt(s, epoch) {

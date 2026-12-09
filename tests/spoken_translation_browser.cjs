@@ -26,19 +26,44 @@ function wav(){
     page.on("pageerror",e=>errors.push(e.message));
     page.on("request",r=>{if(/^https?:/.test(r.url())&&new URL(r.url()).origin!==new URL(process.env.DEX_TEST_URL).origin)external.push(r.url());});
     await page.addInitScript(()=>{
-      const media=navigator.mediaDevices, get=media.getUserMedia.bind(media), add=Worklet.prototype.addModule;
-      window.spokenProof={opened:0,tracks:[],hold:false,grant:null,modules:[],played:0};
+      const media=navigator.mediaDevices, get=media.getUserMedia.bind(media),
+        enumerate=media.enumerateDevices.bind(media), add=Worklet.prototype.addModule;
+      const dateNow=Date.now;
+      window.spokenProof={opened:0,tracks:[],hold:false,grant:null,modules:[],played:0,
+        constraints:[],renderRoute:[],sinkCalls:[],outputBlocked:false,outputMissing:false,inputMismatch:false,offset:0};
+      media.enumerateDevices=async()=>[...(await enumerate()),...[
+        {kind:"audioinput",deviceId:"usb-headset-mic",label:"Headset microphone"},
+        {kind:"audioinput",deviceId:"replacement-mic",label:"Replacement microphone"},
+        ...(!spokenProof.outputMissing?[{kind:"audiooutput",deviceId:"usb-headset-output",label:"Headset playback"}]:[])
+      ]];
+      Date.now=()=>dateNow()+spokenProof.offset;
+      const sink=new WeakMap();
+      Object.defineProperty(HTMLMediaElement.prototype,"sinkId",{configurable:true,get(){return sink.get(this)||"";}});
+      Object.defineProperty(HTMLMediaElement.prototype,"setSinkId",{configurable:true,value:async function(id){
+        spokenProof.sinkCalls.push(id);
+        if(spokenProof.outputBlocked)throw new DOMException("synthetic output missing","NotFoundError");
+        sink.set(this,id);
+      }});
       media.getUserMedia=async options=>{
         spokenProof.opened++;
         if(spokenProof.hold)await new Promise(resolve=>{spokenProof.grant=resolve;});
-        const stream=await get(options);
+        const exact=options.audio?.deviceId?.exact;
+        spokenProof.constraints.push(exact||"");
+        const stream=await get(exact?{audio:{...options.audio,deviceId:undefined}}:options);
+        if(exact)for(const track of stream.getAudioTracks()){
+          const settings=track.getSettings.bind(track);
+          track.getSettings=()=>({...settings(),deviceId:spokenProof.inputMismatch?"unexpected-device":exact});
+        }
         spokenProof.tracks.push(...stream.getTracks());
         return stream;
       };
       Worklet.prototype.addModule=function(path,...rest){spokenProof.modules.push(path);return add.call(this,path,...rest);};
       const play=HTMLMediaElement.prototype.play;
       HTMLMediaElement.prototype.play=function(...args){
-        if(this.id==="spokenPlayback")spokenProof.played++;
+        if(this.id==="spokenPlayback"){
+          spokenProof.played++;
+          spokenProof.renderRoute.push(this.sinkId);
+        }
         return play.apply(this,args);
       };
     });
@@ -58,7 +83,7 @@ function wav(){
         assert.equal(body.speaker,real?"codec":"dexgpt");
         assert.equal(body.target,body.source==="en"?"es":"en");
         turns.set(body.request_id,body);
-        return real?route.continue():route.fulfill({json:{request_id:body.request_id,source:body.source,target:body.target,voice:"Approved fixture",max_seconds:8}});
+        return real?route.continue():route.fulfill({json:{request_id:body.request_id,source:body.source,target:body.target,voice:"Approved fixture",max_seconds:8,capture_lease_ms:120000}});
       }
       const t=turns.get(body.request_id);
       assert(t);
@@ -88,6 +113,18 @@ function wav(){
       await page.locator("#spokenApproval").check();
       await button("Check setup").press("Enter");
     };
+    const selectDevices=async (input="usb-headset-mic",output="usb-headset-output",event=true)=>{
+      await page.evaluate(({input,output,event})=>{
+        for(const [id,value] of [["liveMicDevice",input],["liveOutputDevice",output]]){
+          const select=document.getElementById(id);
+          if(!Array.from(select.options).some(option=>option.value===value))select.add(new Option(value,value));
+          const before=select.value;
+          select.value=value;
+          if(event&&before!==value)select.dispatchEvent(new Event("change",{bubbles:true}));
+        }
+      },{input,output,event});
+    };
+    await selectDevices();
     await button("Translate spoken turn").click();
     await modal.waitFor();
     assert(await page.locator("#spokenClose").evaluate(el=>document.activeElement===el));
@@ -105,6 +142,7 @@ function wav(){
       await button("Record one turn").press("Enter");
       await status.filter({hasText:"Microphone on"}).waitFor();
       await page.waitForFunction(expected=>spokenProof.opened===expected,priorMic+1);
+      assert.equal(await page.evaluate(()=>spokenProof.constraints.at(-1)),"usb-headset-mic","uses exact selected input, never default");
       await page.waitForTimeout(1250);
       assert.equal(calls.filter(c=>c[0]==="asr").length,priorAsr);
       await button("Stop recording").click();
@@ -120,8 +158,27 @@ function wav(){
       await button("Render approved voice").click();
       await button("Play translation").waitFor();
       assert.equal(await page.evaluate(()=>spokenProof.played),priorPlay,"render never auto-plays");
+      if(from==="en"){
+        await page.evaluate(()=>Object.defineProperty(document.getElementById("spokenPlayback"),"setSinkId",
+          {configurable:true,value:undefined}));
+        await button("Play translation").press("Enter");
+        await status.filter({hasText:"cannot select that playback device"}).waitFor();
+        assert.equal(await page.evaluate(()=>spokenProof.played),priorPlay);
+        await page.evaluate(()=>{delete document.getElementById("spokenPlayback").setSinkId;spokenProof.outputBlocked=true;});
+        await button("Play translation").press("Enter");
+        await status.filter({hasText:"selected playback device"}).waitFor();
+        assert.equal(await page.evaluate(()=>spokenProof.played),priorPlay,"no fallback if the chosen output cannot open");
+        await page.evaluate(()=>{spokenProof.outputBlocked=false;});
+      } else {
+        await page.evaluate(()=>{spokenProof.outputMissing=true;});
+        await button("Play translation").press("Enter");
+        await status.filter({hasText:"selected playback device"}).waitFor();
+        assert.equal(await page.evaluate(()=>spokenProof.played),priorPlay,"an already-bound sink that vanished never falls back");
+        await page.evaluate(()=>{spokenProof.outputMissing=false;});
+      }
       await button("Play translation").press("Enter");
       await page.waitForFunction(expected=>spokenProof.played===expected,priorPlay+1);
+      assert.equal(await page.evaluate(()=>spokenProof.renderRoute.at(-1)),"usb-headset-output","sink set before calling play");
       await button("Clear turn").click();
       assert.equal(await page.locator("#spokenSource").inputValue(),"");
       assert.equal(await page.locator("#spokenTarget").inputValue(),"");
@@ -130,9 +187,11 @@ function wav(){
     assert.deepEqual([...finished],["en","es"]);
     assert(await page.evaluate(()=>spokenProof.modules.every(url=>url==="/capture.js")));
     assert(await page.evaluate(()=>![...Object.values(localStorage),...Object.values(sessionStorage)].some(s=>s.includes("Español aprobado."))));
+    await selectDevices("","");
     await choose("en-es");
     await button("Record one turn").press("Enter");
     await status.filter({hasText:"Microphone on"}).waitFor();
+    assert.equal(await page.evaluate(()=>spokenProof.constraints.at(-1)),"","explicit System default still works");
     const backgroundCancel=page.waitForResponse(r=>r.url().endsWith("/api/spoken-translation/cancel"));
     await page.evaluate(()=>{
       Object.defineProperty(document,"hidden",{value:true,configurable:true});
@@ -142,6 +201,7 @@ function wav(){
     await backgroundCancel;
     assert(await modal.isHidden());
     assert(await page.evaluate(()=>spokenProof.tracks.length===3&&spokenProof.tracks.every(track=>track.readyState==="ended")));
+    await selectDevices();
     await button("Translate spoken turn").click();
     await choose("en-es");
     await button("Record one turn").waitFor();
@@ -155,9 +215,48 @@ function wav(){
     await page.evaluate(()=>spokenProof.grant());
     await page.waitForFunction(()=>spokenProof.tracks.length===4&&spokenProof.tracks.every(track=>track.readyState==="ended"));
     assert.equal(calls.filter(c=>c[0]==="asr").length,2,"a late granted microphone never transcribes");
+    await page.evaluate(()=>{spokenProof.hold=false;});
+    await button("Translate spoken turn").click();
+    await choose("en-es");
+    await button("Record one turn").waitFor();
+    await page.evaluate(()=>{spokenProof.offset=121000;});
+    await button("Record one turn").press("Enter");
+    await status.filter({hasText:"setup expired"}).waitFor();
+    assert.equal(await page.evaluate(()=>spokenProof.opened),4,"expired setup never calls getUserMedia");
+    await page.evaluate(()=>{spokenProof.offset=0;spokenProof.hold=true;spokenProof.grant=null;});
+    await choose("en-es");
+    await button("Record one turn").press("Enter");
+    await page.waitForFunction(()=>typeof spokenProof.grant==="function");
+    await page.evaluate(()=>{spokenProof.offset=121000;spokenProof.grant();});
+    await status.filter({hasText:"setup expired"}).waitFor();
+    await page.waitForFunction(()=>spokenProof.tracks.length===5&&spokenProof.tracks.every(t=>t.readyState==="ended"));
+    await page.evaluate(()=>{spokenProof.offset=0;spokenProof.hold=true;spokenProof.grant=null;});
+    await choose("en-es");
+    await button("Record one turn").press("Enter");
+    await page.waitForFunction(()=>typeof spokenProof.grant==="function");
+    await selectDevices("replacement-mic");
+    await status.filter({hasText:"Audio device selection changed"}).waitFor();
+    await page.evaluate(()=>spokenProof.grant());
+    await page.waitForFunction(()=>spokenProof.tracks.length===6&&spokenProof.tracks.every(t=>t.readyState==="ended"));
+    await page.evaluate(()=>{spokenProof.hold=false;spokenProof.inputMismatch=true;});
+    await choose("en-es");
+    await button("Record one turn").press("Enter");
+    await status.filter({hasText:"selected microphone"}).waitFor();
+    await page.waitForFunction(()=>spokenProof.tracks.length===7&&spokenProof.tracks.every(t=>t.readyState==="ended"));
+    await page.evaluate(()=>{spokenProof.inputMismatch=false;});
+    await choose("en-es");
+    await button("Record one turn").waitFor();
+    await page.evaluate(()=>{
+      spokenProof.outputMissing=true;
+      navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+    });
+    await status.filter({hasText:"Audio device selection changed"}).waitFor();
+    assert.equal(await page.evaluate(()=>spokenProof.opened),7,"automatically reset routing invalidates setup before a mic can open");
+    assert.equal(calls.filter(c=>c[0]==="asr").length,2,"changed, expired or mismatched capture never transcribes");
+    assert(calls.every(([,body])=>!("inputId" in body)&&!("outputId" in body)),"device IDs stay inside the browser");
     assert.deepEqual(external,[]);
     assert.deepEqual(errors,[]);
     assert(await page.evaluate(()=>document.documentElement.scrollWidth===innerWidth));
-    console.log("PASS synthetic Chromium: two directions, exact voice preflight before mic, real worklet, explicit stages, playback click and background/late-permission teardown.");
+    console.log("PASS synthetic Chromium: two directions, exact voice preflight before mic, real worklet, explicit stages and playback, exact device routing, no fallback, and cancellation/lease expiry.");
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

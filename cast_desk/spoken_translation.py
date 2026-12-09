@@ -247,7 +247,7 @@ class SpokenTranslation:
             turn.voice,profile=self._voice(backend,turn.speaker)
             turn.speech=self.recognizer.pin(backend.whisper,turn.source)
             return {"request_id":identifier,"source":turn.source,"target":turn.target,
-                    "voice":profile["name"],"max_seconds":8}
+                    "voice":profile["name"],"max_seconds":8,"capture_lease_ms":int(_IDLE*1000)}
         return self._run(turn,check,"capture",20)
 
     def step(self,kind,args):
