@@ -3,6 +3,7 @@ const $ = (s) => document.querySelector(s);
 const node = (tag, content) => {const e=document.createElement(tag); if(content!==undefined)e.textContent=content;return e;};
 const wait = n=>new Promise(resolve=>setTimeout(resolve,n));
 const player = $("#player");
+let playerOwner=null;
 const sec = n=>(n/24000).toFixed(2)+"s";
 let cast=[], current, busy=false, talkBlob, recorder, liveEnabled=false, testVoices=false, shelfEnabled=false, captionPreviewAvailable=false;
 let voiceCheck=0, voiceReadiness={}, selectedSpeaker="";
@@ -22,7 +23,8 @@ async function request(path,data,signal) {
   return r.json();
 }
 function option(select,value,label){const o=node("option",label);o.value=value;select.add(o);}
-function play(src,label,startAt=0){
+function play(src,label,startAt=0,owner=null){
+  playerOwner=owner;
   if(talkBlob&&talkBlob!==src){URL.revokeObjectURL(talkBlob);talkBlob=null;}
   $("#listenDock").hidden=false;player.src=src;$("#playing").textContent=label;
   if(startAt>0)player.currentTime=startAt;
@@ -418,8 +420,13 @@ function checkWording(line,take,scene,revision){
 const sceneWording=$("#sceneWording"), wordingStatus=$("#sceneWordingStatus"), wordingResults=$("#sceneWordingResults");
 const checkScene=$("#checkSceneWording"), cancelScene=$("#cancelSceneWording");
 let wordingTask=null;
+const wordingPlayback=Symbol("wording review playback");
+function stopWordingPlayback(detail=null){
+  if(playerOwner?.kind===wordingPlayback&&(!detail||playerOwner.detail===detail))stopAudio();
+}
 function resetSceneWording(note=""){
   wordingTask?.abort();wordingTask=null;
+  stopWordingPlayback();
   checkScene.disabled=false;cancelScene.hidden=true;
   wordingStatus.textContent=note;wordingResults.replaceChildren();
 }
@@ -476,8 +483,16 @@ checkScene.onclick=async()=>{
         const detail=node("details");detail.append(node("summary",label+" · Listen for wording differences"),
           node("p","Script: "+result.script_text),node("p","Recognized: "+result.heard_text));
         const listen=node("button","Play this take");listen.type="button";
-        listen.onclick=()=>{if(current?.id===args.scene_id&&current?.edit_revision===args.revision)
-          play("/audio/"+item.take_id,label).catch(err);};
+        detail.addEventListener("toggle",()=>{if(!detail.open)stopWordingPlayback(detail);});
+        listen.onclick=()=>{
+          if(!detail.isConnected||!detail.open||!sceneWording.open||$("#sceneView").hidden
+             ||current?.id!==args.scene_id||current?.edit_revision!==args.revision)return;
+          const owner={kind:wordingPlayback,detail};
+          play("/audio/"+item.take_id,label,0,owner).catch(error=>{
+            if(playerOwner!==owner)return;
+            stopWordingPlayback(detail);err(error);
+          });
+        };
         detail.append(listen);row.append(detail);
       }else if(result.status==="inconclusive"){
         unclear++;row.textContent=label+" · Recognition was inconclusive. Listen to the take.";
@@ -600,6 +615,7 @@ function currentSceneForSignatures(){
   return current?.lines.find(l=>l.takes.some(t=>t.id===l.active&&t.source==="User-imported WAV"&&t.playable))?.speaker;
 }
 function stopAudio(){
+  playerOwner=null;
   $("#listenDock").hidden=true;player.pause();player.removeAttribute("src");player.load();$("#playing").textContent="";
   if(talkBlob){URL.revokeObjectURL(talkBlob);talkBlob=null;}
 }
