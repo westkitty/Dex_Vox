@@ -147,4 +147,6 @@ label :is(select,input:not([type="checkbox"]),textarea){min-inline-size:0}
 @media(max-width:590px){
   main{--compact-gutter:clamp(12px,4vw,18px);padding-inline:var(--compact-gutter)}
   .castChoice{padding-inline:var(--compact-gutter)}
+  /* A cue label can fill the line at text zoom; the pause gets its own line. */
+  .timing-cues small{display:block;margin-inline-start:0;white-space:normal;overflow-wrap:anywhere}
 }

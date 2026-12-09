@@ -8,7 +8,15 @@ async function fit(page,label,selectors){
   const result=await page.evaluate(selectors=>{
     const root=document.documentElement;
     const problems=[];
-    if(root.scrollWidth>innerWidth+1)problems.push(`page ${root.scrollWidth}px / viewport ${innerWidth}px`);
+    if(root.scrollWidth>innerWidth+1){
+      problems.push(`page ${root.scrollWidth}px / viewport ${innerWidth}px`);
+      for(const el of [...document.querySelectorAll("main *")].filter(e=>e.getClientRects().length)){
+        const box=el.getBoundingClientRect();
+        const right=box.right+Math.max(0,el.scrollWidth-el.clientWidth);
+        if(right>innerWidth+.5)problems.push(`${el.id||el.className?.baseVal||el.className||el.localName} right edge ${right.toFixed(1)}`);
+        if(problems.length===9)break;
+      }
+    }
     for(const selector of selectors){
       const found=[...document.querySelectorAll(selector)].filter(e=>e.getClientRects().length);
       if(!found.length)problems.push(`${selector} missing`);
@@ -73,7 +81,9 @@ async function fit(page,label,selectors){
       });
       if(textScale===2)await resized.route("**/desk.css",async route=>{
         const response=await route.fetch();
-        await route.fulfill({response,body:(await response.text())+"\n:root{font-size:200%}"});
+        // The installed system font varies across Chromium runners. Exercise
+        // a wider fallback plus modest tracking independently of the host font.
+        await route.fulfill({response,body:(await response.text())+"\n:root{font-size:200%}body{font-family:DejaVu Sans,sans-serif;letter-spacing:.025em}"});
       });
       await resized.goto(url);
       await resized.locator("#talkView").waitFor();
@@ -111,7 +121,7 @@ async function fit(page,label,selectors){
       await resized.locator("#add button").click();
       await resized.locator("#lines section").waitFor();
       await resized.locator("#sceneTiming > summary").press("Enter");
-      await fit(resized,label+" Recording Desk",["#scenes","#sceneName","#sceneTiming summary","#create","#fill"]);
+      await fit(resized,label+" Recording Desk",["#scenes","#sceneName","#sceneTiming summary","#timingCues small","#create","#fill"]);
       if(process.env.EVIDENCE_DIR)await resized.locator("#sheet").screenshot({path:`${process.env.EVIDENCE_DIR}/${label}-scene.png`});
       assert.equal(await resized.evaluate(()=>window.micAttempts),0);
       assert.deepEqual(micCalls,[]);
