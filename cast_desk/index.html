@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark"><title>Dex Vox · Voice Chamber</title>
-<link rel="stylesheet" href="/desk.css"><script defer src="/live-caption-preview.js"></script><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script><script defer src="/director.js"></script><script defer src="/spoken-roundtable.js"></script><script defer src="/blind-compare.js"></script><script defer src="/signature-ui.js"></script><script defer src="/canon-review.js"></script><script defer src="/translation.js"></script><script defer src="/spoken-translation.js"></script></head>
+<link rel="stylesheet" href="/desk.css"><script defer src="/live-caption-preview.js"></script><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script><script defer src="/director.js"></script><script defer src="/spoken-roundtable.js"></script><script defer src="/blind-compare.js"></script><script defer src="/signature-ui.js"></script><script defer src="/canon-review.js"></script><script defer src="/translation.js"></script><script defer src="/translation-send-route.js"></script><script defer src="/spoken-translation.js"></script></head>
 <body>
 <a class="skip" href="#workspace">Skip to workspace</a>
 <header class="mast">
@@ -26,7 +26,7 @@
 <dialog id="spokenTranslation" aria-labelledby="spokenTitle">
   <h2 id="spokenTitle">Translate one spoken turn</h2>
   <p class="hint">English ↔ Spanish, one turn at a time. This does not listen to or join another app’s call.</p>
-  <p class="hint">Audio is sent only to your paired Dex Vox host when you choose Transcribe. Dex Vox saves no recording or drafts. DexDiffusion can keep the generated reply clip.</p>
+  <p class="hint">Your microphone recording goes only to your paired Dex Vox host when you choose Transcribe. Dex Vox saves no recording or drafts. DexDiffusion can keep the generated reply clip.</p>
   <div id="spokenSetup" class="live-settings">
     <label for="spokenDirection">Spoken input and output languages</label>
     <select id="spokenDirection"><option value="">Choose a direction</option><option value="en-es">English to Spanish</option><option value="es-en">Spanish to English</option></select>
@@ -51,6 +51,19 @@
     <button id="spokenRender" type="button" class="primary">Render approved voice</button>
   </section>
   <audio id="spokenPlayback" preload="none" hidden></audio>
+  <section id="spokenCallPilot" class="secondary" aria-labelledby="spokenCallTitle" hidden>
+    <h3 id="spokenCallTitle">Send this phrase to a call</h3>
+    <p class="hint">Optional, one way. Set the call’s microphone to BlackHole and its speaker to your headphones. Leave your Mac’s default devices unchanged. Tell the other participants when you use a synthesized translation.</p>
+    <label for="spokenCallBus">Separate call-send output</label>
+    <select id="spokenCallBus"><option value="">Choose BlackHole 2ch</option></select>
+    <label class="approval-check"><input id="spokenCallApproval" type="checkbox"> I authorize sending this reviewed phrase to the selected call output.</label>
+    <p id="spokenCallStatus" role="status"></p>
+    <div class="actions">
+      <button id="spokenCallSend" type="button" disabled>Send this phrase</button>
+      <button id="spokenCallStop" type="button" hidden>Stop call output</button>
+    </div>
+    <audio id="spokenCallPlayback" preload="none" hidden></audio>
+  </section>
   <div class="actions">
     <button id="spokenPlay" type="button" hidden>Play translation</button>
     <button id="spokenReset" type="button" hidden>Clear turn</button>
@@ -143,6 +156,7 @@
           <label for="liveOutputDevice">Playback</label>
           <select id="liveOutputDevice" aria-describedby="liveDeviceHint"><option value="">System default</option></select>
           <p class="hint" id="liveDeviceHint" role="status" aria-atomic="true">Device names may appear only after microphone permission. If audio disconnects, pick a device and start again.</p>
+          <button id="liveUseDefaultRoutes" type="button" hidden>Use System default for disconnected devices</button>
           <details class="privacy" id="echoDiagnostics">
             <summary>Microphone processing</summary>
             <p class="hint" id="echoEvidence" role="status">Not checked. Start a conversation or use Check microphone to see what your browser reports.</p>

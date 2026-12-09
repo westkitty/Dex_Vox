@@ -25,16 +25,22 @@ function wav(){
     const real=process.env.DEX_SPOKEN_REAL_PROTOCOL==="1";
     page.on("pageerror",e=>errors.push(e.message));
     page.on("request",r=>{if(/^https?:/.test(r.url())&&new URL(r.url()).origin!==new URL(process.env.DEX_TEST_URL).origin)external.push(r.url());});
-    await page.addInitScript(()=>{
+    const callPilot=process.env.DEX_CALL_SEND_REAL_PROTOCOL==="1";
+    await page.addInitScript(pilot=>{
       const media=navigator.mediaDevices, get=media.getUserMedia.bind(media),
         enumerate=media.enumerateDevices.bind(media), add=Worklet.prototype.addModule;
       const dateNow=Date.now;
       window.spokenProof={opened:0,tracks:[],hold:false,grant:null,modules:[],played:0,
-        constraints:[],renderRoute:[],sinkCalls:[],outputBlocked:false,outputMissing:false,inputMismatch:false,offset:0};
+        constraints:[],renderRoute:[],sinkCalls:[],outputBlocked:false,outputMissing:false,inputMismatch:false,offset:0,
+        callRoute:[],blackhole:pilot};
       media.enumerateDevices=async()=>[...(await enumerate()),...[
-        {kind:"audioinput",deviceId:"usb-headset-mic",label:"Headset microphone"},
-        {kind:"audioinput",deviceId:"replacement-mic",label:"Replacement microphone"},
-        ...(!spokenProof.outputMissing?[{kind:"audiooutput",deviceId:"usb-headset-output",label:"Headset playback"}]:[])
+        {kind:"audioinput",deviceId:"usb-headset-mic",label:pilot?"MacBook Air Microphone":"Headset microphone",groupId:"physical-mic"},
+        {kind:"audioinput",deviceId:"replacement-mic",label:"Replacement microphone",groupId:"physical-replacement"},
+        ...(!spokenProof.outputMissing?[{kind:"audiooutput",deviceId:"usb-headset-output",label:pilot?"External Headphones":"Headset playback",groupId:"physical-monitor"}]:[]),
+        ...(spokenProof.blackhole?[
+          {kind:"audioinput",deviceId:"call-bus-input",label:"BlackHole 2ch",groupId:"virtual-bus"},
+          {kind:"audiooutput",deviceId:"call-bus",label:"BlackHole 2ch",groupId:"virtual-bus"},
+        ]:[])
       ]];
       Date.now=()=>dateNow()+spokenProof.offset;
       const sink=new WeakMap();
@@ -64,9 +70,10 @@ function wav(){
           spokenProof.played++;
           spokenProof.renderRoute.push(this.sinkId);
         }
+        if(this.sinkId==="call-bus")spokenProof.callRoute.push({id:this.id,source:this.src.startsWith("blob:")});
         return play.apply(this,args);
       };
-    });
+    },callPilot);
     if(process.env.DEX_SPOKEN_TEST_STATIC_FALLBACK)
       await page.route("**/spoken-translation.js",r=>r.fulfill({path:"cast_desk/spoken-translation.js",contentType:"text/javascript"}));
     await page.route("**/api/spoken-translation/*",async route=>{
@@ -213,6 +220,22 @@ function wav(){
       await button("Play translation").press("Enter");
       await page.waitForFunction(expected=>spokenProof.played===expected,priorPlay+1);
       assert.equal(await page.evaluate(()=>spokenProof.renderRoute.at(-1)),"usb-headset-output","sink set before calling play");
+      if(callPilot&&from==="en"){
+        const send=page.locator("#spokenCallSend");
+        await page.waitForFunction(()=>document.getElementById("spokenPlayback").paused);
+        await page.locator("#spokenCallPilot").waitFor();
+        assert.equal(await page.evaluate(()=>spokenProof.callRoute.length),0,"private preview never routes to the call");
+        assert.equal(await send.isDisabled(),true,"no send without explicit route and authorization");
+        await page.locator("#spokenCallBus").selectOption("call-bus");
+        await page.locator("#spokenCallApproval").check();
+        assert.equal(await page.evaluate(()=>spokenProof.callRoute.length),0,"authorization is not playback");
+        await send.click();
+        await page.waitForFunction(()=>spokenProof.callRoute.length===1);
+        assert.equal(await page.evaluate(()=>spokenProof.callRoute[0].source),true);
+        assert.equal(await page.evaluate(()=>spokenProof.tracks.every(t=>t.readyState==="ended")),true);
+      }else if(callPilot){
+        assert.equal(await page.locator("#spokenCallPilot").isHidden(),true,"reverse direction cannot send to the bus");
+      }
       await button("Clear turn").click();
       assert.equal(await page.locator("#spokenSource").inputValue(),"");
       assert.equal(await page.locator("#spokenTarget").inputValue(),"");
@@ -284,8 +307,30 @@ function wav(){
       spokenProof.outputMissing=true;
       navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
     });
-    await status.filter({hasText:"Audio device selection changed"}).waitFor();
+    await status.filter({hasText:/Audio device selection changed|disconnected|needs review/}).waitFor();
     assert.equal(await page.evaluate(()=>spokenProof.opened),7,"automatically reset routing invalidates setup before a mic can open");
+    await button("Close").click();
+    assert(await modal.isHidden());
+    await button("Translate spoken turn").click();
+    const prepares=calls.filter(c=>c[0]==="prepare").length;
+    await direction.selectOption("en-es");
+    await speaker.selectOption(intendedSpeaker);
+    if(await acceptance.isEnabled())await acceptance.check();
+    if(await check.isEnabled()){
+      await check.click();
+      await status.filter({hasText:/disconnected|review.*audio|confirm.*default/i}).waitFor();
+    }
+    assert.equal(calls.filter(c=>c[0]==="prepare").length,prepares);
+    assert.equal(await page.evaluate(()=>spokenProof.opened),7);
+    await button("Close").click();
+    if(!await page.locator("#liveSettings").evaluate(el=>el.open))await page.locator("#liveSettings > summary").click();
+    const useDefault=page.getByRole("button",{name:"Use System default for disconnected devices"});
+    await useDefault.click();
+    assert.equal(await page.evaluate(()=>window.voxLive.audioSelectionReviewPending()),false);
+    await button("Translate spoken turn").click();
+    await choose("en-es");
+    await button("Record one turn").waitFor();
+    await button("Close").click();
     assert.equal(calls.filter(c=>c[0]==="asr").length,2,"changed, expired or mismatched capture never transcribes");
     assert(calls.every(([,body])=>!("inputId" in body)&&!("outputId" in body)),"device IDs stay inside the browser");
     assert.deepEqual(external,[]);

@@ -86,6 +86,17 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       "an automatic removal must cancel the old session before its audio transport opens");
     assert.match(await status.textContent(),/Audio selection changed.*start again/i);
 
+    await page.waitForFunction(()=>!document.getElementById("liveStart").disabled);
+    const beforeUnconfirmed=requests.filter(([path])=>path==="/api/live/start").length;
+    await start.click();
+    await status.filter({hasText:"selected audio device disconnected"}).waitFor();
+    assert.equal(requests.filter(([path])=>path==="/api/live/start").length,beforeUnconfirmed);
+    assert.equal(await page.evaluate(()=>proof.attempts.length),3);
+    const explicitDefault=page.getByRole("button",{name:"Use System default for disconnected devices"});
+    await explicitDefault.click();
+    assert(await explicitDefault.isHidden());
+    assert.equal(await page.evaluate(()=>window.voxLive.audioSelectionReviewPending()),false);
+
     // A host-side close deliberately takes time after a local OS input failure. The UI
     // must explain the failure without raw driver details and must not re-open a session.
     let releaseClose;

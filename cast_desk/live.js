@@ -141,6 +141,8 @@
   const supported = () => !!(window.AudioContext && window.AudioWorkletNode && media?.getUserMedia);
   const outputSupported = () => !!window.AudioContext?.prototype.setSinkId;
   const defaultDeviceHint=deviceHint.textContent, departedDevices=new Set();
+  const acceptDefaultRoutes=$("liveUseDefaultRoutes");
+  const audioSelectionReviewPending=()=>departedDevices.size>0;
   function paintDeviceHint(){
     let text=outputSupported()?defaultDeviceHint
       :"Change playback in your system sound settings. Device names may appear after microphone permission.";
@@ -152,7 +154,15 @@
         " before starting. "+text;
     }
     if(deviceHint.textContent!==text)deviceHint.textContent=text;
+    if(acceptDefaultRoutes)acceptDefaultRoutes.hidden=!audioSelectionReviewPending();
   }
+  acceptDefaultRoutes?.addEventListener("click",()=>{
+    if(!audioSelectionReviewPending())return;
+    for(const select of departedDevices)select.value="";
+    departedDevices.clear();
+    paintDeviceHint();paintInputCheck();emit("audio-routing");
+    (outputDevice.disabled?micDevice:outputDevice).focus({preventScroll:true});
+  });
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const emit = (name, detail) => window.dispatchEvent(new CustomEvent("vox:" + name, {detail}));
   const unreachableStart = () => Error("Couldn’t reach or verify the local conversation service. Microphone off. Use Check local services, then start again.");
@@ -275,7 +285,7 @@
   }
   const QUIET_INPUT_SAMPLES=16000,SPEECH_INPUT_SAMPLES=48000;
   function inputCheckBusy(){
-    return !!(busy||run||window.voxLive?.isTextStarting?.()||window.voxLive?.isTextActive?.()||
+    return !!(audioSelectionReviewPending()||busy||run||window.voxLive?.isTextStarting?.()||window.voxLive?.isTextActive?.()||
       window.voxLive?.isLegacyMicBusy?.()||window.voxLive?.isRoundtableBusy?.());
   }
   function paintInputCheck(){
@@ -458,9 +468,9 @@
         named.forEach((device, i) => select.add(new Option(device.label || fallback + " " + (i + 1), device.deviceId)));
         if (before && named.some(d => d.deviceId === before)) select.value = before;
         if (before && !select.value) routingChanged = true;
-        if (before && !select.value && !s) {
+        if (before && !select.value) {
           departedDevices.add(select);
-          if(select===micDevice)inputCheckRouteChanged("Selected microphone is unavailable.");
+          if(select===micDevice&&!s)inputCheckRouteChanged("Selected microphone is unavailable.");
         }
         if (s) {
           const id = kind === "audioinput" ? s.inputId : s.outputId;
@@ -468,7 +478,7 @@
         }
       }
       outputDevice.disabled = !outputSupported();
-      paintDeviceHint();
+      paintDeviceHint();paintInputCheck();
       if (removed) trackEnd(s, removed + " disconnected. Choose a device and start again.");
       if (echoRouteRefresh) {
         echoRouteRefresh=false;
@@ -724,6 +734,10 @@
   }
   start.onclick = async () => {
     if (busy || run || calibration || window.voxLive.isTextStarting?.()) return;
+    if(audioSelectionReviewPending()) {
+      show("Mic off","A selected audio device disconnected. Choose a device or confirm System default in Audio settings.");
+      return;
+    }
     if (window.voxLive.isRoundtableBusy?.()) {
       show("Mic off","End the spoken round before starting Live Talk.");
       return;
@@ -780,6 +794,7 @@
       token=live.session;
       if(preview&&live.caption_preview!==true)throw Error("This service could not enable live captions.");
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
+      if(audioSelectionReviewPending())throw Error("Review the disconnected audio devices in Audio settings.");
       openingMicrophone=true;
       stream = await microphone(inputId);
       openingMicrophone=false;
@@ -979,7 +994,7 @@
   };
   for (const select of [micDevice, outputDevice]) select.addEventListener("change", () => {
     departedDevices.delete(select);
-    paintDeviceHint();
+    paintDeviceHint();paintInputCheck();
     clearEchoEvidence();
     if(select===micDevice)inputCheckRouteChanged("Selected microphone changed.");
     if (run) stopRun("Audio selection changed. Start again to use it.");
@@ -1012,6 +1027,7 @@
     handoffRevision:()=>viewRevision,
     hasConversation:()=>!!(run||busy||window.voxLive.isTextActive?.()||window.voxLive.isTextStarting?.()),
     isCalibrating:()=>!!calibration,
+    audioSelectionReviewPending,
     refreshInputCheck:paintInputCheck
   };
 })();

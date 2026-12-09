@@ -20,13 +20,14 @@
   const needsSpeaker=new Set(["ready","review","rendering","output_ready","offered"]);
   const message=text=>{status.textContent=text;};
   const visible=()=>panel.open&&!panel.hidden&&!view.hidden&&!view.hasAttribute("data-focus-mode")&&!document.hidden;
+  const needsRoutes=()=>live.audioSelectionReviewPending?.()===true;
   const busyElsewhere=()=>live.hasConversation?.()||live.isCalibrating?.()||live.isLegacyMicBusy?.()||
     !ordinaryPlayer.paused||Boolean(get("spokenTranslation")?.open);
   const matchingDevices=s=>s.inputId===mic.value&&s.outputId===sink.value;
   let round=null, retiring=null, permission=null, approvedKey="", names=new Map(), repliesAvailable=false;
   function owned(){return Boolean(round||retiring||permission);}
   live.isRoundtableBusy=owned;
-  const active=s=>round===s&&visible()&&matchingDevices(s);
+  const active=s=>round===s&&visible()&&matchingDevices(s)&&!needsRoutes();
   function phase(s,next,text){if(round===s){s.phase=next;message(text);paint();}}
   function choice(){return JSON.stringify([a.value,b.value,limit.value]);}
   function usable(){return Boolean(navigator.mediaDevices?.getUserMedia&&window.AudioContext&&
@@ -34,7 +35,7 @@
   function paint(){
     const s=round, stage=s?.phase;
     a.disabled=b.disabled=limit.disabled=approval.disabled=owned();
-    prepare.disabled=owned()||!usable()||!a.value||!b.value||a.value===b.value||!approval.checked||approvedKey!==choice();
+    prepare.disabled=owned()||!usable()||needsRoutes()||!a.value||!b.value||a.value===b.value||!approval.checked||approvedKey!==choice();
     record.hidden=stage!=="ready";record.disabled=Boolean(permission)||busyElsewhere();
     stop.hidden=stage!=="recording";
     transcribe.hidden=stage!=="recorded";
@@ -444,7 +445,9 @@
   });
   scope.observe(panel,{attributes:true,attributeFilter:["open"],attributeOldValue:true});
   scope.observe(view,{attributes:true,attributeFilter:["hidden","data-focus-mode"]});
-  const routeChanged=()=>{if(round&&!matchingDevices(round))closeRound(round,"Audio routing changed. Start a new round to use it.");paint();};
+  const routeChanged=()=>{if(round&&(!matchingDevices(round)||needsRoutes()))closeRound(round,"Audio routing changed. Review Audio settings and start a new round.");
+    else if(!round&&needsRoutes())message("A selected device disconnected. Review your routing in Live Talk Audio settings before setting up a round.");
+    paint();};
   for(const selector of [mic,sink])selector.addEventListener("change",routeChanged);
   window.addEventListener("vox:audio-routing",routeChanged);
   for(const e of ["vox:away","vox:character","pagehide"])window.addEventListener(e,leave);

@@ -709,6 +709,7 @@ $("#talk").onsubmit=async e=>{e.preventDefault();
 $("#mic").onclick=async()=>{
  const b=$("#mic");if(recorder?.state==="recording"){recorder.stop();return;}
  if(window.voxLive.isCalibrating?.()){notice("Finish or cancel the microphone check before dictating.");return;}
+ if(window.voxLive.audioSelectionReviewPending?.()){notice("A selected audio device disconnected. Review your routing in Audio settings before dictating.");return;}
  if(window.voxLive.isRoundtableBusy?.()){notice("End the spoken round before dictating.");return;}
  if(legacyOpening)return;
  legacyOpening=true;window.voxLive.refreshInputCheck?.();

@@ -7,9 +7,16 @@
     record=$("Record"), stop=$("Stop"), asr=$("Asr"), source=$("Source"), target=$("Target"),
     translate=$("Translate"), render=$("Render"), play=$("Play"), reset=$("Reset"), playback=$("Playback");
   const micDevice=document.getElementById("liveMicDevice"), outputDevice=document.getElementById("liveOutputDevice");
+  const call={panel:$("CallPilot"),bus:$("CallBus"),approval:$("CallApproval"),send:$("CallSend"),
+    stop:$("CallStop"),status:$("CallStatus"),template:$("CallPlayback")};
+  const hasPilot=Object.values(call).every(Boolean), sendRoute=window.DexVoxTranslationSendRoute;
+  let sendRun=null, sendApproval=null, routeEpoch=0, busScan=0, privatePreview=null;
+  const virtualName=label=>typeof label==="string"&&/blackhole|soundflower|loopback|virtual|aggregate|multi[- ]output/i.test(label);
   const captureSeconds=8, maxSamples=captureSeconds*16000;
   const selectionChanged="Audio device selection changed. Nothing else will be sent. Close this panel to choose your devices in Live Talk.";
   const expired="Spoken translation setup expired. Check setup again before recording.";
+  const unresolved="Audio routing needs review. Close this panel and confirm your devices in Live Talk Audio settings first.";
+  const routeReviewPending=()=>window.voxLive?.audioSelectionReviewPending?.()===true;
   const clock=()=>[performance.now(),Date.now()];
   function remaining(t){
     // Server resets its idle lease when prepare completes; start our clock when the request
@@ -20,6 +27,7 @@
   function sameDevices(t){return t.inputId===micDevice.value&&t.outputId===outputDevice.value;}
   function captureReady(t,minTime=0){
     if(!t||!valid(t))return false;
+    if(routeReviewPending()){abandon(unresolved);return false;}
     if(!sameDevices(t)){abandon(selectionChanged);return false;}
     if(!(remaining(t)>minTime)){abandon(expired);return false;}
     return true;
@@ -54,11 +62,96 @@
     if(t.context&&t.context.state!=="closed")t.context.close().catch(()=>{});
     t.context=t.stream=t.node=t.input=null;
   }
-  function clearAudio(){
+  function stopPreview(){
+    privatePreview=null;
     playback.pause();
     playback.removeAttribute("src");
-    if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;playback.load();}
+    playback.load();
     play.textContent="Play translation";
+  }
+  function clearSendApproval(){
+    sendApproval=null;
+    if(hasPilot)call.approval.checked=false;
+  }
+  function stopSend(message=""){
+    const old=sendRun;
+    sendRun=null;
+    clearSendApproval();
+    if(old){
+      // Retire the dedicated element in its current sink. Never set it to the
+      // system default, even when a pending setSinkId call later finishes.
+      old.media.pause();
+      old.media.removeAttribute("src");
+      old.media.load();
+      old.media.remove();
+    }
+    if(hasPilot)call.status.textContent=message;
+  }
+  function clearAudio(){
+    stopSend();
+    stopPreview();
+    if(objectURL){URL.revokeObjectURL(objectURL);objectURL=null;}
+  }
+  function renderedMatches(t){
+    return valid(t)&&phase==="playable"&&objectURL&&t.renderedText===target.value.trim();
+  }
+  function pilotEligible(t){
+    return Boolean(hasPilot&&sendRoute&&t&&t.from==="en"&&t.to==="es"&&renderedMatches(t));
+  }
+  function readyForCall(t){
+    return Boolean(pilotEligible(t)&&!routeReviewPending()&&sameDevices(t)&&t.inputId&&t.outputId&&t.previewed===routeEpoch&&
+      !sendRun&&!t.routing&&playback.paused&&!t.callConsumed&&call.bus.value);
+  }
+  function paintCall(){
+    if(!hasPilot)return;
+    const t=turn, shown=pilotEligible(t);
+    call.panel.hidden=!shown;
+    const active=Boolean(sendRun);
+    call.bus.disabled=active||Boolean(t?.callConsumed);
+    call.approval.disabled=!readyForCall(t);
+    call.send.disabled=!readyForCall(t)||!call.approval.checked||sendApproval?.turn!==t||
+      sendApproval?.url!==objectURL||sendApproval?.sendId!==call.bus.value||sendApproval?.epoch!==routeEpoch;
+    call.stop.hidden=!active;
+  }
+  function clearCallOptions(){
+    busScan++;
+    if(!hasPilot)return;
+    call.bus.replaceChildren(new Option("Choose BlackHole 2ch",""));
+  }
+  function isBlackHoleOutput(device){
+    return sendRoute?.isBlackHoleOutput?.(device)??(
+      device?.kind==="audiooutput"&&typeof device.deviceId==="string"&&!!device.deviceId&&
+      !["default","communications"].includes(device.deviceId)&&/^BlackHole 2ch$/i.test(device.label||""));
+  }
+  async function listCallBuses(t){
+    if(!pilotEligible(t))return;
+    const requested=++busScan;
+    try{
+      const devices=await navigator.mediaDevices.enumerateDevices();
+      if(requested!==busScan||!pilotEligible(t))return;
+      const last=call.bus.value;
+      call.bus.replaceChildren(new Option("Choose BlackHole 2ch",""));
+      for(const device of devices.filter(isBlackHoleOutput))call.bus.add(new Option(device.label,device.deviceId));
+      if([...call.bus.options].some(option=>option.value===last))call.bus.value=last;
+      if(!call.bus.value)clearSendApproval();
+      if(!t.callConsumed&&!sendRun&&!call.status.textContent)
+        call.status.textContent=call.bus.options.length<2?"BlackHole 2ch is not exposed by this browser. Private preview still works.":
+          !t.inputId||!t.outputId?"Select a physical microphone and a separate physical monitor in Live Talk first.":
+          "Listen to the whole phrase privately before sending it to your call.";
+    }catch{
+      if(requested===busScan&&pilotEligible(t))call.status.textContent="Couldn’t verify the call output. Nothing was sent.";
+    }finally{if(requested===busScan)paintCall();}
+  }
+  function previewAllowed(devices,id){
+    if(sendRoute?.privateOutputAllowed)return sendRoute.privateOutputAllowed(devices,id);
+    // Older markup can lack the pilot helper. Never preview a known virtual
+    // sink there either; default is acceptable only without an exposed bus.
+    const outputs=devices.filter(d=>d.kind==="audiooutput");
+    const chosen=outputs.find(d=>d.deviceId===(id||"default"));
+    const virtual=outputs.filter(d=>virtualName(d.label)||virtualName(d.deviceId));
+    if(chosen&&(virtualName(chosen.label)||virtualName(chosen.deviceId)||
+      (chosen.groupId&&virtual.some(d=>d.groupId===chosen.groupId))))return false;
+    return Boolean(id||!virtual.length);
   }
   function abandon(message=""){
     const old=turn;
@@ -70,7 +163,7 @@
       old.network.abort();
       fetch("/api/spoken-translation/cancel",{...options({request_id:old.id}),keepalive:true}).catch(()=>{});
     }
-    clearAudio();source.value="";target.value="";
+    clearAudio();clearCallOptions();source.value="";target.value="";
     source.removeAttribute("lang");target.removeAttribute("lang");
     clearApproval();
     phase="setup";status.textContent=message;paint();
@@ -93,8 +186,9 @@
     $("TargetTooLong").hidden=!tooLong;
     render.disabled=phase!=="target"||!target.value.trim()||tooLong;
     play.hidden=phase!=="playable";
-    play.disabled=turn?.routing===true;
+    play.disabled=turn?.routing===true||Boolean(sendRun);
     reset.hidden=phase==="setup";
+    paintCall();
   }
   function show(next,message){phase=next;status.textContent=message;paint();}
   async function request(t,action,body,timeout=65000){
@@ -150,9 +244,34 @@
   dialog.addEventListener("cancel",event=>{event.preventDefault();leave();});
   dialog.addEventListener("close",()=>{if(!dialog.open&&(turn||lookup))leave();});
   window.addEventListener("vox:away",leave);
-  function routeChanged(){if(turn&&dialog.open&&!sameDevices(turn))abandon(selectionChanged);}
+  window.addEventListener("vox:character",leave);
+  // Closing through a normal button/Escape runs leave synchronously. Also
+  // retire any old output on native programmatic close before the queued
+  // close event, including when a disclosure reopens in the same turn.
+  const scope=new MutationObserver(records=>{
+    if(records.some(row=>row.target===dialog&&row.oldValue!==null)||
+       (dialog.open&&(view.hidden||view.hasAttribute("data-focus-mode"))))leave();
+  });
+  scope.observe(dialog,{attributes:true,attributeFilter:["open"],attributeOldValue:true});
+  scope.observe(view,{attributes:true,attributeFilter:["hidden","data-focus-mode"]});
+  function invalidateOutput(){
+    routeEpoch++;
+    const t=turn;
+    if(t&&routeReviewPending()){abandon(unresolved);return;}
+    if(sendRun)stopSend("Audio routing changed. Sending stopped; nothing will replay automatically.");
+    else clearSendApproval();
+    if(privatePreview||!playback.paused)stopPreview();
+    if(t){t.previewed=null;void listCallBuses(t);}
+    paint();
+  }
+  function routeChanged(){
+    if(turn&&dialog.open&&routeReviewPending())abandon(unresolved);
+    else if(turn&&dialog.open&&!sameDevices(turn))abandon(selectionChanged);
+    else if(turn&&dialog.open)invalidateOutput();
+  }
   for(const selector of [micDevice,outputDevice])selector.addEventListener("change",routeChanged);
   window.addEventListener("vox:audio-routing",routeChanged);
+  navigator.mediaDevices?.addEventListener("devicechange",()=>{if(turn&&dialog.open)invalidateOutput();});
   window.addEventListener("pagehide",leave);
   document.addEventListener("visibilitychange",()=>{if(document.hidden&&dialog.open)leave();});
   for(const selector of [direction,speaker])for(const event of ["input","change"]){
@@ -167,11 +286,18 @@
     }else clearApproval();
     paint();
   });
-  for(const input of [source,target])input.addEventListener("input",paint);
+  for(const input of [source,target])input.addEventListener("input",()=>{
+    if(turn&&phase==="playable"){
+      stopSend("The phrase changed. No more audio will play. Render a new reviewed phrase.");
+      stopPreview();turn.previewed=null;
+    }
+    paint();
+  });
   reset.addEventListener("click",()=>{abandon("Turn cleared. The microphone is off.");direction.focus();});
   prepare.addEventListener("click",async()=>{
     if(phase!=="setup"||prepare.disabled)return;
     if(!hasCurrentApproval()){clearApproval();paint();return;}
+    if(routeReviewPending()){status.textContent=unresolved;return;}
     if(busyElsewhere()){status.textContent="End the current call, text session, or recording first.";return;}
     const {direction:choice,speaker:speakerId}=approvedChoice;
     const [from,to]=choice.split("-");
@@ -303,47 +429,116 @@
          !result.wav.startsWith("UklGR"))throw Error("The host did not return a playable translation WAV.");
       const bytes=Uint8Array.from(atob(result.wav),ch=>ch.charCodeAt(0));
       objectURL=URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}));
-      playback.src=objectURL;
-      show("playable","Translation ready. Choose Play translation to hear it.");
+      t.renderedText=text;t.previewed=null;t.callConsumed=false;
+      show("playable","Translation ready. Choose Play translation to hear it privately.");
+      void listCallBuses(t);
       play.focus();
     }catch(error){fail(t,error);}
   });
   play.addEventListener("click",async()=>{
     const t=turn;
-    if(!t||!valid(t)||phase!=="playable"||t.routing)return;
+    if(!t||!renderedMatches(t)||t.routing||sendRun)return;
+    if(routeReviewPending()){abandon(unresolved);return;}
     if(!sameDevices(t)){abandon(selectionChanged);return;}
-    if(!playback.paused){playback.pause();return;}
+    if(!playback.paused){stopPreview();paint();return;}
+    clearSendApproval();t.previewed=null;
+    const epoch=routeEpoch, url=objectURL;
+    const current=()=>renderedMatches(t)&&!routeReviewPending()&&sameDevices(t)&&epoch===routeEpoch&&url===objectURL&&!sendRun;
+    const notFound="Couldn’t open the selected playback device. Reconnect it and retry, or choose another in Live Talk. Nothing played.";
+    const virtual="Private preview won’t play through a virtual or unverified output. Choose a physical monitor in Live Talk.";
     t.routing=true;paint();
     try{
+      const devices=await navigator.mediaDevices.enumerateDevices();
+      if(!current())return;
+      if(t.outputId&&!devices.some(d=>d.kind==="audiooutput"&&d.deviceId===t.outputId)){
+        status.textContent=notFound;return;
+      }
+      if(!previewAllowed(devices,t.outputId)){status.textContent=virtual;return;}
       if(t.outputId||(playback.sinkId||"")!==t.outputId){
         if(typeof playback.setSinkId!=="function"){
-          status.textContent="This browser cannot select that playback device. Close this panel and choose System default in Live Talk only if you want the system output.";
+          status.textContent="This browser cannot select that playback device. Choose a supported physical output in Live Talk.";
           return;
         }
-        try{
-          // setSinkId may succeed as a no-op if it was previously bound. Check that an
-          // explicit target is still exposed before playback; never use default instead.
-          if(t.outputId){
-            const devices=await navigator.mediaDevices.enumerateDevices();
-            if(!valid(t))return;
-            if(!sameDevices(t)){abandon(selectionChanged);return;}
-            if(!devices.some(device=>device.kind==="audiooutput"&&device.deviceId===t.outputId))throw Error();
-          }
-          await playback.setSinkId(t.outputId);
-          if((playback.sinkId||"")!==t.outputId)throw Error();
-        }catch{
-          if(valid(t))status.textContent="Couldn’t open the selected playback device. Reconnect it and retry, or choose another in Live Talk. Nothing played.";
-          return;
-        }
+        try{await playback.setSinkId(t.outputId);}
+        catch{if(current())status.textContent=notFound;return;}
       }
-      if(!valid(t))return;
-      if(!sameDevices(t)){abandon(selectionChanged);return;}
+      if(!current())return;
+      if((playback.sinkId||"")!==t.outputId){status.textContent=notFound;return;}
+      const verifiedDevices=await navigator.mediaDevices.enumerateDevices();
+      if(!current())return;
+      if(!previewAllowed(verifiedDevices,t.outputId)){status.textContent=virtual;return;}
+      if(t.outputId&&!verifiedDevices.some(d=>d.kind==="audiooutput"&&d.deviceId===t.outputId)){
+        status.textContent=notFound;return;
+      }
+      privatePreview={turn:t,epoch,url};
+      playback.src=url;
       await playback.play();
-      if(valid(t))status.textContent="Using the playback device selected in Live Talk.";
+      if(current())status.textContent="Playing privately through the physical playback device selected in Live Talk.";
     }catch{
-      if(valid(t))status.textContent="Playback could not start. Check the selected playback device and try again.";
+      if(current()){stopPreview();status.textContent="Playback could not start. Check the selected playback device and try again.";}
     }finally{t.routing=false;if(valid(t))paint();}
   });
+  playback.addEventListener("ended",()=>{
+    const finished=privatePreview,t=turn;
+    if(!finished||finished.turn!==t||finished.epoch!==routeEpoch||finished.url!==objectURL||
+       !renderedMatches(t)||!sameDevices(t)||!playback.ended)return;
+    privatePreview=null;t.previewed=routeEpoch;
+    if(pilotEligible(t)&&!t.callConsumed)call.status.textContent="Private preview complete. Choose the call bus, then acknowledge sending this one phrase.";
+    paint();
+  });
+
+  if(hasPilot){
+    call.bus.addEventListener("change",()=>{
+      if(sendRun)stopSend("Output selection changed. Sending stopped.");
+      else clearSendApproval();
+      paintCall();
+    });
+    call.approval.addEventListener("change",()=>{
+      if(call.approval.checked&&readyForCall(turn))
+        sendApproval={turn,url:objectURL,epoch:routeEpoch,sendId:call.bus.value};
+      else clearSendApproval();
+      paintCall();
+    });
+    call.stop.addEventListener("click",()=>{
+      stopSend("Sending stopped. The phrase will not replay automatically.");
+      paint();
+    });
+    call.send.addEventListener("click",async()=>{
+      const t=turn, exact=sendApproval;
+      if(t&&routeReviewPending()){abandon(unresolved);return;}
+      if(!readyForCall(t)||call.send.disabled||!exact||!call.approval.checked||exact.turn!==t||
+         exact.epoch!==routeEpoch||exact.url!==objectURL||exact.sendId!==call.bus.value||busyElsewhere())return;
+      clearSendApproval();
+      const media=call.template.cloneNode(false);
+      media.id="spokenCallOwnedOutput";media.removeAttribute("src");media.controls=false;media.autoplay=false;media.hidden=true;
+      call.panel.append(media);
+      const run=sendRun={turn:t,media,epoch:routeEpoch,url:objectURL,sendId:exact.sendId};
+      const current=()=>sendRun===run&&pilotEligible(t)&&!routeReviewPending()&&sameDevices(t)&&run.epoch===routeEpoch&&run.url===objectURL&&
+        run.sendId===call.bus.value&&playback.paused&&!busyElsewhere()&&!document.hidden;
+      function completed(text){if(sendRun===run){stopSend(text);paint();}}
+      media.addEventListener("ended",()=>completed("Phrase sent once to BlackHole 2ch. Check your call app to confirm the other person heard it."),{once:true});
+      media.addEventListener("error",()=>completed("The call output failed. No fallback played."),{once:true});
+      call.status.textContent="Checking the exact physical devices and BlackHole 2ch. Nothing is playing.";
+      paint();
+      try{
+        const devices=await navigator.mediaDevices.enumerateDevices();
+        if(!current())return;
+        const plan=sendRoute.plan(devices,{inputId:t.inputId,monitorId:t.outputId,sendId:run.sendId});
+        await sendRoute.bind({mediaDevices:navigator.mediaDevices,element:media,plan,current});
+        if(!current())return;
+        if(media.sinkId!==run.sendId)throw Error("The selected call output was not confirmed.");
+        // The moment playback is attempted, this phrase may have reached the
+        // other party. It never gets a second call send, even if play rejects.
+        t.callConsumed=true;
+        media.src=run.url;
+        await media.play();
+        if(current())call.status.textContent="Sending this one Spanish phrase to BlackHole 2ch.";
+      }catch(error){
+        if(sendRun===run)completed(error.message+" No alternate output was used.");
+      }
+      finally{if(sendRun===run&&!current())completed("The call output is no longer verified. Sending stopped.");}
+    });
+  }
   playback.addEventListener("play",()=>{if(phase==="playable")play.textContent="Pause translation";});
   for(const ev of ["pause","ended"])playback.addEventListener(ev,()=>{play.textContent="Play translation";});
   paint();
