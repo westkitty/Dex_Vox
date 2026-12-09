@@ -22,12 +22,13 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
     await page.addInitScript(()=>{
       const media=navigator.mediaDevices,open=media.getUserMedia.bind(media);
       const devices=["test-original-microphone","test-replacement-microphone"];
-      window.proof={attempts:[],streams:[],release:null};
-      media.enumerateDevices=async()=>devices.map((deviceId,i)=>({kind:"audioinput",deviceId,label:"Fixture microphone "+(i+1)}));
+      window.proof={attempts:[],streams:[],release:null,devices,hold:false,denied:false};
+      media.enumerateDevices=async()=>proof.devices.map((deviceId,i)=>({kind:"audioinput",deviceId,label:"Fixture microphone "+(i+1)}));
       media.getUserMedia=async({audio})=>{
         proof.attempts.push(audio.deviceId?.exact);
         // Delay only the first grant; each result uses Chromium's real synthetic MediaStream.
-        if(proof.attempts.length===1)await new Promise(resolve=>{proof.release=resolve;});
+        if(proof.attempts.length===1||proof.hold)await new Promise(resolve=>{proof.release=resolve;});
+        if(proof.denied)throw new DOMException("private fixture driver details","NotReadableError");
         const {deviceId,...constraints}=audio;
         const stream=await open({audio:constraints});
         proof.streams.push(stream);
@@ -65,10 +66,59 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
     assert.equal(await page.evaluate(()=>proof.streams[1].getAudioTracks()[0].readyState),"live");
     await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==="/api/live/close"&&response.ok()),end.click()]);
     assert(await page.evaluate(()=>proof.streams.every(stream=>stream.getTracks().every(track=>track.readyState==="ended"))));
+    await select.selectOption("test-original-microphone");
+    await page.evaluate(()=>{proof.hold=true;proof.release=null;});
+    const beforeUnplug=requests.length;
+    await start.click();
+    await page.waitForFunction(()=>typeof proof.release==="function");
+    const disconnectedClosed=page.waitForResponse(response=>new URL(response.url()).pathname==="/api/live/close"&&response.ok());
+    await page.evaluate(()=>{
+      proof.devices=proof.devices.filter(id=>id!=="test-original-microphone");
+      navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+    });
+    await page.waitForFunction(()=>document.getElementById("liveMicDevice").value==="");
+    assert(await start.isDisabled(),"an automatically removed selection keeps Start locked until the prompt drains");
+    await page.evaluate(()=>proof.release());
+    await page.waitForFunction(()=>proof.streams.length===3&&proof.streams[2].getAudioTracks()[0].readyState==="ended",null,{timeout:4000});
+    await disconnectedClosed;
+    assert(await end.isHidden(),"an unplugged selected mic must never attach from a late grant");
+    assert(!requests.slice(beforeUnplug).some(([path])=>path==="/api/live/utterance"||path==="/api/live/poll"),
+      "an automatic removal must cancel the old session before its audio transport opens");
+    assert.match(await status.textContent(),/Audio selection changed.*start again/i);
+
+    // A host-side close deliberately takes time after a local OS input failure. The UI
+    // must explain the failure without raw driver details and must not re-open a session.
+    let releaseClose;
+    await page.route("**/api/live/close",async route=>{
+      await new Promise(resolve=>{releaseClose=resolve;});
+      await route.continue();
+    },{times:1});
+    await select.selectOption("test-replacement-microphone");
+    await page.evaluate(()=>{proof.hold=false;proof.denied=true;});
+    const closeAttempt=page.waitForRequest(request=>new URL(request.url()).pathname==="/api/live/close");
+    await start.press("Enter");
+    await closeAttempt;
+    await status.filter({hasText:"selected microphone could not open"}).waitFor();
+    assert.equal(await status.getAttribute("role"),"status");
+    assert.match(await status.textContent(),/Microphone off.*close other apps.*choose another/i);
+    assert(!String(await status.textContent()).includes("private fixture driver details"));
+    assert(await start.isDisabled(),"wait for the abandoned service session to close before allowing retry");
+    const priorStarts=requests.filter(([path])=>path==="/api/live/start").length;
+    await start.evaluate(button=>button.click());
+    assert.equal(requests.filter(([path])=>path==="/api/live/start").length,priorStarts);
+    const drained=page.waitForResponse(response=>new URL(response.url()).pathname==="/api/live/close"&&response.ok());
+    releaseClose();await drained;
+    await page.waitForFunction(()=>!document.getElementById("liveStart").disabled);
+    await page.evaluate(()=>{proof.denied=false;});
+    await start.press("Enter");
+    await end.waitFor();
+    assert.equal(await page.evaluate(()=>proof.attempts.at(-1)),"test-replacement-microphone");
+    await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==="/api/live/close"&&response.ok()),end.click()]);
+    assert(await page.evaluate(()=>proof.streams.every(stream=>stream.getTracks().every(track=>track.readyState==="ended"))));
     assert(!requests.some(([,body])=>body.includes("test-original-microphone")||body.includes("test-replacement-microphone")),
       "device IDs remain local to the browser");
     assert(await page.evaluate(()=>![...Object.values(localStorage),...Object.values(sessionStorage)].some(s=>s.includes("test-original-microphone")||s.includes("test-replacement-microphone"))));
     assert.deepEqual(errors,[]);
-    console.log("PASS: changing input while permission is pending closes old capture and backend; restart uses only the new device.");
+    console.log("PASS: manual and automatic device changes close the late grant; driver failure is actionable and server cleanup drains before retry.");
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

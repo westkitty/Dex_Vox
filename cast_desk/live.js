@@ -434,7 +434,12 @@
       }
       outputDevice.disabled = !outputSupported();
       if (removed) trackEnd(s, removed + " disconnected. Choose a device and start again.");
-      if (routingChanged) emit("audio-routing");
+      if (routingChanged) {
+        // Removing a choice via enumeration doesn't dispatch the select's change event.
+        // Invalidate the pending grant before the browser can attach the missing device.
+        if (!s) cancelPendingStartForSelection?.();
+        emit("audio-routing");
+      }
     } catch { /* Authorization or device enumeration can be unavailable before starting. */ }
   }
   function sendInterrupt(s, epoch) {
@@ -648,6 +653,15 @@
     if (s === run) await stopRun("Conversation ended. Mic off.");
   }
   function characterLabel() { return cast.find(c => c.id === character)?.name || "Character"; }
+  function startMicError(error) {
+    if (error.name==="NotAllowedError"||error.name==="SecurityError")
+      return "Microphone off. Microphone access was denied. Allow it in your browser’s site settings, then try again.";
+    if (error.name==="NotFoundError"||error.name==="OverconstrainedError")
+      return "Microphone off. The selected microphone is unavailable. Reconnect it or choose another in Audio settings.";
+    if (error.name==="NotReadableError"||error.name==="AbortError")
+      return "Microphone off. The selected microphone could not open. Close other apps using it or choose another in Audio settings, then try again.";
+    return "Microphone off. The browser could not open this microphone. Check your input in Audio settings and try again.";
+  }
   start.onclick = async () => {
     if (busy || run || calibration || window.voxLive.isTextStarting?.()) return;
     // Some browsers blur a focused button synchronously when refresh disables it.
@@ -666,10 +680,13 @@
       state.focus({preventScroll:true});
     }
     const chosen = character;
-    let audio, stream, token, closing, selectionRevision, voiceRejected=false;
+    let audio, stream, token, closing, selectionRevision, openingMicrophone=false, voiceRejected=false;
     const cancel=()=>disposePendingCapture(audio,stream);
     const closeUnusedSession=()=>{
-      if(token&&!closing)closing=action("close",{session:token},selectionRevision===undefined).catch(()=>{});
+      if(token&&!closing){
+        const stillHere=revision===viewRevision||selectionRevision===viewRevision;
+        closing=action("close",{session:token},!stillHere).catch(()=>{});
+      }
       return closing;
     };
     const cancelForSelection=()=>{
@@ -700,7 +717,9 @@
       token=live.session;
       if(preview&&live.caption_preview!==true)throw Error("This service could not enable live captions.");
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
+      openingMicrophone=true;
       stream = await microphone(inputId);
+      openingMicrophone=false;
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
       if (audio.sampleRate < 16000) throw Error("This device’s microphone sample rate is not supported.");
       await audio.audioWorklet.addModule("/capture.js");
@@ -728,8 +747,15 @@
         if(selectionRevision===viewRevision)show("Mic off","Audio selection changed. Start again to use it.");
       }
       voiceRejected=e.code==="voice_not_ready" && revision===viewRevision && chosen===character;
-      if(revision===viewRevision)show("Mic off", e.name === "NotAllowedError" ? "Microphone access was denied. Allow it in the browser and try again." :
-        e.name === "NotFoundError" || e.name === "OverconstrainedError" ? "Audio device unavailable. Choose a device and try again." : e.message);
+      if(revision===viewRevision){
+        show("Mic off",openingMicrophone?startMicError(e):
+          e.name==="NotFoundError"||e.name==="NotAllowedError"||e.name==="OverconstrainedError"
+            ?"Microphone off. The selected playback device is unavailable. Check Playback in Audio settings and try again."
+            :e.message);
+        // Chrome/Brave may fail locally after the host issued a session token. Start
+        // remains locked while closing that abandoned session; never auto-retry.
+        await cleanup;
+      }
     } finally {
       if(cancelPendingCapture===cancel)cancelPendingCapture=null;
       if(cancelPendingStartForSelection===cancelForSelection)cancelPendingStartForSelection=null;
