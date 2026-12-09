@@ -1,13 +1,18 @@
 """Actual studio worker waits for a safe boundary between queued renders."""
 
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection
+import json
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Event, current_thread
 from time import monotonic, sleep
 from unittest import TestCase
+from unittest.mock import patch
 
 from cast_desk.server import App
 from cast_desk.studio import Problem, Studio, canonical_wav
 from test_live_conversation import Backend
+from test_mcp_permissions import broker
 
 
 class ForegroundPriority(TestCase):
@@ -58,6 +63,103 @@ class ForegroundPriority(TestCase):
         self.await_status("resume-fixture","complete")
         self.assertEqual(self.studio.status("cancel-fixture")["status"],"cancelled")
         self.assertEqual([t for _,t in self.rendered],["First fixture line.","Resume when idle."])
+
+    def api(self, path, payload=None, *, status=200):
+        conn=HTTPConnection("127.0.0.1",self.port,timeout=5)
+        try:
+            conn.request("GET" if payload is None else "POST","/api/"+path,
+                         json.dumps(payload) if payload is not None else None,
+                         {"Content-Type":"application/json","X-Dex-Vox":"desk"})
+            result=conn.getresponse()
+            body=json.loads(result.read())
+            self.assertEqual(result.status,status,body)
+            return body
+        finally:
+            conn.close()
+
+    def queue(self, job, line, text):
+        return self.api("start",{"line_id":line,"text":text,"render_id":job})
+
+    def wait_http_status(self, job, status):
+        end=monotonic()+3
+        while monotonic()<end:
+            row=self.api("status/"+job)
+            if row["status"]==status:return row
+            sleep(.02)
+        self.assertEqual(self.api("status/"+job)["status"],status)
+
+    def exercise_close_boundary(self, *, close_ok):
+        self.port=self.enterContext(broker(self.app))
+        self.queue("first-http","1","First fixture line.")
+        self.assertTrue(self.first.wait(2),"existing render must already be running")
+        token=self.api("live/start",{"speaker":"codec"})["session"]
+        self.queue("cancel-http","2","Never render this canceled fixture.")
+        self.queue("after-http","3","Render only once the close returns.")
+        closing, release, worker_checked=Event(),Event(),Event()
+        observed=[]
+        session=self.app.live.get(token)
+        original_close=session.close
+        foreground=self.app.foreground_busy
+
+        def held_close():
+            closing.set()
+            if not release.wait(4):
+                raise AssertionError("fixture never released foreground cleanup")
+            original_close()
+            if close_ok is None:
+                raise Problem("Fixture synchronous cleanup raised.")
+            return close_ok
+
+        def observe_admission():
+            occupied=foreground()
+            if current_thread() is self.app.worker_thread and closing.is_set() and not release.is_set():
+                observed.append(occupied)
+                worker_checked.set()
+            return occupied
+
+        with patch.object(session,"close",side_effect=held_close), patch.object(self.app,"foreground_busy",side_effect=observe_admission):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pending=pool.submit(self.api,"live/close",{"session":token},status=200 if close_ok else 400)
+                try:
+                    self.assertTrue(closing.wait(2),"the real HTTP close must enter synchronous cleanup")
+                    self.finish.set()
+                    self.wait_http_status("first-http","complete")
+                    self.assertTrue(worker_checked.wait(2),"the worker must actually revisit the queue during close")
+                    self.assertTrue(all(observed),"the render worker admitted work before foreground cleanup drained")
+                    for job in ("after-http","cancel-http"):
+                        row=self.api("status/"+job)
+                        self.assertEqual(row["status"],"queued")
+                        self.assertIs(row["waiting_for_foreground"],True)
+                    self.assertIn("session ended",self.api("live/diagnostics",{"session":token},status=400)["error"])
+                    self.assertIs(self.api("live/close",{"session":token})["closed"],True)
+                    occupancy=self.api("release-occupancy",{})
+                    self.assertEqual(occupancy,{"open_sessions":1,"model_preparations":0,"pronunciation_rehearsals":0})
+                    self.assertEqual(self.api("cancel",{"render_id":"cancel-http"})["status"],"cancelled")
+                    self.assertEqual([text for _,text in self.rendered],["First fixture line."])
+                finally:
+                    self.finish.set()
+                    release.set()
+                response=pending.result(timeout=4)
+        if close_ok:
+            self.assertIs(response["closed"],True)
+        else:
+            self.assertIn("Fixture synchronous cleanup raised" if close_ok is None else "could not be verified closed",
+                          response["error"])
+        self.assertEqual(self.api("release-occupancy",{})["open_sessions"],0)
+        self.wait_http_status("after-http","complete")
+        self.assertEqual(self.api("status/cancel-http")["status"],"cancelled")
+        self.assertEqual([text for _,text in self.rendered],["First fixture line.","Render only once the close returns."])
+        self.assertFalse(self.app.live.backend.seen.is_set())
+        self.assertEqual(self.app.live.backend.inputs,[])
+
+    def test_http_worker_defers_while_the_foreground_session_closes(self):
+        self.exercise_close_boundary(close_ok=True)
+
+    def test_http_worker_resumes_after_close_error_without_reviving_canceled_work(self):
+        self.exercise_close_boundary(close_ok=False)
+
+    def test_http_worker_resumes_if_synchronous_close_raises(self):
+        self.exercise_close_boundary(close_ok=None)
 
     def test_exclusive_director_turn_mutually_excludes_ordinary_sessions(self):
         ordinary=self.app.live.start("codec")["session"]

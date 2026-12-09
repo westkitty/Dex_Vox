@@ -801,16 +801,17 @@ class LiveDesk:
         self.backend,self.profiles,self.synthetic=backend,profiles,synthetic
         self.lock=Lock()
         self.sessions={}
+        self.closing_sessions=0
         self.preparing=False
         self.native_preparing=False
         self.closed=False
         self.rehearsing=None
 
     def release_occupancy(self):
-        """Read aggregate release blockers, including held and text-only sessions."""
+        """Read aggregate blockers, including held, text-only, and closing sessions."""
         with self.lock:
             return {
-                "open_sessions": len(self.sessions),
+                "open_sessions": len(self.sessions)+self.closing_sessions,
                 "model_preparations": int(self.preparing or self.native_preparing),
                 "pronunciation_rehearsals": int(bool(self.rehearsing)),
             }
@@ -1004,11 +1005,19 @@ class LiveDesk:
     def close(self,token):
         with self.lock:
             s=self.sessions.pop(token,None)
-        if s:
+            if s is not None:
+                # The token is no longer usable, but any synchronous local
+                # cleanup must keep foreground priority until the call returns.
+                self.closing_sessions+=1
+        if s is None:
+            return {"closed":True}
+        try:
             if not s.close():
                 raise Problem("The native caption worker could not be verified closed. Restart the local host before using it.")
             return {"closed":True,"receipt":s.receipt()}
-        return {"closed":True}
+        finally:
+            with self.lock:
+                self.closing_sessions-=1
 
 
     def shutdown(self):
