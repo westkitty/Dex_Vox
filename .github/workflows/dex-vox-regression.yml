@@ -173,6 +173,7 @@ jobs:
           done
           DEX_TEST_URL=http://127.0.0.1:4505/ node tests/history_branch_browser.cjs
           node tests/signature_browser.cjs
+          node tests/signature_retire_browser.cjs
       - name: Verify private browser canon checks stay offline
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
