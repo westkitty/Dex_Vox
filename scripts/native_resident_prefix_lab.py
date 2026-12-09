@@ -23,8 +23,10 @@ _INIT_LIMIT=8192
 
 class NativeResidentLab(ResidentPrefixBench):
     """Creates one explicit worker for a single short bench. No auto-prepare."""
-    def __init__(self, model_dir, *, config_sha256, weights_sha256):
+    def __init__(self, model_dir, *, config_sha256, weights_sha256, language="en"):
         lab._require_seatbelt()
+        if type(language) is not str or language not in lab.FIXTURES:
+            raise ResidentError("Choose a pinned English or Spanish fixture.")
         super().__init__(timeout=8)
         self._root=lab.authorize_model_shape(model_dir)
         self._pins={"root":isolated._model_stamp(self._root),
@@ -40,7 +42,7 @@ class NativeResidentLab(ResidentPrefixBench):
         transport=script.with_name("resident_prefix_bench.py")
         self._trusted={p:lab._identity(p.lstat()) for p in (script,self._target,lab.SEATBELT,transport,*libraries)}
         self._verify_request_identity()
-        self._init=json.dumps({"model":str(self._root),"pins":self._pins},ensure_ascii=True,separators=(",",":")).encode("ascii")
+        self._init=json.dumps({"model":str(self._root),"pins":self._pins,"language":language},ensure_ascii=True,separators=(",",":")).encode("ascii")
         if not 0<len(self._init)<=_INIT_LIMIT:
             raise ResidentError("Resident configuration exceeded its bound.")
 
@@ -96,7 +98,10 @@ def _native_worker():
             if data is None:
                 return 2
             config=json.loads(data,object_pairs_hook=lab._unique_fields)
-            if type(config) is not dict or set(config)!={"model","pins"}:
+            if type(config) is not dict or set(config)!={"model","pins","language"}:
+                return 2
+            language=config["language"]
+            if type(language) is not str or language not in lab.FIXTURES:
                 return 2
             root=lab.authorize_model_shape(config["model"])
             pins=config["pins"]
@@ -109,7 +114,7 @@ def _native_worker():
             def decode(_kind,pcm):
                 isolated._validate_model(root,pins)
                 audio=np.frombuffer(pcm,dtype="<i2").astype("float32")/32768
-                result=mlx_whisper.transcribe(audio,path_or_hf_repo=str(root),language="en",
+                result=mlx_whisper.transcribe(audio,path_or_hf_repo=str(root),language=language,
                                              condition_on_previous_text=False,verbose=None)
                 isolated._validate_model(root,pins)
                 return isolated._check_text(result["text"])
@@ -123,15 +128,30 @@ def _native_worker():
     return 0
 
 
+def fixture_spec(language, wav_sha):
+    if type(language) is not str or language not in lab.FIXTURES:
+        raise ResidentError("Choose a pinned English or Spanish fixture.")
+    exact=lab.FIXTURE_AUDIO_SHA256.get(language)
+    if exact is not None and wav_sha!=exact:
+        raise ResidentError("Use the exact published Spanish WAV.")
+    return lab.FIXTURES[language]
+
+
+def _matches_anchor(words, reference):
+    length=min(4,len(words))
+    return length>=2 and words[:length]==lab._tokens(reference)[:length]
+
+
 def run_lab(args):
     lab._require_seatbelt()
+    fixture=fixture_spec(args.fixture_language,args.wav_sha256)
     if not args.wav_sha256:
         raise ResidentError("The fixture requires an exact checksum.")
     wav=lab._absolute(args.wav)
     pin=lab._scan(wav,args.wav_sha256,lab.MAX_WAV_BYTES)
     payload=lab.read_pcm(wav.read_bytes())
     lab._check(wav,pin)
-    worker=NativeResidentLab(args.model_dir,config_sha256=args.config_sha256,weights_sha256=args.weights_sha256)
+    worker=NativeResidentLab(args.model_dir,config_sha256=args.config_sha256,weights_sha256=args.weights_sha256,language=args.fixture_language)
     try:
         prepared=worker.prepare()
         onset=monotonic()
@@ -140,7 +160,7 @@ def run_lab(args):
             sleep(max(0,ms/1000-(monotonic()-onset)))
             result=worker.preview(payload[:ms*32],Event())
             words=lab._tokens(result.text)
-            if not words or words[:4]!=["a","blue","folder","is"]:
+            if not _matches_anchor(words,fixture):
                 raise ResidentError("Resident prefix failed the neutral fixture anchors.")
             report.append({"prefix_input_ms":ms,"onset_to_result_ms":round((monotonic()-onset)*1000),
                            "roundtrip_ms":result.decode_roundtrip_ms,"output_words":len(words)})
@@ -148,7 +168,7 @@ def run_lab(args):
         sleep(max(0,final_at-(monotonic()-onset)))
         started=monotonic()
         final=worker.final(payload,Event())
-        accuracy=lab.score_words(lab.FIXTURE,final.text)
+        accuracy=lab.score_words(fixture,final.text)
         final_ms=round((monotonic()-started)*1000)
         cancel=None
         if args.check_cancel:
@@ -171,12 +191,12 @@ def run_lab(args):
                 else:
                     raise ResidentError("A cancelled worker was reused without explicit preparation.")
                 cancel["restart_prepare_ms"]=worker.prepare()
-                if lab._tokens(worker.preview(payload[:48000],Event()).text)[:4]!=["a","blue","folder","is"]:
+                if not _matches_anchor(lab._tokens(worker.preview(payload[:48000],Event()).text),fixture):
                     raise ResidentError("Resident restart failed the neutral fixture anchors.")
                 cancel["restarted"]=True
             else:
                 cancel={"scope":"inconclusive: the warm prefix completed before the scheduled cancellation"}
-        return {"enabled":False,"method":"pinned native MLX; simulated file-fed capture, not browser or microphone",
+        return {"enabled":False,"fixture_language":args.fixture_language,"method":"pinned native MLX; simulated file-fed capture, not browser or microphone",
                 "prepare_ms":prepared,"prefixes":report,
                 "final_after_capture_ms":final_ms,"cancel":cancel,**accuracy}
     finally:
@@ -188,6 +208,7 @@ def main():
     p.add_argument("--model-dir",required=True,type=Path)
     p.add_argument("--wav",required=True,type=Path)
     p.add_argument("--check-cancel",action="store_true")
+    p.add_argument("--fixture-language",choices=tuple(lab.FIXTURES),default="en")
     for kind in ("config","weights","wav"):
         p.add_argument(f"--{kind}-sha256",required=True)
     try:
