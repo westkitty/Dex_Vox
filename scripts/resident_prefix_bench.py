@@ -131,6 +131,16 @@ class ResidentPrefixBench:
             raise ResidentError("Resident worker cleanup could not be verified.")
         self._owned = None
 
+    def _command(self):
+        return (sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--fixture-child")
+
+    def _read_ready(self, stop, deadline):
+        if self._read_exact(len(_READY), stop, deadline) != _READY:
+            raise ResidentError("Resident fixture handshake did not match.")
+
+    def _verify_request_identity(self):
+        pass  # The fixture has no model or native launcher pins.
+
     def prepare(self, stop=None):
         """Start the fixture and wait for its protocol, with no audio input."""
         stop = Event() if stop is None else stop
@@ -144,7 +154,7 @@ class ResidentPrefixBench:
                 return None
             started = monotonic()
             deadline = started + self._timeout
-            command = (sys.executable, "-I", "-B", str(Path(__file__).resolve()), "--fixture-child")
+            command = self._command()
             try:
                 self._owned = isolated._OwnedChild(self._spawn(
                     command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -153,8 +163,7 @@ class ResidentPrefixBench:
                          "HF_HUB_OFFLINE":"1","TRANSFORMERS_OFFLINE":"1"},
                 ))
                 self._owned.admit()
-                if self._read_exact(len(_READY), stop, deadline) != _READY:
-                    raise ResidentError("Resident fixture handshake did not match.")
+                self._read_ready(stop,deadline)
                 isolated._tick(deadline, stop)
                 return _milliseconds(started)
             except isolated._Cancelled:
@@ -190,6 +199,7 @@ class ResidentPrefixBench:
             started = monotonic()
             deadline = started + self._timeout
             try:
+                self._verify_request_identity()
                 self._write_exact(_frame(kind + ticket + pcm), stop, deadline)
                 header = self._read_exact(_PREAMBLE.size, stop, deadline)
                 size, = _PREAMBLE.unpack(header)
@@ -202,6 +212,7 @@ class ResidentPrefixBench:
                 if type(parsed) is not dict or set(parsed) != {"text"}:
                     raise ResidentError("Invalid resident result.")
                 text = isolated._check_text(parsed["text"])
+                self._verify_request_identity()
                 isolated._tick(deadline, stop)
                 return Result(text, _milliseconds(started))
             except isolated._Cancelled:
@@ -241,6 +252,10 @@ def _serve_fixture(reader, writer):
     """Fixed synthetic provider: no MLX, device, real audio or text input."""
     writer.write(_READY)
     writer.flush()
+    _serve_requests(reader, writer, _fixture_result)
+
+
+def _serve_requests(reader, writer, infer):
     while True:
         header = _stdio_exact(reader, _PREAMBLE.size)
         if header is None:
@@ -256,7 +271,10 @@ def _serve_fixture(reader, writer):
             return
         # Test marker reports whole independent request duration, not any
         # previously accumulated values, saved audio, or production transcript.
-        output = json.dumps({"text":_fixture_result(kind, pcm)}, separators=(",",":")).encode("utf-8")
+        output = json.dumps({"text":isolated._check_text(infer(kind, pcm))},
+                            separators=(",",":"),ensure_ascii=False).encode("utf-8")
+        if len(output)>isolated._MAX_REPLY:
+            raise ResidentError("Resident reply exceeds its bound.")
         writer.write(_frame(ticket + output))
         writer.flush()
         del body, header, pcm, ticket, output
