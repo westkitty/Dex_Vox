@@ -318,8 +318,18 @@ async function muteCaptionTurn(browser,url,phase) {
       await page.locator("#speechReviewText").waitFor({state:"hidden"});
       assert(await page.evaluate(()=>fixtureStreams[0].getAudioTracks().every(t=>!t.enabled)));
       await mute.click();
-      await phrase();
+      // The server holds a 340 ms minimum between submissions. A real
+      // fresh phrase takes time to speak; injecting it in one JS tick after
+      // discard can otherwise hit that unrelated limit on faster runners.
+      await page.evaluate(async()=>{
+        for(let n=0;n<84;n++){
+          fixtureFrame(9000);
+          await new Promise(resolve=>setTimeout(resolve,20));
+        }
+      });
+      const accepted=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/live/utterance");
       await finish.click();
+      assert((await accepted).ok(),"the realistically timed fresh utterance must be accepted");
       await page.locator("#speechReviewText").waitFor();
       const sent=trace.calls.filter(row=>row.name==="utterance");
       assert.equal(sent.length,2);
