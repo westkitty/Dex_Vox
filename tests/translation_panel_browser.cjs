@@ -115,6 +115,7 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await translate.press("Enter");
       await status.filter({hasText:"Translating"}).waitFor();
       await holdEntered;
+      await status.filter({hasText:/Still translating\. The first draft can take longer while the local model loads\./}).waitFor({timeout:6500});
       await page.waitForFunction(()=>document.querySelector("#translationStop").textContent==="Stop and clear");
       await Promise.all([
         page.waitForResponse(res=>res.url().endsWith("/api/translate-text/cancel")),

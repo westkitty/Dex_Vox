@@ -30,6 +30,7 @@
     active=null;
     if(abandoned){
       clearTimeout(abandoned.timer);
+      clearTimeout(abandoned.modelHint);
       cancelAttempt(abandoned);
     }
     form.reset();
@@ -95,6 +96,9 @@
     paint();
     if(hadFocus)stop.focus({preventScroll:true});
     const current=()=>active===attempt&&isOpen();
+    attempt.modelHint=setTimeout(()=>{
+      if(current())status.textContent="Still translating. The first draft can take longer while the local model loads.";
+    },3500);
     try{
       const response=await fetch("/api/translate-text",{
         ...bodyOptions({request_id:id,source,target,text}),signal:controller.signal
@@ -123,6 +127,7 @@
     }finally{
       if(active===attempt){
         clearTimeout(attempt.timer);
+        clearTimeout(attempt.modelHint);
         active=null;
         paint();
       }
