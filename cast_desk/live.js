@@ -52,7 +52,7 @@
   let run = null, available = false, character = null, cast = [], busy = false,
     testVoices = false, shelfAvailable = false, deviceRevision = 0, viewRevision = 0;
   const focusView=$("talkView"), enterFocus=$("enterFocus"), exitFocus=$("exitFocus");
-  let cancelPendingCapture=null;
+  let cancelPendingCapture=null, cancelPendingStartForSelection=null;
   const startInputCheck=$("startInputCheck"),cancelInputCheck=$("cancelInputCheck"),
     inputCheckStatus=$("inputCheckStatus"),inputCheckResults=$("inputCheckResults"),inputCheckScale=$("inputCheckScale");
   let calibration=null;
@@ -641,14 +641,27 @@
       state.focus({preventScroll:true});
     }
     const chosen = character;
-    let audio, stream, token, voiceRejected=false;
+    let audio, stream, token, closing, selectionRevision, voiceRejected=false;
     const cancel=()=>disposePendingCapture(audio,stream);
+    const closeUnusedSession=()=>{
+      if(token&&!closing)closing=action("close",{session:token},selectionRevision===undefined).catch(()=>{});
+      return closing;
+    };
+    const cancelForSelection=()=>{
+      // getUserMedia cannot be aborted. Keep Start locked until its old request drains.
+      invalidateCapture();
+      selectionRevision=viewRevision;
+      closeUnusedSession();
+      show("Mic off","Audio selection changed. Dismiss any open microphone prompt before starting again.");
+    };
     cancelPendingCapture=cancel;
+    cancelPendingStartForSelection=cancelForSelection;
     try {
       $("player").pause();
       const inputId = micDevice.value, outputId = outputDevice.value;
       audio = new AudioContext(); await audio.resume();
       if (outputId && outputSupported()) await audio.setSinkId(outputId);
+      if (revision !== viewRevision) throw Error("Start canceled.");
       await window.voxLive.waitForModel?.(()=>show("Connecting","Waiting for the selected model. Mic off."));
       if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
       const settings = window.voxLive.selectedOptions?.() || {};
@@ -672,12 +685,17 @@
       show("Listening","Listening…"); pump(s); enumerateDevices();
     } catch (e) {
       cancel();
-      if (token) action("close",{session:token},true).catch(() => {});
+      const cleanup=closeUnusedSession();
+      if(selectionRevision!==undefined){
+        await cleanup;
+        if(selectionRevision===viewRevision)show("Mic off","Audio selection changed. Start again to use it.");
+      }
       voiceRejected=e.code==="voice_not_ready" && revision===viewRevision && chosen===character;
       if(revision===viewRevision)show("Mic off", e.name === "NotAllowedError" ? "Microphone access was denied. Allow it in the browser and try again." :
         e.name === "NotFoundError" || e.name === "OverconstrainedError" ? "Audio device unavailable. Choose a device and try again." : e.message);
     } finally {
       if(cancelPendingCapture===cancel)cancelPendingCapture=null;
+      if(cancelPendingStartForSelection===cancelForSelection)cancelPendingStartForSelection=null;
       busy = false;emit("opening",false);
       if (voiceRejected) emit("voice-unready",chosen);
       else if (run) {
@@ -816,6 +834,7 @@
       else if(hadResult)inputCheckStatus.textContent="Input changed. Check this microphone to get new levels.";
     }
     if (run) stopRun("Audio selection changed. Start again to use it.");
+    else cancelPendingStartForSelection?.();
   });
   outputDevice.disabled = !outputSupported();
   if (!outputSupported()) deviceHint.textContent = "Change playback in your system sound settings. Device names may appear after microphone permission.";
