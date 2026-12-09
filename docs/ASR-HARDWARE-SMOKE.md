@@ -32,3 +32,14 @@ A separately staged prefix-process adapter used the exact installed Whisper Smal
 The second cancellation experiment reproduced the failure with a redacted cleanup report: TERM sent, grace and final response pipe both reached EOF, and the owned leader was reaped as terminated. The redundant group KILL returned permission denied. No call or model setting changed. An independently tested tighter Darwin profile denied a new fork; this observation does not yet prove the actual worker has no descendants, and generic group cleanup continues to fail closed for permission errors. Keep the candidate disabled.
 
 The native-only single-process experiment then demonstrated effective denial of both fork and spawn before PCM was accepted. One deliberate post-admission cancellation returned no text, reached EOF, reaped the directly owned worker and verified cleanup in 11 ms (461 ms wall time including the deliberate 250 ms delay); a serial retry returned the expected prefix in 1,746 ms. An intentional pre-admission cancellation admitted no PCM and still used strict group cleanup; group KILL again reported permission denied despite eventual EOF and reap. Fresh prefix timings remained 1,736–1,787 ms, before adding up to 3.5 seconds of capture. Neither the successful cancellation cut nor accurate fresh-process output is sufficient for live captions. Keep it disabled until resident-worker, early-cancel, resource and end-to-end timing acceptance.
+
+## Prepared resident MLX worker with file-fed capture pacing
+
+On the same M4, a separately staged process first proved network, file-write, fork and spawn denial; then it prepared the pinned model using neutral zero samples. The actual language fixture starts only after ready. The worker is reused across prefixes and the independent full final behind bounded single-request framing. It has no Dex Vox runtime or microphone wiring.
+
+| Single local fixture | Explicit prep | First result from simulated capture onset | Three warm prefix round trips | Fresh final after simulated capture end |
+|---|---:|---:|---:|---|
+| Neutral English synthetic speech, 4.87 s | 1,677 ms | 1,785 ms | 207 / 226 / 243 ms | 273 ms, 0/16 word edits |
+| Same exact FLEURS Spanish test WAV above, 7.68 s | 1,664 ms | 1,858 ms | 208 / 196 / 220 ms | 301 ms, 0/15 word edits |
+
+One post-ready timing cut in each run discarded all tentative output, retired the worker before next input and required explicit serial preparation (299 / 276 ms overall cancellation; approximately 1.7 s to prepare again). The exact native compute phase at cancellation was not measured. The synthetic capture clock is not AudioWorklet delivery or screen paint. These numbers support trying the resident pipeline in an isolated browser fixture; they do not justify enabling installation.
