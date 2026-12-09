@@ -37,6 +37,10 @@ else:
 
 
 FIXTURE = "A blue folder is beside the window. Please close the side door after the rain stops."
+FIXTURES = {
+    "en": FIXTURE,
+    "es": "El tren sale a las seis de la tarde. No olvides el paraguas azul junto a la puerta.",
+}
 PINNED_MLX_WHISPER = "0.4.3"
 SEATBELT = Path("/usr/bin/sandbox-exec")
 OFFLINE_PROFILE = "(version 1) (allow default) (deny network*)"
@@ -158,8 +162,11 @@ def score_words(reference, hypothesis):
     return {"errors": prev[-1], "reference_words": len(ref), "output_words": len(hyp)}
 
 
-def compare_fixture(pcm, transcribe, clock=perf_counter):
+def compare_fixture(pcm, transcribe, clock=perf_counter, *, language="en"):
     """Run full-frame baseline, bounded prefix samples, and the exact final frame."""
+    if type(language) is not str or language not in FIXTURES:
+        raise LabError("Use the pinned English or Spanish speech fixture.")
+    reference = FIXTURES[language]
     shots = [("cold_full", pcm), ("warm_full", pcm)]
     shots += [(f"prefix_{i}", pcm[:frames * 2]) for i, frames in enumerate(_PREFIX_FRAMES)]
     shots.append(("final", pcm))
@@ -167,7 +174,7 @@ def compare_fixture(pcm, transcribe, clock=perf_counter):
         started = clock()
         result = transcribe(sample)
         elapsed = round((clock() - started) * 1000)
-        counts = {"output_words": len(_tokens(result))} if operation.startswith("prefix_") else score_words(FIXTURE, result)
+        counts = {"output_words": len(_tokens(result))} if operation.startswith("prefix_") else score_words(reference, result)
         yield {"stage": "measurement", "operation": operation, "audio_ms": len(sample) // 32,
                "decode_ms": elapsed, **counts}
 
@@ -280,6 +287,9 @@ def _worker_main():
             request = json.loads(raw, object_pairs_hook=_unique_fields)
             if request["mode"] not in ("compare", "cancel"):
                 raise LabError("Unknown probe request.")
+            language = request["language"]
+            if type(language) is not str or language not in FIXTURES:
+                raise LabError("Unsupported fixture language.")
             root = authorize_model_shape(request["model"])
             config, weights, wav = root / "config.json", root / "weights.npz", _absolute(request["wav"])
             pins = [(config, request["config_id"]), (weights, request["weights_id"]), (wav, request["wav_id"])]
@@ -298,11 +308,11 @@ def _worker_main():
                     _check(file, identity)
                 authorize_model_shape(root)
                 data = np.frombuffer(pcm, dtype="<i2").astype("float32") / 32768
-                return str(mlx_whisper.transcribe(data, path_or_hf_repo=str(root), language="en",
+                return str(mlx_whisper.transcribe(data, path_or_hf_repo=str(root), language=language,
                            condition_on_previous_text=False, verbose=None).get("text", "")).strip()
 
             if request["mode"] == "compare":
-                for measurement in compare_fixture(audio, decode):
+                for measurement in compare_fixture(audio, decode, language=language):
                     emit(measurement)
             else:
                 decode(audio)  # Load exact model before measuring a same-process native-call boundary.
@@ -318,10 +328,13 @@ def _worker_main():
 
 def run_lab(args):
     _require_seatbelt()  # Before reading any input or invoking a worker.
+    language = args.fixture_language
+    if type(language) is not str or language not in FIXTURES:
+        raise LabError("Use the pinned English or Spanish speech fixture.")
     root = authorize_model_shape(args.model_dir)
     wav = _absolute(args.wav)
     request = {
-        "model": str(root), "wav": str(wav),
+        "model": str(root), "wav": str(wav), "language": language,
         "config_id": _scan(root / "config.json", args.config_sha256, 64 * 1024),
         "weights_id": _scan(root / "weights.npz", args.weights_sha256, MAX_MODEL_BYTES),
         "wav_id": _scan(wav, args.wav_sha256, MAX_WAV_BYTES),
@@ -362,7 +375,7 @@ def run_lab(args):
                     w.close_natural(deadline)
                     cancel = {"status": "inconclusive_decode_finished", "native_gpu_quiescence_verified": False}
     return {"version": 1, "enabled": False, "offline_worker_verified": True,
-            "input_identity_verified": True, "mlx_whisper": PINNED_MLX_WHISPER,
+            "input_identity_verified": True, "mlx_whisper": PINNED_MLX_WHISPER, "fixture_language": language,
             "method": "whole-turn and repeated bounded prefixes, not native incremental streaming",
             "measurements": rows, "cancel": cancel}
 
@@ -370,6 +383,8 @@ def run_lab(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture-text", action="store_true", help="Print only the neutral sentence to record locally.")
+    parser.add_argument("--fixture-language", choices=tuple(FIXTURES), default="en",
+                        help="Use a pinned neutral fixture; does not configure the live app.")
     parser.add_argument("--model-dir", type=Path)
     parser.add_argument("--wav", type=Path)
     for kind in ("config", "weights", "wav"):
@@ -377,7 +392,7 @@ def main():
     parser.add_argument("--check-cancel", action="store_true")
     args = parser.parse_args()
     if args.fixture_text:
-        print(FIXTURE)
+        print(FIXTURES[args.fixture_language])
         return
     if not all((args.model_dir, args.wav, args.config_sha256, args.weights_sha256, args.wav_sha256)):
         parser.exit(2, "Use an existing local model and fixture WAV; provide their exact checksums.\n")

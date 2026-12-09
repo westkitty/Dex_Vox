@@ -46,6 +46,23 @@ class HardwareLabBoundaries(unittest.TestCase):
             "errors": 1, "reference_words": 3, "output_words": 3,
         })
 
+    def test_spanish_is_separate_and_only_bounded_metrics_are_exported(self):
+        pcm = lab.read_pcm(pcm_wav())
+        spanish = lab.FIXTURES["es"]
+        shots = list(lab.compare_fixture(pcm, lambda _: spanish, language="es"))
+        self.assertEqual(shots[-1]["errors"], 0)
+        self.assertEqual(shots[-1]["reference_words"], 18)
+        self.assertNotIn(spanish, str(shots))
+        self.assertGreater(list(lab.compare_fixture(pcm, lambda _: lab.FIXTURE,
+                                                   language="es"))[-1]["errors"], 0)
+        with self.assertRaisesRegex(lab.LabError, "pinned English or Spanish"):
+            list(lab.compare_fixture(pcm, self.fail, language="auto"))
+        for language in ("en", "es"):
+            value = subprocess.check_output(
+                [sys.executable, "-I", "-B", "scripts/mlx_hardware_acceptance.py",
+                 "--fixture-language", language, "--fixture-text"], text=True).strip()
+            self.assertEqual(value, lab.FIXTURES[language])
+
     def test_bad_wavs_fail_by_format_time_or_silence(self):
         for raw in (b"not a wave", pcm_wav(rate=24000), pcm_wav(seconds=1), pcm_wav(sample=b"\0\0")):
             with self.subTest(size=len(raw)), self.assertRaises(lab.LabError):
