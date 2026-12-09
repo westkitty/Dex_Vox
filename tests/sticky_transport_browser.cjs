@@ -52,6 +52,12 @@ async function pinned(page, label, target) {
       await page.addInitScript(() => {
         const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
         window.activeFixtureStreams = [];
+        window.stoppedFixtureNodes=0;
+        const originalStop=AudioBufferSourceNode.prototype.stop;
+        AudioBufferSourceNode.prototype.stop=function(...args){
+          stoppedFixtureNodes++;
+          return originalStop.apply(this,args);
+        };
         navigator.mediaDevices.getUserMedia = async (...args) => {
           const stream = await capture(...args); activeFixtureStreams.push(stream); return stream;
         };
@@ -69,6 +75,26 @@ async function pinned(page, label, target) {
         await allowUpload;
         await route.continue();
       }, {times:1});
+      let firstAudioDelivered=false, oldPollHeld=false, markPoll, releaseOldPoll;
+      const oldPollStarted=new Promise(resolve=>{markPoll=resolve;});
+      const allowOldPoll=new Promise(resolve=>{releaseOldPoll=resolve;});
+      await page.route("**/api/live/poll",async route=>{
+        if(!firstAudioDelivered){
+          const response=await route.fetch();
+          const payload=await response.json();
+          if(payload.events?.some(event=>event.type==="audio"))firstAudioDelivered=true;
+          return route.fulfill({response});
+        }
+        if(oldPollHeld)return route.continue();
+        oldPollHeld=true;
+        markPoll();
+        await allowOldPoll;
+        // Delay the old result past the real Interrupt request. A stale failure
+        // and a stale terminal reply must both be ignored by the active browser.
+        return label==="desktop"
+          ?route.fulfill({status:503,json:{error:"Delayed fixture transport failure."}})
+          :route.fulfill({json:{closed:true,events:[],turn:0,cursor:0}});
+      });
       await start.click();
       try {
         await page.locator('#liveStatus[data-phase="Transcribing"]').waitFor();
@@ -89,6 +115,16 @@ async function pinned(page, label, target) {
       assert.equal(await page.evaluate(() =>
         activeFixtureStreams[0].getAudioTracks()[0].readyState), "live",
       "Escape is not an undisclosed global call-end shortcut outside Focus mode");
+      await oldPollStarted;
+      const stoppedBefore=await page.evaluate(()=>stoppedFixtureNodes);
+      let releaseInterrupt, markInterrupt;
+      const interruptRequested=new Promise(resolve=>{markInterrupt=resolve;});
+      const allowInterrupt=new Promise(resolve=>{releaseInterrupt=resolve;});
+      await page.route("**/api/live/interrupt",async route=>{
+        markInterrupt();
+        await allowInterrupt;
+        await route.continue();
+      },{times:1});
       const interrupt = page.waitForResponse(response => response.ok() &&
         response.url().endsWith("/api/live/interrupt"));
       if (label === "desktop") {
@@ -100,8 +136,16 @@ async function pinned(page, label, target) {
         assert.equal(await page.evaluate(() => document.activeElement.id), "liveInterrupt");
         await page.keyboard.press("Space");
       }
+      await interruptRequested;
+      assert(await page.evaluate(before=>stoppedFixtureNodes>before,stoppedBefore),
+        "Interrupt must stop local audio even before the host receives it");
+      releaseInterrupt();
       await interrupt;
       await page.getByText("Interrupted. Listening…", {exact:true}).waitFor();
+      const nextTransport=page.waitForRequest(request=>/\/api\/live\/(poll|interrupt|close)$/.test(request.url()));
+      releaseOldPoll();
+      assert.match((await nextTransport).url(),/\/api\/live\/poll$/,
+        "a stale poll must not close or interrupt the newer conversation");
       assert.equal(await page.evaluate(() =>
         activeFixtureStreams[0].getAudioTracks()[0].readyState), "live",
       "An actual interrupt must stop the reply without ending the conversation");
@@ -121,9 +165,29 @@ async function pinned(page, label, target) {
         activeFixtureStreams[0].getAudioTracks()[0].readyState), "ended");
       assert.equal(await page.locator("#voiceTransport[data-active]").count(), 0);
       assert(await page.locator("#liveEnd").isHidden());
+
+      // The same status/failure on a current request is still meaningful.
+      await page.route("**/api/live/poll",route=>label==="desktop"
+        ?route.fulfill({json:{closed:true,events:[],turn:0,cursor:0}})
+        :route.fulfill({status:503,json:{error:"Current fixture transport failure."}}),{times:1});
+      if(label==="desktop"){
+        const currentClose=page.waitForResponse(response=>response.ok()&&response.url().endsWith("/api/live/close"));
+        await start.click();
+        await currentClose;
+        await page.getByText("Conversation ended. Mic off.",{exact:true}).waitFor();
+      } else {
+        const currentRecovery=page.waitForResponse(response=>response.ok()&&response.url().endsWith("/api/live/interrupt"));
+        await start.click();
+        await currentRecovery;
+        await page.getByText("Connection restored. Speak again when ready.",{exact:true}).waitFor();
+        assert.equal(await page.evaluate(()=>activeFixtureStreams[1].getAudioTracks()[0].readyState),"live");
+        const currentClose=page.waitForResponse(response=>response.ok()&&response.url().endsWith("/api/live/close"));
+        await page.locator("#liveEnd").click();await currentClose;
+      }
+      assert.equal(await page.evaluate(()=>activeFixtureStreams[1].getAudioTracks()[0].readyState),"ended");
       assert.deepEqual(errors, []);
       await page.close();
-      console.log(`PASS ${label}: scrolled active controls, resize, pointer and keyboard, real interrupt and mic teardown.`);
+      console.log(`PASS ${label}: scrolled active controls, resize, pointer and keyboard, real interrupt immediately silences audio, stale polls cannot interfere, and mic teardown.`);
     }
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

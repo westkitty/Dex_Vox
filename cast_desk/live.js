@@ -652,16 +652,17 @@
   }
   async function pump(s) {
     while (s === run) {
+      let epoch=s.gate;
       try {
         if(s.held){await s.holdWait;continue;}
         if (s.recovery && !(await s.recovery)) break;
-        const epoch = s.gate;
+        epoch=s.gate;
         const pollStart=performance.now();
         const data = await action("poll", {session:s.token,cursor:s.cursor});
         const pollMs=Math.round(performance.now()-pollStart);
         if (s !== run) return;
-        if (data.closed) break;
         if (epoch !== s.gate) continue;
+        if (data.closed) break;
         if (s.block && data.events.length) {
           // A poll may reach the server before the utterance ACK. Don't consume
           // out-of-order events while the client's reply ID is unresolved.
@@ -673,7 +674,10 @@
         for (const event of data.events) await processEvent(s, event,pollMs);
         if (epoch === s.gate) s.cursor = data.cursor;
       } catch {
-        if(s.held)continue;
+        if(s!==run)return;
+        // Interrupt advances the client gate even when a poll is still in
+        // flight. A failure from that old request cannot recover a new turn.
+        if(s.held||epoch!==s.gate)continue;
         if (!(await recover(s))) break;
       }
     }
