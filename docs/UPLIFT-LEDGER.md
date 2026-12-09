@@ -3,7 +3,7 @@
 Reference baseline: `e4e08b9`, first live text-capable deployment.
 Rows describe the target, not a claim that it is already complete. Fixture evidence does not certify the physical audio release.
 
-Current source tally: **38 verified**, **39 implemented with acceptance still open**, **3 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
+Current source tally: **40 verified**, **37 implemented with acceptance still open**, **3 pending**. Verified means the evidence named in that row, not that the current Dock app contains the change.
 
 | ID | Scope | Status | Code or current evidence |
 |---|---|---|---|
@@ -13,13 +13,13 @@ Current source tally: **38 verified**, **39 implemented with acceptance still op
 | U04 | Immersive conversation mode | implemented | Focus mode keeps mic status, Start, Interrupt and End; desktop/narrow fixture proves keyboard exit and immediate active/pending track release. Physical microphone remains unverified. |
 | U05 | Sticky Interrupt/End transport | verified | Actual 1280×760 and 320×300 Chromium smoke exercises pending speech, playback, scroll, resize, keyboard and pointer. Removing sticky positioning fails the test. Physical microphone not certified. |
 | U06 | Compact workspace navigation | verified | Named workspaces with active marker in a 57 px desktop and 100 px narrow mast. Keyboard, reflow and automatic synthetic mic release on navigation verified. |
-| U07 | Explicit conversation phases | implemented | Live status and SVG share one existing transport state. |
+| U07 | Explicit conversation phases | verified | Chromium with fixture audio verifies first paint, Connecting, Listening, Transcribing, Review, Thinking, Speaking, Hold and microphone-off; readable text and chamber state stay synchronized. |
 | U08 | Service connection/readiness indicator | verified | Chromium at 390/1280 px checks passive startup, delayed response, stale refresh suppression, unavailable service, reconnect and retry. This is a service readout, not a physical mic or model quality test. |
 | U09 | Monotonic session clock | verified | Real Chromium with fixture audio verifies the timer advances despite a backwards wall-clock jump, exposes elapsed time semantically, and resets without a stale tick across stop/restart. |
 | U10 | Searchable Voice Shelf | verified | Brave tests cover named inline choices, contextual Tiger suggestion, draft rejection, exact search, and unchecked listening approval. IDs and fingerprints are in technical details. |
 | U11 | Improved reference/candidate A/B audition | implemented | Browser-local reference and audition comparison with matched gains and shared start position; full audition acceptance still open. |
 | U12 | Sample-accurate recording timeline | verified | Exact sample tape and pause counts; browser seek from a line and WAV sample count tested. |
-| U13 | Contextual settings | implemented | Independent audio, model, character and privacy controls; persistence and accessibility re-audit remain. |
+| U13 | Contextual settings | verified | Chromium at 390 and 1280 px proves keyboard disclosures and labels, browser-local Migraine Mode, saved character settings, temporary call settings that reset, and no unrequested microphone or speech activity. |
 | U14 | Keyboard command palette | verified | Keyboard navigation with central registry, native dialog, unavailable command gating, no mic action. |
 | U15 | Persistent low-stimulation Migraine Mode | verified | tests/viewport_browser.cjs: persists on reload; separate reduced-motion CSS. |
 | U16 | Responsive layout | verified | Chromium: four ordinary widths, 200% and 400% reflow equivalents, and doubled text at 390 px across workspaces. Long titles and cast options fit. Native Brave toolbar zoom and physical devices remain unverified. |
