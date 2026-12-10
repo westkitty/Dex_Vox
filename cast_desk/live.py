@@ -1114,15 +1114,27 @@ class LiveDesk:
             tokens=[k for k,v in self.sessions.items() if v.expired(time.monotonic())]
         for token in tokens:
             try:
-                self.close(token)
+                self._close(token, only_if_expired=True)
             except Problem:
                 # The native host is quarantined; keep the background reaper running.
                 pass
 
     def close(self,token):
+        return self._close(token)
+
+    def _close(self,token,*,only_if_expired=False):
         with self.lock:
-            s=self.sessions.pop(token,None)
+            s=self.sessions.get(token)
             if s is not None:
+                if only_if_expired:
+                    # A request may have refreshed this session since the sweep.
+                    # Recheck alongside the session lock used to refresh it.
+                    with s.cv:
+                        if not s.expired(time.monotonic()):
+                            return {"closed":False}
+                        self.sessions.pop(token)
+                else:
+                    self.sessions.pop(token)
                 # The token is no longer usable, but any synchronous local
                 # cleanup must keep foreground priority until the call returns.
                 self.closing_sessions+=1

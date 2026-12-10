@@ -2,7 +2,7 @@
 import time
 import unittest
 from threading import Event, Lock, Thread
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from cast_desk.live import IDLE_SECONDS, LiveBackend, LiveDesk
 from cast_desk.studio import Problem
@@ -51,6 +51,32 @@ class ReleaseOccupancyTests(unittest.TestCase):
         self.assertEqual(held.last_use, prior)
         self.desk.reap()
         self.assertTrue(held.done)
+        self.assert_occupancy(0)
+
+    def test_reaper_keeps_a_session_refreshed_after_its_initial_expiry_check(self):
+        token = self.desk.start("codec")["session"]
+        session = self.desk.get(token)
+        session.last_use = time.monotonic() - IDLE_SECONDS - 2
+        expired = session.expired
+
+        def sample_then_refresh(now):
+            candidate = expired(now)
+            if candidate:
+                # A request already holding the session can refresh it after
+                # the sweep's sample, before the reaper claims it for close.
+                session.hold()
+            return candidate
+
+        with patch.object(session, "expired", side_effect=sample_then_refresh):
+            self.desk.reap()
+        self.assertFalse(session.done)
+        self.assertTrue(session.held)
+        self.assertIs(self.desk.get(token), session)
+        self.assert_occupancy(1)
+
+        session.last_use = time.monotonic() - IDLE_SECONDS - 2
+        self.desk.reap()
+        self.assertTrue(session.done)
         self.assert_occupancy(0)
 
     def test_model_preparation_is_visible_and_clears_after_failure(self):
