@@ -22,6 +22,10 @@ const {StreamableHTTPClientTransport} = require(sdk + "/client/streamableHttp.js
     const status = (await client.callTool({name:"dex_vox_fixture_status",arguments:{}})).structuredContent;
     assert.equal(status.label, "Calibration Lantern 731");
     assert.equal(status.synthetic, true);
+    assert.match(status.rehearsal_id, /^[0-9a-f]{12}$/);
+    if (process.env.DEX_VOX_EXPECTED_REHEARSAL_ID) {
+      assert.equal(status.rehearsal_id, process.env.DEX_VOX_EXPECTED_REHEARSAL_ID);
+    }
     const {resources} = await client.listResources();
     assert.deepEqual(resources.map(r => r.uri), [status.uri]);
     const {contents} = await client.readResource({uri:status.uri});

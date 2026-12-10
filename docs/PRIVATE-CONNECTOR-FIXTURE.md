@@ -19,7 +19,8 @@ the fixture WAV. For that probe only:
    key): `export DEX_VOX_FIXTURE_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"`.
 2. Start `python3 -m scripts.private_connector_fixture` in that same
    environment. Set `DEX_VOX_FIXTURE_URL` for the SDK probe to its printed
-   loopback URL.
+   loopback URL and set `DEX_VOX_EXPECTED_REHEARSAL_ID` to the printed rehearsal ID.
+   It is not a credential; it proves that the SDK reached this exact running fixture.
    Run `node tests/private_connector_sdk.cjs` with the SDK resolvable by Node.
    For an existing absolute SDK path, `MCP_SDK_DIR` points to its CommonJS
    output directory (the one containing `client/index.js`).
@@ -39,7 +40,8 @@ option. Do not reuse a live Projector tunnel/profile or put credentials in
 chat. A shared service identity does not identify or authorize individuals.
 
 In a regular ChatGPT chat with only that private fixture connection, call
-`dex_vox_fixture_status` and check the exact seeded label. Confirm discovery
+`dex_vox_fixture_status` and check both the exact seeded label and the running process’s printed rehearsal ID.
+Reject an old or different result even if its audio checksum matches. Confirm discovery
 exposes only that tool; independently confirm actual Brave playback and download
 of the exact bytes, or record that the ChatGPT interface cannot deliver them.
 Only after that can a separate, owner-authorized voice catalog and handoff be

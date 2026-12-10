@@ -44,6 +44,18 @@ class PrivateConnectorFixtureTest(unittest.TestCase):
             finally:
                 conn.close()
 
+    def test_distinct_runs_cannot_reuse_a_stale_connection_receipt(self):
+        with build_server(0, self.key) as second:
+            call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                    "params": {"name": "dex_vox_fixture_status", "arguments": {}}}
+            _, first = self.request(rpc=call["method"], params=call["params"])
+            a = first["result"]["structuredContent"]
+            b = second.app.rpc(call)["result"]["structuredContent"]
+            self.assertRegex(a.get("rehearsal_id", ""), r"^[0-9a-f]{12}$")
+            self.assertRegex(b.get("rehearsal_id", ""), r"^[0-9a-f]{12}$")
+            self.assertNotEqual(a["rehearsal_id"], b["rehearsal_id"])
+            self.assertEqual(a["sha256"], b["sha256"])
+
     def test_fail_closed_and_no_app_routes(self):
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
         with self.assertRaises(ValueError):

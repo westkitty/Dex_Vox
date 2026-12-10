@@ -6,6 +6,7 @@ from http.server import ThreadingHTTPServer
 import io
 import math
 import os
+import secrets
 import struct
 import wave
 
@@ -32,6 +33,7 @@ def synthetic_wav():
 class Fixture:
     def __init__(self, key):
         self.key = key
+        self.rehearsal_id = secrets.token_hex(6)
         data = synthetic_wav()
         self.checksum = hashlib.sha256(data).hexdigest()
         self.audio = base64.b64encode(data).decode("ascii")
@@ -59,9 +61,9 @@ class Fixture:
                                  "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
                                  "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}}]}
         elif method == "tools/call" and params.get("name") == TOOL_NAME and params.get("arguments", {}) == {}:
-            result = {"content": [{"type": "text", "text": f"{NAME}: synthetic fixture ready."}],
+            result = {"content": [{"type": "text", "text": f"{NAME}: synthetic fixture ready. Rehearsal {self.rehearsal_id}."}],
                       "structuredContent": {"label": NAME, "status": "ready", "synthetic": True, "uri": URI,
-                                            "sha256": self.checksum}}
+                                            "sha256": self.checksum, "rehearsal_id": self.rehearsal_id}}
         elif method == "resources/list":
             result = {"resources": [RESOURCE]}
         elif method == "resources/read" and params.get("uri") == URI:
@@ -103,6 +105,7 @@ def main():
         parser.error(str(exc))
     with server:
         print(f"Fixture only: http://127.0.0.1:{server.server_port}/mcp", flush=True)
+        print(f"Rehearsal ID: {server.app.rehearsal_id}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:

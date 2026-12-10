@@ -526,6 +526,7 @@
   });
   const form=el("form");form.hidden=true;
   const text=field(form,"Message","textarea","liveTranscriptInput");text.maxLength=700;text.required=true;
+  let privateDraftRetained=false;
   const send=el("button","Send text");form.append(send);
   const failedBox=el("details");failedBox.hidden=true;
   failedBox.append(el("summary","Recover failed message"));
@@ -863,15 +864,29 @@
     const submitted=text.value;
     run.sending=true;syncTextActions();
     try{
-      const accepted=await api("live/text",{session:run.session,text:submitted});
+      const accepted=await api("live/text",{session:run.session,text:submitted},AbortSignal.timeout(10000));
       if(run===textRun){
+        if(!Number.isSafeInteger(accepted?.turn)||accepted.turn<=run.generation)
+          throw Error("Text acceptance was not confirmed.");
         run.lastTextReply=null;clearAlternateView();
         run.generation=accepted.turn;run.pending={turn:accepted.turn,text:submitted};
         if(text.value===submitted)text.value="";
         textStatus.textContent="Preparing a reply…";
       }
     }catch(error){
-      if(run===textRun)textStatus.textContent=error.message+" Your draft is still here; nothing was retried.";
+      if(run!==textRun)return;
+      if([400,403,413,415].includes(error.httpStatus)){
+        textStatus.textContent=error.message+" Your draft is still here; nothing was retried.";
+      }else{
+        // The host may have accepted the turn despite a lost or incomplete receipt.
+        // Reusing this session would let the user unknowingly duplicate that turn.
+        const revision=window.voxLive.handoffRevision();
+        const notice="The message may have reached the paired host. This text chat closed here without resending. Your draft is kept for a new chat.";
+        textStatus.textContent=notice;
+        const confirmed=await endText(true,true);
+        if(confirmed===false&&revision===window.voxLive.handoffRevision())
+          textStatus.textContent=notice+" The paired host couldn’t confirm the close.";
+      }
     }finally{
       run.sending=false;
       if(run===textRun)syncTextActions();
@@ -932,19 +947,28 @@
     }catch(e){if(textRun===run){textStatus.textContent=e.message;await endText(true);}}
     if(textRun===run){textStatus.textContent="Text chat ended. Start a new conversation when you’re ready.";await endText(true);}
   }
-  async function endText(keepStatus=false){
+  function retireTextView(run,keepDraft=false){
+    textRun=null;
+    privateDraftRetained=keepDraft&&run?.no_history!==false;
+    if(run){window.voxLive.chamberMode(null);mode.value="neutral";if(bookmarkTurn?.session===run.session)bookmarkTurn=null;}
+    syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();if(!keepDraft)text.value="";
+    clearFailed();clearAlternateView();syncTextActions();
+  }
+  async function endText(keepStatus=false,keepDraft=false){
     const run=textRun;
     if(!run&&textClosing)return textClosing.catch(()=>{});
     if(run)textClosing=api("live/close",{session:run.session},AbortSignal.timeout(8000));
-    textRun=null;if(run){window.voxLive.chamberMode(null);mode.value="neutral";if(bookmarkTurn?.session===run.session)bookmarkTurn=null;}syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();
+    retireTextView(run,keepDraft);
     if(keepStatus!==true)textStatus.textContent=run?"Closing the text conversation…":"";
     if(!run)return;
     textActivity();
     try{
-      await textClosing;
+      if((await textClosing)?.closed!==true)throw Error("Close receipt was not confirmed.");
       if(keepStatus!==true)textStatus.textContent="Text conversation closed.";
+      return true;
     }catch{
       if(keepStatus!==true)textStatus.textContent="Text closed here, but the paired host couldn’t confirm it. If another conversation won’t open, check the host connection and try again.";
+      return false;
     }finally{
       textClosing=null;paintActivation();syncModelControls();textActivity();
     }
@@ -968,11 +992,15 @@
   window.addEventListener("vox:away",()=>{endText();});
   window.addEventListener("vox:receipt",e=>{if(Array.isArray(e.detail)){lastReceipt=e.detail;exportReceipt.disabled=false;}});
   window.addEventListener("pagehide",()=>{
-    if(!textRun)return;
-    const run=textRun;
-    if(alternateAllowed(run)){
-      textRun=null;window.voxLive.chamberMode(null);if(bookmarkTurn?.session===run.session)bookmarkTurn=null;form.hidden=true;log.replaceChildren();text.value="";clearFailed();clearAlternateView();syncTextActions();paintActivation();
+    if(!textRun){
+      if(privateDraftRetained){privateDraftRetained=false;text.value="";syncFailed();}
+      return;
     }
+    const run=textRun;
+    // The page may be cached before a late poll or close completes; a partial
+    // receipt cannot make the browser retain text from the retired session.
+    retireTextView(run);
+    textStatus.textContent="Text chat ended. Start a new conversation when you’re ready.";
     fetch("/api/live/close",{method:"POST",keepalive:true,headers:{"Content-Type":"application/json","X-Dex-Vox":"desk"},body:JSON.stringify({session:run.session})}).catch(()=>{});
   });
   // Audition-only comparison: use the exact candidate the owner clicked and an

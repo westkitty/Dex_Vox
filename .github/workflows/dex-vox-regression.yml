@@ -2,15 +2,10 @@ name: Dex Vox private-data-free regression
 on:
   pull_request:
   push:
-    paths:
-      - cast_desk/**
-      - tests/**
-      - scripts/voice_*
-      - pilot_mlx_server.py
-      - pilot_mlx_tts.py
-      - pilot_startup.py
-      - macbook_client/**
-      - .github/workflows/dex-vox-regression.yml
+    # A release pins this workflow to its exact main commit. Avoid path filters:
+    # installer, fixture or workflow-only changes are release changes too.
+    branches:
+      - main
 permissions:
   contents: read
 jobs:
@@ -63,6 +58,7 @@ jobs:
           bash scripts/voice_browser_ci.sh tests/voice_receipt_browser.cjs
           bash scripts/voice_browser_ci.sh tests/ack_race_browser.cjs
           bash scripts/voice_browser_ci.sh tests/live_settings_browser.cjs
+          bash scripts/voice_browser_ci.sh tests/text_lifecycle_browser.cjs
           bash scripts/voice_browser_ci.sh tests/continuity_browser.cjs
           bash scripts/voice_browser_ci.sh tests/session_privacy_browser.cjs
           bash scripts/voice_browser_ci.sh tests/bookmark_browser.cjs
