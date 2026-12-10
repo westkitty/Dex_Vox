@@ -19,9 +19,13 @@ class LongReplyBackend(Backend):
         super().__init__()
         self.parts = 0
         self.voices = []
+        self.sequence = None
 
     def generate(self, messages, stop):
         self.inputs.append(messages)
+        if self.sequence is not None:
+            yield from self.sequence
+            return
         for _ in range(40):
             self.parts += 1
             yield LONG_PART
@@ -101,6 +105,22 @@ class CharacterResponsePolicy(unittest.TestCase):
         event = self.reply(brief, "drained")
         self.assertEqual(event["samples"], 48000)
         self.assertEqual([speaker for speaker, _ in self.backend.voices[-2:]], ["codec"] * 2)
+
+    def test_exact_bound_keeps_complete_reply_when_transport_adds_whitespace(self):
+        self.store.update_settings("codec", {"response_policy": "brief"})
+        body = "x" * 649 + "."
+        for parts in (["  " + body + "\n"], [body[:300], body[300:], " ", "\n"]):
+            with self.subTest(parts=len(parts)):
+                self.backend.sequence = parts
+                session = self.open_session(text_only=True, no_history=True)
+                self.assertEqual(self.reply(session, "transcript")["reply"], body)
+
+    def test_content_after_space_still_clips_at_the_bound(self):
+        self.store.update_settings("codec", {"response_policy": "brief"})
+        body = "x" * 649 + "."
+        self.backend.sequence = [body, " ", "unseen words"]
+        session = self.open_session(text_only=True, no_history=True)
+        self.assertEqual(self.reply(session, "transcript")["reply"], "x" * 649 + "…")
 
     def test_policy_changes_are_not_instruction_revisions(self):
         self.store.update_settings("codec", {"prompt": "Modified instructions.", "no_history": True})

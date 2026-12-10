@@ -56,14 +56,21 @@ def _policy_text(parts, stop, limit):
     for part in parts:
         if stop.is_set():
             return ""
+        if not chunks:
+            part = part.lstrip()
         if len(part) > limit:
-            chunks.append(part[:limit])
-            clipped = "".join(chunks)[:-1].strip()
-            return clipped + "…" if clipped else ""
-        if part:
+            if limit:
+                chunks.append(part[:limit])
+            if part[limit:].strip():
+                clipped = "".join(chunks)[:-1].rstrip()
+                return clipped + "…" if clipped else ""
+            # Padding beyond the visible limit is not truncation. Keep reading
+            # only to distinguish end-of-stream from more visible content.
+            limit = 0
+        elif part:
             chunks.append(part)
             limit -= len(part)
-    return "" if stop.is_set() else "".join(chunks).strip()
+    return "" if stop.is_set() else "".join(chunks).rstrip()
 
 
 def inference_selection(preset):
