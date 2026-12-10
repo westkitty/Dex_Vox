@@ -931,10 +931,11 @@ class LiveDesk:
             if self.sessions:
                 detail = "rehearsing" if kind == "pronunciation" else "checking the wording"
                 raise Problem(f"End the current conversation before {detail}.")
-            if kind == "spoken roundtable":
-                self._prune_drained_workers()
-                if self.closing_sessions or self._draining_workers:
-                    raise Problem("Wait for the previous voice activity to stop.")
+            # A closed token can still have a running model or voice worker.
+            # All checks share that foreground capacity, not just the roundtable.
+            self._prune_drained_workers()
+            if self.closing_sessions or self._draining_workers:
+                raise Problem("Wait for the previous voice activity to stop.")
             self.rehearsing=kind
         try:
             yield

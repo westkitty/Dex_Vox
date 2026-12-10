@@ -132,6 +132,9 @@ class ForegroundPriority(TestCase):
                         self.assertIs(row["waiting_for_foreground"],True)
                     self.assertIn("session ended",self.api("live/diagnostics",{"session":token},status=400)["error"])
                     self.assertIs(self.api("live/close",{"session":token})["closed"],True)
+                    with self.assertRaisesRegex(Problem, "previous voice activity"):
+                        with self.app.live.pronunciation_slot():
+                            pass
                     occupancy=self.api("release-occupancy",{})
                     self.assertEqual(occupancy,{"open_sessions":1,"model_preparations":0,"pronunciation_rehearsals":0})
                     self.assertEqual(self.api("cancel",{"render_id":"cancel-http"})["status"],"cancelled")
@@ -248,6 +251,37 @@ class ForegroundPriority(TestCase):
 
     def test_http_expired_text_worker_still_defers_render_until_drained(self):
         self.exercise_async_close(expire=True)
+
+    def test_rehearsal_and_wording_wait_for_a_closed_text_worker(self):
+        entered, release = Event(), Event()
+
+        def delayed_text(messages, stop):
+            entered.set()
+            if not release.wait(4):
+                raise AssertionError("fixture never released its conversation worker")
+            yield "This ended turn must not be delivered."
+
+        with patch.object(self.app.live.backend, "generate", side_effect=delayed_text):
+            started = self.app.live.start("codec", text_only=True, no_history=True)
+            session = self.app.live.get(started["session"])
+            session.submit_text("Foreground fixture.")
+            try:
+                self.assertTrue(entered.wait(2))
+                self.app.live.close(started["session"])
+                self.assertFalse(session.future.done())
+                for kind in ("pronunciation", "script check", "spoken roundtable"):
+                    with self.subTest(kind=kind):
+                        with self.assertRaisesRegex(Problem, "previous voice activity"):
+                            with self.app.live.pronunciation_slot(kind):
+                                pass
+            finally:
+                release.set()
+            session.future.result(timeout=3)
+        for kind in ("pronunciation", "script check", "spoken roundtable"):
+            with self.app.live.pronunciation_slot(kind):
+                self.assertEqual(self.app.live.release_occupancy()["pronunciation_rehearsals"], 1)
+        self.assertEqual(self.app.live.release_occupancy(),
+                         {"open_sessions": 0, "model_preparations": 0, "pronunciation_rehearsals": 0})
 
     def test_exclusive_director_turn_mutually_excludes_ordinary_sessions(self):
         ordinary=self.app.live.start("codec")["session"]
