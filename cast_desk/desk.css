@@ -271,3 +271,16 @@ label :is(select,input:not([type="checkbox"]),textarea){min-inline-size:0}
 
 #callRoundtableEntries{min-block-size:1px}
 #callRoundtableClear{margin-block-start:.8rem}
+
+/* Give desktop users an anchored picker they can move into without a hover
+   handoff. Native select semantics, keyboard commands, and touch fallback stay. */
+@media (min-width:760px) and (hover:hover) and (pointer:fine) {
+  @supports (appearance:base-select) and selector(select::picker(select)) {
+    select,select::picker(select){appearance:base-select}
+    select::picker(select){max-block-size:min(42dvh,20rem);overflow:auto;margin-block-start:2px;
+      background:var(--raised);color:var(--ink);border:1px solid #626168;border-radius:7px;padding:.25rem}
+    select option{min-block-size:36px;padding:.38rem .65rem;white-space:normal}
+    select option:checked{color:var(--gold)}
+    select option:hover,select option:focus-visible{background:var(--stone);outline-offset:-2px}
+  }
+}

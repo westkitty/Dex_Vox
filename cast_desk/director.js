@@ -17,10 +17,8 @@
   function refreshCast(){
     const cast=[...document.querySelectorAll("#characterOptions button[data-speaker]")];
     for(const [index,select] of speakers.entries()){
-      const current=select.value;
-      select.replaceChildren(new Option(index===2?"None":"Choose a character",""),
-        ...cast.map(b=>new Option(b.textContent,b.dataset.speaker)));
-      select.value=cast.some(b=>b.dataset.speaker===current)?current:"";
+      window.voxSelect.sync(select,[["",index===2?"None":"Choose a character"],
+        ...cast.map(b=>[b.dataset.speaker,b.textContent])]);
     }
   }
   function readyForTurn(){

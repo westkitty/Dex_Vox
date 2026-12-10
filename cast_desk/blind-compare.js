@@ -11,9 +11,7 @@
   function fill(){
     const actors=[...document.querySelectorAll("#characterOptions button[data-speaker]")];
     for(const field of fields){
-      const before=field.value;
-      field.replaceChildren(new Option("Choose a character",""),...actors.map(b=>new Option(b.textContent,b.dataset.speaker)));
-      field.value=actors.some(b=>b.dataset.speaker===before)?before:"";
+      window.voxSelect.sync(field,[["","Choose a character"],...actors.map(b=>[b.dataset.speaker,b.textContent])]);
     }
   }
   async function api(action,data,keepalive=false){

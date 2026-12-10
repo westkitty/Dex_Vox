@@ -33,12 +33,13 @@ function play(src,label,startAt=0,owner=null){
   return player.play();
 }
 async function loadScenes(sid){
-  const data=await request("/api/scenes");$("#scenes").replaceChildren();
-  for(const s of data)option($("#scenes"),s.id,s.title);
+  const data=await request("/api/scenes");
+  window.voxSelect.sync($("#scenes"),data.map(s=>[s.id,s.title]),{fallback:data[0]?.id||""});
   const haveScenes=data.length>0;
   $("#noScenes").hidden=haveScenes;
   $("#scenes").disabled=!haveScenes;
   if(!haveScenes){
+    ++sceneSelectionRevision;
     resetSceneWording();
     clearTakeWordingChecks();
     if(/^\/(?:mix|finished)\//.test(player.getAttribute("src")||""))stopAudio();
@@ -47,10 +48,19 @@ async function loadScenes(sid){
     $("#play").disabled=$("#fill").disabled=$("#export").hidden=true;
     return;
   }
-  await show(data.some(s=>s.id===sid)?sid:data[0].id);
+  await show(data.some(s=>s.id===sid)?sid:$("#scenes").value);
 }
+let sceneSelectionRevision=0;
 async function show(id=current?.id){
-  const s=await request("/api/scene/"+id);
+  const revision=++sceneSelectionRevision;
+  let s;
+  try{s=await request("/api/scene/"+id);}
+  catch(error){
+    if(revision!==sceneSelectionRevision)return;
+    if(current)$("#scenes").value=current.id;
+    throw error;
+  }
+  if(revision!==sceneSelectionRevision)return;
   if(current?.timing?.revision!==s.timing.revision&&player.getAttribute("src")?.startsWith("/mix/")){
     stopAudio();
   }
@@ -278,6 +288,7 @@ function line(l){
       }catch(e){
         measurement?.clearForSelection("Refresh the scene before measuring this selection.");
         wording?.clearForSelection("Refresh the scene before checking this selection.");
+        sel.value=l.active;
         err(e);
       }
     };row.append(sel);
@@ -757,7 +768,7 @@ window.addEventListener("pagehide",stopLegacyCapture);
   loadScenes().catch(err);
 })().catch(e=>{$("#selectedCharacter").textContent="Cast could not load";err(e);});
 
-let bindings={}, shelfProfiles=[], activeRound=null, shelfCheck=0, savedVoice="", shelfReturn="", shelfLoaded=false;
+let bindings={}, shelfProfiles=[], activeRound=null, shelfCheck=0, savedVoice="", shelfReturn="", shelfLoaded=false, assigningVoice=false;
 let auditionRevision=0;
 function resetAuditionPlayback(){
   auditionRevision++;
@@ -777,13 +788,14 @@ function voiceStatus(){
   $("#manualReview").checked=false;
   const p=getVoice(),slot=$("#bindSpeaker").value,bound=bindings[slot];
   const canAudition=p?.type==="designed"&&p.approval==="draft"&&!p.locked;
-  $("#bindVoice").querySelector("button").disabled=!canAssign(p,slot);
+  $("#bindVoice").querySelector("button").disabled=assigningVoice||!canAssign(p,slot);
   $("#auditionStep").hidden=!canAudition;
   $("#voiceTechnical").hidden=!p;
   $("#voiceTechnicalCopy").textContent=p?[p.id,p.engine,p.fingerprint].filter(Boolean).join(" · "):"";
 
   const profile=shelfProfiles.find(v=>v.id===bound?.profile);
   const available=profile?.ready&&profile.engine===bound.engine&&profile.fingerprint===bound.fingerprint;
+  $("#openBoundTalk").hidden=!available;
   $("#selectedBinding").textContent=bound?"Current voice: "+(profile?.name||"Unavailable saved voice")+(available?"":" · unavailable")
       :"No assigned voice for this character.";
   $("#voiceReadiness").textContent=!p?(shelfLoaded&&!shelfProfiles.length?"Audition and approve a voice before assigning it.":"Choose a saved voice by name.")
@@ -817,9 +829,9 @@ savedVoiceList.addEventListener("keydown",e=>{
   buttons[next].focus();
 });
 function applyVoiceFilter(selection=savedVoice){
-  const query=$("#voiceSearch").value.trim().toLowerCase();
+  const query=normalizedName($("#voiceSearch").value).replaceAll(" ","");
   const slot=$("#bindSpeaker").value, list=$("#savedVoices");
-  const profiles=shelfProfiles.filter(p=>[p.name,p.id,p.engine,p.fingerprint,p.approval,p.ready?"ready":"unavailable"].join(" ").toLowerCase().includes(query));
+  const profiles=shelfProfiles.filter(p=>[p.name,p.id,p.engine,p.fingerprint,p.approval,p.ready?"ready":"unavailable"].some(value=>normalizedName(String(value||"")).replaceAll(" ","").includes(query)));
   const priority=p=>p.id===bindings[slot]?.profile?0:slot==="tiger"&&recommendedTiger(p)?1:canAssign(p,slot)?2:3;
   profiles.sort((a,b)=>priority(a)-priority(b)||a.name.localeCompare(b.name));
   savedVoice=profiles.some(v=>v.id===selection)?selection:"";
@@ -827,7 +839,8 @@ function applyVoiceFilter(selection=savedVoice){
   list.replaceChildren();
   for(const p of profiles){
     const note=p.id===bindings[slot]?.profile?"Current voice":slot==="tiger"&&recommendedTiger(p)?"Suggested for Tiger"
-      :p.approval==="draft"?"Draft":canAssign(p,slot)?"Ready":p.ready?"Not assignable":"Unavailable";
+      :canAssign(p,slot)?(p.approval==="draft"?"Ready · listening approval needed":"Ready")
+      :p.approval==="draft"?"Draft":p.ready?"Not assignable":"Unavailable";
     const b=node("button");b.type="button";b.dataset.voice=p.id;b.tabIndex=-1;
     b.setAttribute("aria-pressed",String(p.id===savedVoice));
     b.append(node("span",p.name),node("small",note));
@@ -896,6 +909,13 @@ function openShelf(speaker){
 }
 $("#shelfTab").onclick=()=>openShelf();
 $("#openVoiceShelf").onclick=()=>openShelf(selectedSpeaker);
+$("#openBoundTalk").onclick=()=>{
+  const slot=$("#bindSpeaker").value;
+  if(!bindings[slot])return;
+  chooseCharacter(slot);
+  $("#talkTab").click();
+  $("#talkTab").focus();
+};
 $("#talkTab").addEventListener("click",()=>{checkAssignedVoice();});
 $("#shelfRefresh").onclick=()=>refreshShelf(savedVoice).catch(err);
 const integrityPanel=$("#voiceIntegrity"), integrityCheck=$("#voiceIntegrityCheck");
@@ -939,18 +959,34 @@ integrityCheck.onclick=()=>loadIntegrity(true);
 $("#bindSpeaker").addEventListener("change",()=>{if(integrityPanel.open)loadIntegrity(false);});
 window.addEventListener("vox:shelf-leave",()=>clearIntegrity(true));
 
-$("#bindVoice").onsubmit=async e=>{e.preventDefault();const p=getVoice();if(!canAssign(p,$("#bindSpeaker").value)||!$("#manualReview").checked){notice("Choose an eligible voice, listen, then confirm before assigning.");return;}
+$("#bindVoice").onsubmit=async e=>{
+  e.preventDefault();
+  const p=getVoice(), speaker=$("#bindSpeaker").value;
+  if(assigningVoice)return;
+  if(!canAssign(p,speaker)||!$("#manualReview").checked){
+    notice("Choose an eligible voice, listen, then confirm before assigning.");return;
+  }
+  assigningVoice=true;
+  const submit=$("#bindVoice").querySelector("button");
+  submit.disabled=true;
   try{
-    const speaker=$("#bindSpeaker").value;
-    const settings={speaker,profile_id:p.id,fingerprint:p.fingerprint,reviewed:$("#manualReview").checked};
-    if(speaker==="tiger")await shelf("tiger-bind",settings);
-    else await shelf("bind",settings);
-    if(shelfReturn===speaker&&selectedSpeaker===speaker&&!$("#shelfView").hidden){
-      $("#talkTab").click();
-      $("#talkTab").focus();
-    }else await refreshShelf(p.id);
+    const result=await shelf(speaker==="tiger"?"tiger-bind":"bind",
+      {speaker,profile_id:p.id,fingerprint:p.fingerprint,reviewed:true});
+    if(result.id!==p.id||result.engine!==p.engine||result.fingerprint!==p.fingerprint)
+      throw Error("The server did not confirm this exact voice. Refresh the shelf before retrying.");
+    const status=await request("/api/live/voice-readiness",{speaker},AbortSignal.timeout(14000));
+    if(status.state!=="ready"||status.name!==p.name)
+      throw Error("Assignment was saved, but Live Talk could not verify the voice. Check the assigned voice before starting.");
+    if(!$("#shelfView").hidden){
+      const slot=$("#bindSpeaker").value;
+      if(shelfReturn===speaker&&selectedSpeaker===speaker&&slot===speaker&&savedVoice===p.id){
+        $("#talkTab").click();
+        $("#talkTab").focus();
+      }else await refreshShelf(savedVoice);
+    }
     notice(p.name+" assigned to "+(cast.find(c=>c.id===speaker)?.name||"the cast")+".");
   }catch(e){err(e);}
+  finally{assigningVoice=false;voiceStatus();}
 };
 $("#design").onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{
   const identity=Object.fromEntries(["accent","register","timbre","personality"].map(k=>[k,$("#"+k).value.trim()]).filter(([,v])=>v));
@@ -1163,9 +1199,8 @@ scriptCommit.onclick=async()=>{
     selected.disabled=saving||!seen;name.disabled=saving||!seen;reload.disabled=saving;
     save.disabled=saving||!seen||!name.value.trim()||!changed();
     remove.disabled=saving||!group;
-    const previous=scene.value;scene.replaceChildren();option(scene,"","Choose an existing scene");
-    for(const row of scenes)if(!order.includes(row.id))option(scene,row.id,row.title);
-    if([...scene.options].some(o=>o.value===previous))scene.value=previous;
+    window.voxSelect.sync(scene,[["","Choose an existing scene"],
+      ...scenes.filter(row=>!order.includes(row.id)).map(row=>[row.id,row.title])]);
     scene.disabled=saving||order.length>=24||scene.options.length===1;
     add.disabled=scene.disabled||!scene.value;
     const known=new Map([...(group?.scenes??[]),...scenes].map(row=>[row.id,row]));

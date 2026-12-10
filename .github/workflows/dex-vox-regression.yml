@@ -101,6 +101,7 @@ jobs:
             sleep .2
           done
           node tests/character_picker_browser.cjs
+          node tests/picker_voice_routing_browser.cjs
           node tests/chamber_identity_browser.cjs
           node tests/model_and_voice_browser.cjs
           node tests/dexgpt_path_browser.cjs

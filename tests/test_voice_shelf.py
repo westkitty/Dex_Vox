@@ -83,6 +83,24 @@ class ShelfTest(unittest.TestCase):
         self.assertEqual(self.s.run("stale")["status"],"failed")
         self.assertEqual(self.s.scene("the-empty-box")["lines"][1]["active"],"use-exact")
         self.assertEqual(self.fx.mutations.count("/api/voice/render"),1)
+    def test_projector_live_output_uses_exact_owner_reviewed_clone(self):
+        from threading import Event
+        from cast_desk.live import LiveBackend
+        with tempfile.TemporaryDirectory() as home:
+            studio=Studio(home)
+            studio.shelf=Shelf(studio,31337,request=self.fx)
+            backend=LiveBackend(studio,"fixture","/fixture")
+            self.fx.profiles["ready-voice"]["type"]="cloned"
+            self.fx.profiles["ready-voice"]["approval"]["state"]="draft"
+            self.assertEqual(backend.voice_readiness("projector"),{"state":"unassigned"})
+            with self.assertRaises(Problem):
+                studio.shelf.bind("projector","ready-voice","a"*16)
+            studio.shelf.bind("projector","ready-voice","a"*16,reviewed=True)
+            self.assertEqual(backend.voice_readiness("projector"),{"state":"ready","name":"Ready Voice"})
+            self.assertEqual(backend.say("projector","Fixture spoken output.",Event(),backend.preflight("projector")),self.fx.voice)
+            self.assertEqual(self.fx.mutations,["/api/voice/render"])
+            self.assertEqual(backend.voice_readiness("tiger"),{"state":"unassigned"})
+
     def test_uncertain_audition_not_duplicated_and_unknown_revision_rejected(self):
         d=self.x.draft("draft","Demo Draft",{"register":"low"})
         self.fx.lose_audition=True

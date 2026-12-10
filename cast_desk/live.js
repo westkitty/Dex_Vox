@@ -546,9 +546,8 @@
       for (const [select, kind, fallback] of [[micDevice, "audioinput", "Microphone"], [outputDevice, "audiooutput", "Output"]]) {
         const before = select.value;
         const named = devices.filter(v => v.kind === kind && v.deviceId && !["default","communications"].includes(v.deviceId));
-        select.replaceChildren(new Option("System default", ""));
-        named.forEach((device, i) => select.add(new Option(device.label || fallback + " " + (i + 1), device.deviceId)));
-        if (before && named.some(d => d.deviceId === before)) select.value = before;
+        const choices=[["","System default"],...named.map((d,i)=>[d.deviceId,d.label||fallback+" "+(i+1)])];
+        window.voxSelect.sync(select,choices);
         if (before && !select.value) routingChanged = true;
         if (before && !select.value) {
           departedDevices.add(select);
