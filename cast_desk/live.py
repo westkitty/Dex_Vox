@@ -1051,6 +1051,9 @@ class LiveDesk:
                 self._check_rehearsing()
                 if self.closed or self.preparing or self.native_preparing or self.sessions:
                     raise Problem("End the current local operation before starting native captions.")
+                self._prune_drained_workers()
+                if self.closing_sessions or self._draining_workers:
+                    raise Problem("The previous conversation is still closing. Try again when it finishes.")
                 self.native_preparing=True
         try:
             if native_host:
@@ -1076,8 +1079,12 @@ class LiveDesk:
                     raise Problem("End the private foreground conversation before opening another.")
                 if any(s.exclusive for s in self.sessions.values()):
                     raise Problem("Wait for the Director turn to finish, or pause it first.")
-                if (exclusive or native) and self.sessions:
-                    raise Problem("End the current conversation before opening the private foreground lane.")
+                if exclusive or native:
+                    if self.sessions:
+                        raise Problem("End the current conversation before opening the private foreground lane.")
+                    self._prune_drained_workers()
+                    if self.closing_sessions or self._draining_workers:
+                        raise Problem("The previous conversation is still closing. Try again when it finishes.")
                 if len(self.sessions)>=3:
                     raise Problem("Close another live conversation first.")
                 self.sessions[sid]=LiveSession(speaker,self.backend,model=selected,settings=settings,recap=recap,

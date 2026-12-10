@@ -179,6 +179,35 @@ class NativeCaptionHTTPTests(unittest.TestCase):
         self.assertTrue(self.live("close",{"session":session})["closed"])
         self.assertTrue(self.worker.stopped.is_set())
 
+    def test_retired_text_worker_blocks_native_caption_before_worker_open(self):
+        entered, release = Event(), Event()
+
+        def delayed_text(_request, _stop):
+            entered.set()
+            if not release.wait(4):
+                raise AssertionError("fixture never released its conversation worker")
+            yield "This ended conversation has no reply."
+
+        self.reply.side_effect=delayed_text
+        token=self.live("start",{"speaker":"dexgpt","no_history":True,"text_only":True})["session"]
+        old=self.app.live.get(token)
+        try:
+            self.live("text",{"session":token,"text":"Fixture foreground turn."})
+            self.assertTrue(entered.wait(2))
+            self.live("close",{"session":token})
+            denied=self.live("start",{"speaker":"dexgpt","no_history":True,"caption_preview":True},400)
+            self.assertIn("previous conversation is still closing",denied["error"])
+            self.factory.assert_not_called()
+            self.real_asr.assert_not_called()
+            self.assertEqual(self.app.live.release_occupancy(),
+                             {"open_sessions":1,"model_preparations":0,"pronunciation_rehearsals":0})
+        finally:
+            release.set()
+        old.future.result(timeout=3)
+        ready=self.start()
+        self.factory.assert_called_once()
+        self.assertTrue(self.live("close",{"session":ready})["closed"])
+
     def test_soft_seal_drops_unpublished_prefix_without_killing_separate_final(self):
         entered,release=Event(),Event()
         seen_stop=[]

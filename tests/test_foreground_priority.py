@@ -135,6 +135,8 @@ class ForegroundPriority(TestCase):
                     with self.assertRaisesRegex(Problem, "previous voice activity"):
                         with self.app.live.pronunciation_slot():
                             pass
+                    with self.assertRaisesRegex(Problem, "previous conversation is still closing"):
+                        self.app.live.start("codec", text_only=True, no_history=True, exclusive=True)
                     occupancy=self.api("release-occupancy",{})
                     self.assertEqual(occupancy,{"open_sessions":1,"model_preparations":0,"pronunciation_rehearsals":0})
                     self.assertEqual(self.api("cancel",{"render_id":"cancel-http"})["status"],"cancelled")
@@ -282,6 +284,32 @@ class ForegroundPriority(TestCase):
                 self.assertEqual(self.app.live.release_occupancy()["pronunciation_rehearsals"], 1)
         self.assertEqual(self.app.live.release_occupancy(),
                          {"open_sessions": 0, "model_preparations": 0, "pronunciation_rehearsals": 0})
+
+    def test_director_waits_for_the_old_conversation_worker_after_close(self):
+        entered, release = Event(), Event()
+
+        def delayed_text(messages, stop):
+            entered.set()
+            if not release.wait(4):
+                raise AssertionError("fixture never released its conversation worker")
+            yield "Ignore this retired turn."
+
+        with patch.object(self.app.live.backend, "generate", side_effect=delayed_text):
+            started = self.app.live.start("codec", text_only=True, no_history=True)
+            old = self.app.live.get(started["session"])
+            old.submit_text("Foreground fixture.")
+            try:
+                self.assertTrue(entered.wait(2))
+                self.app.live.close(started["session"])
+                self.assertFalse(old.future.done())
+                with self.assertRaisesRegex(Problem, "previous conversation is still closing"):
+                    self.app.live.start("codec", text_only=True, no_history=True, exclusive=True)
+                self.assertEqual(len(self.app.live.sessions), 0)
+            finally:
+                release.set()
+            old.future.result(timeout=3)
+        new = self.app.live.start("codec", text_only=True, no_history=True, exclusive=True)
+        self.assertTrue(self.app.live.close(new["session"])["closed"])
 
     def test_exclusive_director_turn_mutually_excludes_ordinary_sessions(self):
         ordinary=self.app.live.start("codec")["session"]
