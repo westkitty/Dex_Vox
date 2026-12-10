@@ -47,6 +47,9 @@
   function syncModelControls(){
     const active=session||textRun;
     models.disabled=presets.disabled=spelling.disabled=mode.disabled=!!active||textStarting||!!textClosing||voiceStarting;
+    // During a voice-to-text handoff the voice panel detaches first.
+    // The active host receipt, not that intermediate reset, owns the picker.
+    if(active && Object.hasOwn(modeLabels,active.session_mode))mode.value=active.session_mode;
     modeEffective.hidden=!active;
     modeEffective.textContent=active?"Current purpose: "+(modeLabels[active.session_mode]||"Conversation")+".":"";
     loadAgain.hidden=models.disabled||!menuLoaded;
