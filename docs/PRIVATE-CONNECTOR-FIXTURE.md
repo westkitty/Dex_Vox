@@ -47,3 +47,15 @@ of the exact bytes, or record that the ChatGPT interface cannot deliver them.
 Only after that can a separate, owner-authorized voice catalog and handoff be
 evaluated. Nothing here implements real voice design, assignment, or playback
 inside ChatGPT.
+
+
+The standalone synthetic fixture stops listening automatically after 15 minutes.
+Use a short explicit `--ttl SECONDS` for automation; the accepted range is
+1–1800 seconds. Start a fresh process for a longer rehearsal and obtain its
+new rehearsal ID. This lease affects only the fixture, not Dex Vox or any
+owner tunnel configuration.
+
+The tool advertises exactly six scalar result fields. Validate the current
+rehearsal ID on the ChatGPT host before testing its media interface. The WAV
+bytes are intentionally separate from the tool result; SDK resource retrieval
+does not imply a ChatGPT player or download link.

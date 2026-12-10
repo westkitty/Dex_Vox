@@ -8,6 +8,7 @@ import math
 import os
 import secrets
 import struct
+from threading import Event, Timer
 import wave
 
 from cast_desk.server import Handler, VERSIONS
@@ -18,6 +19,19 @@ TOOL_NAME = "dex_vox_fixture_status"
 URI = "dex-vox-fixture://calibration/lantern-731.wav"
 RESOURCE = {"uri": URI, "name": NAME, "mimeType": "audio/wav",
             "description": "A synthetic calibration tone, not a person's recording."}
+
+
+
+STATUS_FIELDS = {
+    "label": {"type": "string", "const": NAME},
+    "status": {"type": "string", "const": "ready"},
+    "synthetic": {"type": "boolean", "const": True},
+    "uri": {"type": "string", "const": URI},
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "rehearsal_id": {"type": "string", "pattern": "^[a-f0-9]{12}$"},
+}
+STATUS_SCHEMA = {"type": "object", "properties": STATUS_FIELDS,
+                 "required": list(STATUS_FIELDS), "additionalProperties": False}
 
 
 def synthetic_wav():
@@ -59,6 +73,7 @@ class Fixture:
             result = {"tools": [{"name": TOOL_NAME,
                                  "description": "Check the one seeded synthetic audition marker. Never reads real voices.",
                                  "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+                                 "outputSchema": STATUS_SCHEMA,
                                  "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False}}]}
         elif method == "tools/call" and params.get("name") == TOOL_NAME and params.get("arguments", {}) == {}:
             result = {"content": [{"type": "text", "text": f"{NAME}: synthetic fixture ready. Rehearsal {self.rehearsal_id}."}],
@@ -98,7 +113,11 @@ def build_server(port, key):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=0, help="Loopback port; default chooses an unused port.")
+    parser.add_argument("--ttl", type=int, default=900,
+                        help="Fixture listener lifetime in seconds (1 to 1800; default 900).")
     args = parser.parse_args()
+    if not 1 <= args.ttl <= 1800:
+        parser.error("--ttl must be between 1 and 1800 seconds.")
     try:
         server = build_server(args.port, os.environ.get("DEX_VOX_FIXTURE_KEY", ""))
     except (ValueError, OSError) as exc:
@@ -106,10 +125,23 @@ def main():
     with server:
         print(f"Fixture only: http://127.0.0.1:{server.server_port}/mcp", flush=True)
         print(f"Rehearsal ID: {server.app.rehearsal_id}", flush=True)
+        expired = Event()
+
+        def expire():
+            expired.set()
+            server.shutdown()
+
+        timer = Timer(args.ttl, expire)
+        timer.daemon = True
+        timer.start()
         try:
-            server.serve_forever()
+            server.serve_forever(poll_interval=0.1)
         except KeyboardInterrupt:
             pass
+        finally:
+            timer.cancel()
+        if expired.is_set():
+            print("Fixture lease expired.", flush=True)
 
 
 if __name__ == "__main__":

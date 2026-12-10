@@ -48,7 +48,7 @@ class LiveUpgrades(unittest.TestCase):
             desk.prepare_model()
         desk.close(token)
         entered,release=Event(),Event()
-        def hold(_selected):
+        def hold(_selected, _digest):
             entered.set()
             release.wait(2)
         backend.warm=hold

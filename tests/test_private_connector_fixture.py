@@ -4,7 +4,10 @@ import hashlib
 import http.client
 import io
 import json
+import os
 import secrets
+import subprocess
+import sys
 import unittest
 import wave
 from threading import Thread
@@ -44,6 +47,17 @@ class PrivateConnectorFixtureTest(unittest.TestCase):
             finally:
                 conn.close()
 
+    def test_cli_fixture_expires_without_a_client(self):
+        run = subprocess.run(
+            [sys.executable, "-m", "scripts.private_connector_fixture", "--ttl", "1"],
+            env={**os.environ, "DEX_VOX_FIXTURE_KEY": self.key},
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("Fixture only:", run.stdout)
+        self.assertIn("Fixture lease expired.", run.stdout)
+        self.assertNotIn(self.key, run.stdout + run.stderr)
+
     def test_distinct_runs_cannot_reuse_a_stale_connection_receipt(self):
         with build_server(0, self.key) as second:
             call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
@@ -80,6 +94,16 @@ class PrivateConnectorFixtureTest(unittest.TestCase):
             self.assertIn("error", forbidden)
         _, tool = self.request(rpc="tools/call", params={"name": "dex_vox_fixture_status", "arguments": {}})
         status = tool["result"]["structuredContent"]
+        schema = tools["result"]["tools"][0]["outputSchema"]
+        self.assertIs(schema["additionalProperties"], False)
+        self.assertEqual(set(schema["required"]), {"label", "status", "synthetic", "uri", "sha256", "rehearsal_id"})
+        self.assertEqual(set(status), set(schema["required"]))
+        for field, value in status.items():
+            spec = schema["properties"][field]
+            if "const" in spec:
+                self.assertEqual(value, spec["const"])
+            else:
+                self.assertRegex(value, spec["pattern"])
         self.assertEqual(status["label"], "Calibration Lantern 731")
         self.assertIs(status["synthetic"], True)
         _, catalog = self.request(rpc="resources/list")

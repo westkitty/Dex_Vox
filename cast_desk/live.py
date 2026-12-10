@@ -219,11 +219,21 @@ class LiveBackend:
                 raise Problem("The selected local model changed while preparing. Refresh installed models and choose the model again.")
             raise Problem("The selected local model changed. End this conversation and start a new one.")
 
-    def loaded(self, selected):
+    def loaded(self, selected, digest=None):
         reply=self.ollama("/api/ps")
         if not isinstance(reply,dict) or not isinstance(reply.get("models"),list):
             raise Problem("Ollama could not verify the loaded model. Check local services, then try Load selected model again.")
-        return any(m.get("name")==selected for m in reply["models"] if isinstance(m,dict))
+        rows = [row for row in reply["models"] if isinstance(row, dict) and row.get("name") == selected]
+        if len(rows) != 1:
+            return False
+        row = rows[0]
+        # Older brokers reported only the name after an explicit load. Do
+        # not pretend they advertised a pin, but never ignore a contradiction
+        # when the running-model response includes the newer fields.
+        return (row.get("model", selected) == selected and not remote_metadata(row)
+                and ("context_length" not in row or
+                     type(row["context_length"]) is int and row["context_length"] == LIVE_CONTEXT_TOKENS)
+                and (digest is None or "digest" not in row or local_catalog(reply).get(selected) == digest))
 
     def reuse_warm(self, selected, digest):
         try:
@@ -235,14 +245,14 @@ class LiveBackend:
             return None
         return {"loaded": selected, "idle_seconds": min(IDLE_SECONDS, seconds), "reused": True}
 
-    def warm(self, selected):
+    def warm(self, selected, digest):
         # An empty request loads only the selected installed model, with the
         # same context size as chat so the first turn does not reload it.
         answer=self.ollama("/api/generate",{
             "model":selected,"keep_alive":"90s","stream":False,
             "options":{"num_ctx":LIVE_CONTEXT_TOKENS},
         },timeout=75)
-        if not isinstance(answer,dict) or answer.get("error") or not self.loaded(selected):
+        if not isinstance(answer,dict) or answer.get("error") or not self.loaded(selected, digest):
             raise Problem("Ollama did not confirm a warm model. Check local services, then try Load selected model again.")
         return {"loaded":selected,"idle_seconds":IDLE_SECONDS}
 
@@ -961,7 +971,7 @@ class LiveDesk:
             self.backend.check_model_pin(model,digest,preparing=True)
             if reused is not None:
                 return {**reused,**effective}
-            warmed=self.backend.warm(model)
+            warmed=self.backend.warm(model,digest)
             if warmed is None:
                 return None
             self.backend.check_model_pin(model,digest,preparing=True)

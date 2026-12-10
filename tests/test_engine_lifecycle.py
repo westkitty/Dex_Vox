@@ -111,6 +111,31 @@ class ExistingLivePreparationTest(unittest.TestCase):
                 self.assertEqual(self.generations, number + 1)
                 self.assertFalse(confirmation.get("reused", False))
 
+    def test_explicit_preload_rejects_contradictory_residency(self):
+        api = self.api
+        for rows in (
+            [record(digest="7" * 64)],
+            [record(context_length=4096)],
+            [record(model="other:latest")],
+            [record(remote_host="fixture")],
+            [record(), record()],
+        ):
+            with self.subTest(rows=rows):
+                self.resident = []
+
+                def conflicting(path, data=None, timeout=4):
+                    if path == "/api/generate":
+                        answer = api(path, data, timeout)
+                        self.resident = rows
+                        return answer
+                    return api(path, data, timeout)
+
+                self.backend.ollama.side_effect = conflicting
+                with self.assertRaisesRegex(Problem, "did not confirm a warm model"):
+                    self.desk.prepare_model(MODEL)
+                self.assertEqual(self.desk.release_occupancy()["model_preparations"], 0)
+        self.engine_calls.assert_not_called()
+
     def test_inconclusive_passive_probe_does_not_prevent_explicit_preparation(self):
         api = self.api
 

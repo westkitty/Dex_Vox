@@ -59,7 +59,7 @@ class ReleaseOccupancyTests(unittest.TestCase):
         self.desk.backend = backend
         entered, finish = Event(), Event()
 
-        def warm(_model):
+        def warm(_model, _digest):
             entered.set()
             if not finish.wait(2):
                 raise AssertionError("test did not release the preparation")
