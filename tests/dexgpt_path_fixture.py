@@ -10,20 +10,29 @@ from cast_desk.studio import Studio, Problem
 from test_voice_shelf import DexFixture
 
 class TextFixture(LiveBackend):
+    catalog = {name: str(i)*64 for i, name in
+               enumerate(("test:latest", "second:latest", "third:latest"), 1)}
+    resident = None
+
     def ollama(self,path,data=None,timeout=4):
         if path=="/api/tags":
-            return {"models":[{"name":name,"digest":str(i)*64} for i,name in
-                              enumerate(("test:latest","second:latest","third:latest"),1)]}
+            return {"models":[{"name":name,"digest":digest} for name,digest in self.catalog.items()]}
         if path=="/api/show":
             return {"capabilities":["completion"]}
         if path=="/api/ps":
-            # This browser fixture deliberately represents a cold model.
             assert data is None
-            return {"models":[]}
+            return {"models":[self.resident] if self.resident else []}
+        if path=="/api/generate":
+            assert data["model"] in self.catalog and "prompt" not in data
+            assert data["keep_alive"] == "90s" and data["stream"] is False
+            selected = data["model"]
+            time.sleep(.5)
+            # Go through production warm/receipt validation, only fake the broker.
+            self.resident = {"name": selected, "model": selected,
+                             "digest": self.catalog[selected],
+                             "context_length": data["options"]["num_ctx"]}
+            return {"done": True}
         raise AssertionError("Unexpected fixture model operation.")
-    def warm(self,selected):
-        time.sleep(.5)
-        return {"loaded":selected,"idle_seconds":90}
     def generate(self,messages,stop,**kwargs):
         assert "DexGPT" in messages[0]["content"] and "text chat" in messages[0]["content"]
         if messages[-1]["content"]=="Fail this fixture turn.":
