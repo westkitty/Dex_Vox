@@ -280,7 +280,9 @@
     $("liveVoiceSource").textContent = c?.voice || "";
     start.hidden = !!run; end.hidden = !run;
     if(departingFocus)end.focus({preventScroll:true});
-    $("openVoiceShelf").hidden = !!run || busy || !shelfAvailable || !c || voiceReady() || c.voiceState === "checking";
+    const voiceServiceDown = c?.voiceState === "unavailable" && c.voiceReason === "voice_service";
+    $("checkVoiceConnection").hidden = !!run || busy || !voiceServiceDown;
+    $("openVoiceShelf").hidden = !!run || busy || !shelfAvailable || !c || voiceReady() || voiceServiceDown || c.voiceState === "checking";
     $("openLiveText").classList.toggle("primary",!run&&(!voiceReady()||!supported()));
     $("openLiveText").textContent = run ? "Switch to text (mic off)" : "Chat by text";
     start.disabled = !available || !supported() || busy || !!calibration || !voiceReady();
@@ -294,6 +296,7 @@
       ? supported()
         ? voiceReady() ? "Mic off. Start when you’re ready."
           : c?.voiceState === "checking" ? "Mic off. Checking the saved voice…"
+          : voiceServiceDown ? "Big Mac’s voice service isn’t responding. Your saved voice is still assigned. You can chat by text."
           : c?.voiceState === "unavailable" ? "Mic off. The assigned voice is unavailable. Recheck Voice Shelf or chat by text."
           : "Mic off. No approved voice assigned. Chat by text now, or set up a voice."
         : "This browser can’t open live microphone audio."

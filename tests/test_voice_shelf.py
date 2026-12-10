@@ -101,6 +101,26 @@ class ShelfTest(unittest.TestCase):
             self.assertEqual(self.fx.mutations,["/api/voice/render"])
             self.assertEqual(backend.voice_readiness("tiger"),{"state":"unassigned"})
 
+    def test_live_distinguishes_voice_service_outage_from_changed_or_missing_pin(self):
+        from cast_desk.live import LiveBackend
+        from cast_desk.shelf import VoiceServiceUnavailable
+        with tempfile.TemporaryDirectory() as home:
+            studio=Studio(home)
+            studio.shelf=Shelf(studio,31337,request=self.fx)
+            studio.shelf.bind_tiger("ready-voice","a"*16,reviewed=True)
+            backend=LiveBackend(studio,"fixture","/fixture")
+            original=studio.shelf.binding("tiger")
+            def outage(*args,**kwargs):
+                raise VoiceServiceUnavailable("Service offline.")
+            studio.shelf.api=outage
+            self.assertEqual(backend.voice_readiness("tiger"),{"state":"unavailable","reason":"voice_service"})
+            self.assertEqual(backend.voice_readiness("codec"),{"state":"unassigned"})
+            self.assertEqual(studio.shelf.binding("tiger"),original)
+            studio.shelf.api=self.fx
+            self.fx.profiles["ready-voice"]["fingerprint"]="f"*16
+            self.assertEqual(backend.voice_readiness("tiger"),{"state":"unavailable"})
+            self.assertEqual(self.fx.mutations,[])
+
     def test_uncertain_audition_not_duplicated_and_unknown_revision_rejected(self):
         d=self.x.draft("draft","Demo Draft",{"register":"low"})
         self.fx.lose_audition=True

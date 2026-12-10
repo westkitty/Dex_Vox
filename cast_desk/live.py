@@ -23,6 +23,7 @@ from .local_model import configured_name, local_catalog, remote_metadata
 from .profiles import DEFAULT_RESPONSE_POLICY, pronunciations_for
 from .session_modes import DEFAULT_SESSION_MODE, select_session_mode, session_mode_guidance
 from .speech_segments import sentences, text_reply
+from .shelf import VoiceServiceUnavailable
 from .studio import CAST, Problem, audio_info, dialogue
 
 
@@ -140,8 +141,10 @@ class LiveBackend:
             raise Problem("Choose a character from the cast.")
         try:
             _, profile=self._voice(speaker)
-        except VoiceNotReady:
+        except VoiceNotReady as error:
             bound=self.studio.shelf and self.studio.shelf.binding(speaker)
+            if bound and isinstance(error.__cause__, VoiceServiceUnavailable):
+                return {"state":"unavailable","reason":"voice_service"}
             return {"state":"unavailable" if bound else "unassigned"}
         return {"state":"ready","name":profile["name"]} if profile else {"state":"unassigned"}
 

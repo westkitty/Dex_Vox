@@ -22,6 +22,10 @@ def key(value):
     return value
 
 
+class VoiceServiceUnavailable(Problem):
+    """The configured voice service did not return a usable response."""
+
+
 class VoiceBindingStale(Problem):
     """Audited shelf responded, but the assigned voice no longer matches readiness."""
 
@@ -57,7 +61,7 @@ class Shelf:
         except HTTPError as e:
             raise Problem("DexDiffusion rejected the request (HTTP "+str(e.code)+").") from e
         except (OSError, ValueError) as e:
-            raise Problem("DexDiffusion is unavailable on this computer.") from e
+            raise VoiceServiceUnavailable("DexDiffusion is unavailable on this computer.") from e
 
     def verify(self):
         v = self.api("/api/version")

@@ -11,7 +11,7 @@ function showVoiceReadiness() {
   window.voxLive.configure(liveEnabled,cast.map(c=>{
     const status=voiceReadiness[c.id];
     if(status?.state==="ready")return {...c,voice:"Approved voice: "+status.name,approved:true};
-    return {...c,voice:!status || status.state==="unassigned" ? c.voice : "",approved:false,voiceState:status?.state};
+    return {...c,voice:!status || status.state==="unassigned" ? c.voice : "",approved:false,voiceState:status?.state,voiceReason:status?.reason};
   }),testVoices,shelfEnabled,captionPreviewAvailable);
 }
 let conversation=crypto.randomUUID();
@@ -1072,6 +1072,12 @@ services.ontoggle=()=>{
   else {statusRevision++;$("#serviceRefresh").disabled=false;}
 };
 $("#serviceRefresh").onclick=refreshServices;
+$("#checkVoiceConnection").onclick=()=>{
+  if($("#talkView").hasAttribute("data-focus-mode"))$("#exitFocus").click();
+  if(services.open)refreshServices();
+  else services.open=true;
+  services.querySelector("summary").focus();
+};
 
 // A command can navigate or open a visible control, not activate the microphone.
 const commands=$("#commands"), commandSearch=$("#commandSearch");
