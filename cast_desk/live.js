@@ -756,7 +756,8 @@
       if (!valid(s, epoch, turn)) return;
       // Commit playback and its optional estimate together; End still releases
       // all local devices immediately and waits only before closing the session.
-      const estimate=Number.isInteger(ms)&&ms>0&&ms<=60000 ? ms : null;
+      // Match the server’s first-audible limit, not the shorter stage limits.
+      const estimate=Number.isInteger(ms)&&ms>0&&ms<=120000 ? ms : null;
       const receipt=await action("heard", {session:s.token,turn,samples:actual,ms:estimate,stages,display_dialogue:true});
       if (!valid(s, epoch, turn)) return;
       if(receipt.heard){
