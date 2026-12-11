@@ -47,6 +47,9 @@ async function check(browser,width){
     assert.equal(await status.getAttribute("aria-live"),"polite");
     await page.keyboard.press("Tab");await page.keyboard.press("Enter");await focused("liveHeading");
     await page.keyboard.press("Tab");await focused("enterFocus");
+    await page.keyboard.press("Tab");
+    assert(await selector.evaluate(el=>el===document.activeElement));
+    await page.keyboard.press("Tab");await focused("liveHeadphones");
     await page.keyboard.press("Tab");await focused("liveStart");
 
     const opening=hold();

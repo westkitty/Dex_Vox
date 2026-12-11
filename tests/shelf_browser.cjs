@@ -18,7 +18,7 @@ try {
  await p.locator("#auditionText").fill("The fixture is ready for a short audition.");
  await p.getByRole("button",{name:"Render two auditions"}).click();
  await p.getByRole("button",{name:"Play candidate 1"}).click();
- await p.waitForFunction(()=>document.querySelector("audio").currentTime>.05);
+ await p.waitForFunction(()=>document.querySelector("#player").currentTime>.05);
  const candidate=await p.locator("#player").getAttribute("src");
  const ref=await (await p.request.get(new URL(candidate,p.url()).href)).body();
  await p.locator("#voiceABReference").setInputFiles({name:"fixture-reference.wav",mimeType:"audio/wav",buffer:ref});
@@ -30,9 +30,10 @@ try {
  await p.getByText("Voice approved.",{exact:false}).waitFor();
  await p.locator("#bindSpeaker").selectOption("codec");
  await p.locator("#manualReview").check();
- await p.getByRole("button",{name:"Assign to cast"}).click();
- await p.getByText("Bound: Codec: Fixture Voice",{exact:true}).waitFor();
+ await p.getByRole("button",{name:/^Assign voice to /}).click();
+ await p.locator("#voiceReadiness").filter({hasText:"Assignment was saved, but Live Talk could not verify the voice."}).waitFor();
+ await p.locator("#selectedBinding").filter({hasText:"Current voice: Fixture Voice"}).waitFor();
  assert.deepEqual(errors,[]);
- console.log("PASS: 390px Voice Shelf, create draft → audition → play → explicit approval → assign Codec; fixture backend only.");
+ console.log("PASS: draft audition, manual approval, exact Codec assignment and local recovery when Live Talk cannot verify it.");
 }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

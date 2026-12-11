@@ -253,6 +253,27 @@ class Shelf:
             raise VoiceBindingStale("Pinned DexDiffusion voice changed or is not ready. No substitute was used.")
         return p
 
+    def preview_saved_voice(self, pid, fingerprint, engine):
+        """Render a disposable sample without creating or approving a cast binding."""
+        path = "/api/voice/profiles/" + key(pid)
+        self.verify()
+        expected = (pid, fingerprint, engine)
+
+        def selected_profile():
+            profile = self.brief(self.api(path).get("profile"))
+            if (profile["id"], profile["fingerprint"], profile["engine"]) != expected:
+                raise Problem("The saved voice changed. Refresh saved voices before trying again.")
+            if not profile["ready"] or profile["approval"] != "approved":
+                raise Problem("Listen to this voice in DexDiffusion before assigning it.")
+            return profile
+
+        profile = selected_profile()
+        wav = self._render_exact("This is a Dex Vox voice preview.", profile)
+        selected_profile()
+        if len(wav) > REHEARSAL_WAV_LIMIT:
+            raise Problem("The preview is too large. Listen in DexDiffusion.")
+        return {"id": pid, "fingerprint": fingerprint, "engine": engine, "wav": wav}
+
     def rehearse_pronunciation(self, speaker, text, entries):
         """Play one disposable preview with the exact reviewed, approved cast voice."""
         if not isinstance(speaker, str) or speaker not in CAST:

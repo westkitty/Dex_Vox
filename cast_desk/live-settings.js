@@ -512,17 +512,16 @@
     if(!lastReceipt)throw Error("End a microphone call before exporting.");
     download("dex-vox-timing.json",lastReceipt);
   }));exportReceipt.disabled=true;
-  const textSection=el("details");textSection.className="secondary";textSection.append(el("summary","Continue without audio"));byId("textConversation").append(textSection);
+  const textSection=el("section");textSection.className="secondary";textSection.hidden=true;
+  textSection.setAttribute("aria-label","Text chat");byId("textConversation").append(textSection);
   const textStatus=el("p");textStatus.setAttribute("role","status");textSection.append(textStatus);
-  byId("openLiveText").onclick=async()=>{
-    textSection.open=true;
-    byId("openLiveText").disabled=true;
+  const openText=byId("openLiveText");
+  openText.onclick=async()=>{
+    textSection.hidden=false;
+    openText.disabled=true;
     try{await startText();}catch(error){textStatus.textContent=error.message;}
-    finally{byId("openLiveText").disabled=false;}
+    finally{openText.disabled=false;}
   };
-  button(textSection,"Start or switch to text",async()=>{
-    try{await startText();}catch(error){textStatus.textContent=error.message;}
-  });
   const form=el("form");form.hidden=true;
   const text=field(form,"Message","textarea","liveTranscriptInput");text.maxLength=700;text.required=true;
   let privateDraftRetained=false;
@@ -653,7 +652,11 @@
     syncTextActions();text.focus();
   }
   textSection.append(form,alternateBox);
-  button(textSection,"End text conversation",wrap(endText));
+  const endTextButton=button(textSection,"End text conversation",wrap(async()=>{
+    if(document.activeElement===endTextButton)openText.focus({preventScroll:true});
+    await endText();
+  }));
+  endTextButton.hidden=true;
   const bookmarks=el("details");bookmarks.id="conversationBookmarks";bookmarks.className="secondary";
   const bookmarkStatus=el("p");bookmarkStatus.setAttribute("role","status");
   const bookmarkName=field(bookmarks,"Bookmark name","input","conversationBookmarkName");bookmarkName.maxLength=70;bookmarkName.parentElement.className="full";
@@ -852,7 +855,7 @@
       if(stale()){await api("live/close",{session:result.session}).catch(()=>{});return;}
       const run={session:result.session,cursor:result.cursor||0,generation:result.turn||0,sending:false,pending:null,no_history:result.no_history,textOnly:result.text_only===true,
         model:result.model,inference_preset:result.inference_preset,inference_options:result.inference_options,session_mode:result.session_mode};
-      textRun=run;window.voxLive.chamberMode("text");syncModelControls();form.hidden=false;log.replaceChildren();clearAlternateView();syncTextActions();
+      textRun=run;window.voxLive.chamberMode("text");syncModelControls();form.hidden=endTextButton.hidden=false;log.replaceChildren();clearAlternateView();syncTextActions();
       textStatus.textContent="Text only. Microphone and voice playback are off.";text.focus();
       pollText(run);
     }catch(error){if(!stale())throw error;}
@@ -950,7 +953,7 @@
     textRun=null;
     privateDraftRetained=keepDraft&&run?.no_history!==false;
     if(run){window.voxLive.chamberMode(null);mode.value="neutral";if(bookmarkTurn?.session===run.session)bookmarkTurn=null;}
-    syncModelControls();paintActivation();form.hidden=true;log.replaceChildren();if(!keepDraft)text.value="";
+    syncModelControls();paintActivation();form.hidden=endTextButton.hidden=true;log.replaceChildren();if(!keepDraft)text.value="";
     clearFailed();clearAlternateView();syncTextActions();
   }
   async function endText(keepStatus=false,keepDraft=false){
@@ -959,7 +962,7 @@
     if(run)textClosing=api("live/close",{session:run.session},AbortSignal.timeout(8000));
     retireTextView(run,keepDraft);
     if(keepStatus!==true)textStatus.textContent=run?"Closing the text conversation…":"";
-    if(!run)return;
+    if(!run){if(!keepStatus)textSection.hidden=true;return;}
     textActivity();
     try{
       if((await textClosing)?.closed!==true)throw Error("Close receipt was not confirmed.");

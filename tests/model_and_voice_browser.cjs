@@ -57,7 +57,7 @@ const assert=require("node:assert/strict");
     assert.equal(await p.locator("#manualReview").isChecked(),false);
     assert.deepEqual(binds,[]);
     await p.getByRole("button",{name:"Tiger : the Shard-god Draft",exact:true}).click();
-    assert(await p.getByRole("button",{name:"Assign to cast",exact:true}).isDisabled());
+    assert(await p.getByRole("button",{name:/^Assign voice to /}).isDisabled());
     assert.equal(await p.evaluate(()=>window.micRequests),0);
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     assert.deepEqual(errors,[]);

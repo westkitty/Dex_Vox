@@ -158,7 +158,9 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       const ring=await page.evaluate(()=>getComputedStyle(document.activeElement).outlineStyle);
       assert.notEqual(ring,"none");
       if(process.env.EVIDENCE_DIR)await page.screenshot({path:`${process.env.EVIDENCE_DIR}/workspace-shelf-${label}.png`});
+      await key("Tab");await focus("playSavedVoice");
       await key("Tab");await focus("bindSpeaker");
+      await key("Shift+Tab");await focus("playSavedVoice");
       await key("Shift+Tab");await voice("fixture-g");
       await key("Shift+Tab");await focus("voiceSearch");
       await page.keyboard.type("no matches");
@@ -170,7 +172,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       await page.getByText(/No saved voices yet/).waitFor();
       await page.locator("#firstVoice").focus();await key("Enter");await focus("designName");
       await page.locator("#designDetails[open]").waitFor();
-      assert.equal(await page.getByRole("button",{name:"Assign to cast",exact:true}).isDisabled(),true);
+      assert.equal(await page.getByRole("button",{name:/^Assign voice to /}).isDisabled(),true);
 
       assert.deepEqual(calls,[]);
       assert.equal(await page.evaluate(()=>[captureAttempts,playAttempts].join(",")),"0,0");

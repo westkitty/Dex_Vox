@@ -1,0 +1,40 @@
+name: Deploy Dex Vox project page
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dex-vox-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+      - name: Stage project page
+        run: install -D -m 644 pages/index.html _site/index.html
+      - name: Upload project page
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - name: Deploy project page
+        id: pages
+        uses: actions/deploy-pages@v4

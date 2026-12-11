@@ -942,14 +942,15 @@ class LiveDesk:
     @contextmanager
     def pronunciation_slot(self, kind="pronunciation"):
         """Admit a single voice or script check without locking through inference."""
-        if kind not in ("pronunciation", "script check", "spoken roundtable"):
+        if kind not in ("pronunciation", "script check", "spoken roundtable", "voice preview"):
             raise ValueError("Unknown voice or wording check.")
         with self.lock:
             self._check_rehearsing()
             if self.closed or self.preparing or self.native_preparing:
                 raise Problem("A model is loading. Try again when it finishes.")
             if self.sessions:
-                detail = "rehearsing" if kind == "pronunciation" else "checking the wording"
+                detail = ("rehearsing" if kind == "pronunciation" else
+                          "previewing a voice" if kind == "voice preview" else "checking the wording")
                 raise Problem(f"End the current conversation before {detail}.")
             # A closed token can still have a running model or voice worker.
             # All checks share that foreground capacity, not just the roundtable.

@@ -54,7 +54,7 @@ const {chromium}=require("playwright");
     await page.locator("#voiceSearch").fill("Mid-Century Projector");
     await page.getByRole("button",{name:/midcentury projector/i}).click({timeout:3000});
     await page.locator("#manualReview").check();
-    await page.getByRole("button",{name:"Assign to cast"}).click();
+    await page.getByRole("button",{name:/^Assign voice to /}).click();
     await page.getByText("Current voice: midcentury projector",{exact:true}).waitFor();
     await page.getByRole("button",{name:"Open this character in Live Talk"}).click();
     await page.getByText("Approved voice: midcentury projector",{exact:true}).waitFor();

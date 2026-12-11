@@ -229,6 +229,10 @@ class App:
                                     if shelf.matches_binding(bound,profile)
                                     else {"state":"unavailable"})
             return {"profiles":profiles,"bindings":bindings,"readiness":readiness}
+        if name=="preview":
+            with self.live.pronunciation_slot(kind="voice preview"):
+                preview=shelf.preview_saved_voice(a["profile_id"],a["fingerprint"],a["engine"])
+            return {**preview,"wav":base64.b64encode(preview["wav"]).decode("ascii")}
         if name=="design":
             return shelf.draft(a["request_id"],a["name"],a["identity"])
         if name=="audition":

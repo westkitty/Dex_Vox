@@ -10,7 +10,7 @@
       <svg aria-hidden="true" class="mark" width="28" height="28" viewBox="0 0 36 36" fill="none"><path d="M18 3 33 18 18 33 3 18 18 3Z M18 3v30M3 18h30M11 11l14 14m0-14L11 25" stroke="currentColor" stroke-width="1"/><circle cx="18" cy="18" r="4" fill="currentColor"/></svg>
       <h1>Dex Vox</h1>
     </div>
-    <button id="commandMenu" type="button" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">Commands</button>
+    <button id="commandMenu" type="button" title="Commands (⌘K or Ctrl+K)" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">Commands</button>
     <nav class="workspace-nav" aria-label="Workspaces">
       <button type="button" id="talkTab" aria-controls="talkView" aria-pressed="false">Live Talk</button>
       <button type="button" id="shelfTab" aria-controls="shelfView" aria-pressed="false" hidden>Voice Shelf</button>
@@ -102,7 +102,6 @@
         </div>
         <div id="magistratePortrait" class="magistrate-portrait" aria-hidden="true" hidden>
           <div class="magistrate-rig">
-            <img id="magistrateImage" alt="" width="1254" height="1254" decoding="async">
             <div class="magistrate-lamp"></div>
             <div class="magistrate-scan"></div>
           </div>
@@ -122,6 +121,17 @@
          </div>
         </div>
       </section>
+      <div class="conversation-setup">
+        <details id="characterPicker">
+          <summary>Character: <span id="selectedCharacter">Loading cast…</span></summary>
+          <p class="hint" id="characterHandoffHint">Choosing a different character ends the current conversation. The microphone stays off until you start again.</p>
+          <div id="characterOptions" role="group" aria-label="Choose a character" aria-describedby="characterHandoffHint"></div>
+        </details>
+        <p id="liveVoice"></p>
+        <p id="liveVoiceSource"></p>
+        <label class="headphone"><input id="liveHeadphones" type="checkbox">I’m using headphones</label>
+        <p class="hint">With headphones, speak to interrupt. On speakers, use Interrupt.</p>
+      </div>
       <div class="channel-actions" id="voiceTransport" role="region" aria-label="Conversation controls">
         <button id="liveStart" class="primary" aria-describedby="liveStatus" disabled>Start conversation</button>
         <button id="openLiveText" type="button" disabled>Chat by text</button>
@@ -134,8 +144,9 @@
         <button id="liveReplay" type="button" hidden>Replay last reply</button>
         <button id="liveInterrupt" hidden>Interrupt</button>
         <button id="liveEnd" class="danger" hidden>End conversation</button>
-        <span id="focusMicState" aria-hidden="true" hidden>Mic off</span>
+        <span id="focusMicState" hidden>Mic off</span>
       </div>
+      <p id="conversationPrivacy" class="hint">Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips.</p>
       <form id="speechReview" class="secondary" hidden>
         <label class="full">Review what Dex Vox heard
           <textarea id="speechReviewText" maxlength="700" required></textarea>
@@ -151,49 +162,15 @@
     <div class="chamber-side">
       <section class="castChoice" aria-labelledby="chamberSettings">
         <h3 id="chamberSettings">Quick Settings</h3>
-        <details id="characterPicker">
-          <summary>Character: <span id="selectedCharacter">Loading cast…</span></summary>
-          <p class="hint" id="characterHandoffHint">Choosing a different character ends the current conversation. The microphone stays off until you start again.</p>
-          <div id="characterOptions" role="group" aria-label="Choose a character" aria-describedby="characterHandoffHint"></div>
-        </details>
-        <p id="liveVoice"></p>
         <details class="privacy" id="serviceReadiness"><summary>Check local services</summary>
           <dl id="serviceResults" class="service-readout" aria-live="polite"></dl><p id="serviceLimits" class="hint" hidden></p><button type="button" id="serviceRefresh">Refresh checks</button>
-        </details><p id="liveVoiceSource"></p><p id="runtimeRequirements" class="hint" role="status"></p>
+        </details><p id="runtimeRequirements" class="hint" role="status"></p>
 
         <details class="privacy" id="modelSettings">
           <summary>Conversation model</summary>
           <div id="modelControls" class="live-settings"></div>
         </details>
-        <button id="spokenOpen" type="button" aria-haspopup="dialog">Translate spoken turn</button>
-        <p id="spokenReturnNote" class="hint" role="status"></p>
-        <details class="privacy" id="translateTextPanel">
-          <summary>Translate text</summary>
-          <p class="hint">English and Spanish, text only. The text you submit goes to the configured local model. Check the draft before using it.</p>
-          <form class="live-settings" id="translationForm" autocomplete="off" hidden>
-            <label for="translationDirection">Translation direction</label>
-            <select id="translationDirection" required>
-              <option value="">Choose a direction</option>
-              <option value="en-es">English to Spanish</option>
-              <option value="es-en">Spanish to English</option>
-            </select>
-            <label class="full" for="translationInput">Text to translate
-              <textarea id="translationInput" dir="auto" autocomplete="off" spellcheck="false" maxlength="800" rows="3" required aria-describedby="translationLimit"></textarea>
-            </label>
-            <p class="hint" id="translationLimit">Up to 400 characters.</p>
-            <div class="actions">
-              <button class="primary" id="translationSubmit" type="submit" disabled>Translate</button>
-              <button type="button" id="translationStop" hidden>Clear text</button>
-            </div>
-          </form>
-          <p class="hint" id="translationStatus" role="status"></p>
-          <label class="full" id="translationDraft" for="translationOutput" hidden>Draft translation
-            <textarea id="translationOutput" dir="auto" rows="3" readonly></textarea>
-          </label>
-        </details>
         <label class="headphone"><input id="quietDisplay" type="checkbox">Migraine mode</label>
-        <label class="headphone"><input id="liveHeadphones" type="checkbox">I’m using headphones</label>
-        <p class="hint">Headphones let you interrupt by speaking. On speakers, use the Interrupt button to avoid echo.</p>
         <details class="privacy" id="liveSettings">
           <summary>Audio, conversation and privacy settings</summary>
           <div class="live-settings">
@@ -240,7 +217,7 @@
             </details>
             <div id="liveAdvancedSettings"></div>
           </div>
-          <p class="hint">Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips. An unavailable assigned voice is never silently replaced.</p>
+          <p class="hint">Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips. Dex Vox uses the assigned voice only when it’s available.</p>
         </details>
       </section>
       <section id="callTranscript" aria-labelledby="callTranscriptHeading" hidden>
@@ -256,6 +233,35 @@
       </section>
     </div>
   </div>
+  <section class="secondary" id="liveUtilities" aria-labelledby="liveUtilitiesHeading">
+    <h3 id="liveUtilitiesHeading">Translation tools</h3>
+        <button id="spokenOpen" type="button" aria-haspopup="dialog">Translate spoken turn</button>
+        <p id="spokenReturnNote" class="hint" role="status"></p>
+        <details class="privacy" id="translateTextPanel">
+          <summary>Translate text</summary>
+          <p class="hint">English and Spanish, text only. The text you submit goes to the configured local model. Check the draft before using it.</p>
+          <form class="live-settings" id="translationForm" autocomplete="off" hidden>
+            <label for="translationDirection">Translation direction</label>
+            <select id="translationDirection" required>
+              <option value="">Choose a direction</option>
+              <option value="en-es">English to Spanish</option>
+              <option value="es-en">Spanish to English</option>
+            </select>
+            <label class="full" for="translationInput">Text to translate
+              <textarea id="translationInput" dir="auto" autocomplete="off" spellcheck="false" maxlength="800" rows="3" required aria-describedby="translationLimit"></textarea>
+            </label>
+            <p class="hint" id="translationLimit">Up to 400 characters.</p>
+            <div class="actions">
+              <button class="primary" id="translationSubmit" type="submit" disabled>Translate</button>
+              <button type="button" id="translationStop" hidden>Clear text</button>
+            </div>
+          </form>
+          <p class="hint" id="translationStatus" role="status"></p>
+          <label class="full" id="translationDraft" for="translationOutput" hidden>Draft translation
+            <textarea id="translationOutput" dir="auto" rows="3" readonly></textarea>
+          </label>
+        </details>
+  </section>
   <details class="secondary" id="directorMode">
     <summary>Director mode</summary>
     <p>Choose two or three characters. You cue one reply at a time. The microphone stays off and no transcript is saved.</p>
@@ -372,14 +378,26 @@
       <ul id="canonAdvisoryFindings" aria-label="Advisory flags for human review" hidden></ul>
     </details>
   </details>
-  <details class="secondary" id="spokenText"><summary>Type a message and hear a spoken reply</summary><p>Optional. This route uses the assigned voice. For silent text, choose Chat by text above.</p>
-    <form id="talk"><button id="newTalk" type="button">New text conversation</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send</button></form><p id="talkReply" aria-live="polite"></p></details>
+  <details class="secondary" id="spokenText"><summary>Type a message, play the reply aloud</summary><p>Optional. This route uses the assigned voice. For silent text, choose Chat by text above.</p>
+    <form id="talk"><button id="newTalk" type="button">New text conversation</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send for spoken reply</button></form><p id="talkReply" aria-live="polite"></p></details>
 </section>
 <section id="sceneView" aria-labelledby="deskHeading">
   <div class="intro"><h2 id="deskHeading" tabindex="-1">Recording Desk</h2><p>Build a scene one performance at a time. Retake a line without replacing the rest.</p></div>
-  <div class="bar deskbar"><label for="scenes">Scene <select id="scenes" disabled></select></label><button type="button" id="create" aria-controls="newScene" aria-expanded="false">New scene</button><button id="fill" class="primary" disabled>Render missing</button><button id="play" aria-describedby="time" disabled>Play scene</button><a id="export" hidden>Download WAV</a></div>
+  <div class="bar deskbar"><label for="scenes">Scene <select id="scenes" disabled></select></label><button type="button" id="create" aria-controls="newScene" aria-expanded="false">New scene</button><button id="fill" class="primary" disabled>Render missing</button><button id="stopSceneRender" type="button" hidden>Stop after current line</button><button id="play" aria-describedby="time" disabled>Play scene</button><a id="export" hidden>Download WAV</a></div>
+  <p id="sceneRenderStatus" role="status"></p>
   <form id="newScene" hidden><label>Scene title <input id="title" maxlength="90" required></label><button>Create</button></form>
   <p id="noScenes" class="hint" hidden>No saved scenes. Choose New scene or import a script to start.</p>
+  <article id="sheet" hidden><div id="head"><h3 id="sceneName" tabindex="-1"></h3><output id="time"></output><button id="addSceneLine" type="button" aria-controls="lineEntry" aria-expanded="false">Add a line</button></div><section id="interruptedRenders" class="secondary" hidden aria-labelledby="interruptedHeading">
+  <h3 id="interruptedHeading">Interrupted renders</h3><p>Completed takes are still available. Retry the exact interrupted take when ready.</p>
+  <div id="interruptedList"></div>
+  <p id="interruptedStatus" role="status"></p>
+</section><div id="sceneEmpty" hidden><p>This scene has no lines yet. Add the first line before recording or rendering.</p><button id="firstLine" type="button" aria-controls="lineEntry" aria-expanded="false">Add first line</button></div><section class="secondary" id="lineEntry" aria-label="Add a line" hidden><form id="add"><label>Character <select id="speaker"></select></label>
+  <label>Pause after (ms) <input id="gap" type="number" min="0" max="5000" value="600" required></label>
+  <label class="full">Dialogue <textarea id="text" required maxlength="700"></textarea></label><button>Add to scene</button></form><button id="closeLineEntry" type="button">Close line editor</button></section>
+<div id="lines"></div><button id="undoSceneEdit" type="button" hidden>Undo last script edit</button>
+</article>
+<section id="sceneTools" class="secondary" aria-labelledby="sceneToolsHeading">
+  <h3 id="sceneToolsHeading">Scene tools and exports</h3>
   <details id="signatureReferences" class="secondary">
     <summary>Signature references</summary>
     <p class="hint">Save a reference to an imported take you’ve listened to. It stays private and doesn’t change the assigned voice.</p>
@@ -401,7 +419,7 @@
     <div id="signatureSaved"></div>
     <audio id="signatureAudio" preload="none" hidden></audio>
   </details>
-  <article id="sheet" hidden><div id="head"><h3 id="sceneName" tabindex="-1"></h3><output id="time"></output></div><details id="sceneTiming" class="secondary">
+<details id="sceneTiming" class="secondary">
   <summary>Timeline and captions</summary>
   <p id="timingSummary" class="hint"></p>
   <svg id="timingRail" viewBox="0 0 1000 22" preserveAspectRatio="none" aria-hidden="true"></svg>
@@ -420,17 +438,14 @@
     <a id="productionZip">Download production ZIP</a>
     <p class="hint">Includes selected takes, mix, aligned speaker tracks and timing. No conversation history or voice models.</p>
   </div>
-</details><section id="interruptedRenders" class="secondary" hidden aria-labelledby="interruptedHeading">
-  <h3 id="interruptedHeading">Interrupted renders</h3><p>Completed takes are still available. Retry the exact interrupted take when ready.</p>
-  <div id="interruptedList"></div>
-  <p id="interruptedStatus" role="status"></p>
-</section><div id="sceneEmpty" hidden><p>This scene has no lines yet. Add the first line before recording or rendering.</p><button id="firstLine" type="button">Add first line</button></div><details id="sceneWording" class="secondary" hidden>
+</details><details id="sceneWording" class="secondary" hidden>
   <summary>Check scene wording</summary>
   <p>Compare selected takes with the script using local speech recognition. Listen to flagged lines yourself before approving a take. The check leaves your audio untouched.</p>
   <div class="actions"><button type="button" id="checkSceneWording">Check selected takes</button><button type="button" id="cancelSceneWording" hidden>Stop wording check</button></div>
   <p class="hint" id="sceneWordingStatus" role="status"></p>
   <ol id="sceneWordingResults"></ol>
-</details><div id="lines"></div><button id="undoSceneEdit" type="button" hidden>Undo last script edit</button></article>
+</details>
+</section>
   <details class="secondary" id="scriptImport"><summary>Import a script</summary>
   <p>Preview a version 1 JSON script before creating a new scene. This does not render audio or change existing scenes.</p>
   <label class="full">Script JSON <textarea id="scriptSource" maxlength="51000" spellcheck="false" placeholder='{"version":1,"title":"Scene title","lines":[{"speaker":"dexgpt","text":"Opening line.","gap_ms":600}]}'></textarea></label>
@@ -438,9 +453,7 @@
   <div class="bar"><button type="button" id="previewScript">Preview script</button><button type="button" id="createScript" class="primary" disabled>Create scene from preview</button></div>
   <p id="scriptMessage" role="status"></p><ol id="scriptPreview"></ol>
 </details>
-<details class="secondary" id="lineEntry" hidden><summary>Add a line</summary><form id="add"><label>Character <select id="speaker"></select></label>
-  <label>Pause after (ms) <input id="gap" type="number" min="0" max="5000" value="600" required></label>
-  <label class="full">Dialogue <textarea id="text" required maxlength="700"></textarea></label><button>Add to scene</button></form></details>
+
 </section>
 <section id="shelfView" hidden aria-labelledby="shelfHeading">
   <div class="intro"><h2 id="shelfHeading" tabindex="-1">Voice Shelf</h2><p>Audition before you cast. Only a voice you’ve made or chosen and approved by ear can be assigned.</p></div>
@@ -450,8 +463,14 @@
     <button type="button" id="firstVoice" hidden>Design a voice</button>
     <p id="voiceKeys" class="hint" hidden>Use Up and Down to move through voices. Press Enter to select.</p>
     <div id="savedVoices" class="saved-voices" role="group" aria-label="Saved voices" aria-describedby="voiceKeys"></div>
-    <form id="bindVoice"><label>Cast slot <select id="bindSpeaker"></select></label><label class="approval-check"><input type="checkbox" id="manualReview" required>I listened and approve this voice for this character.</label><button class="primary">Assign to cast</button></form>
-    <p id="voiceReadiness" class="hint" role="status"></p><p id="selectedBinding" class="hint"></p><button type="button" id="openBoundTalk" hidden>Open this character in Live Talk</button><details id="voiceTechnical" class="privacy" hidden><summary>Technical voice details</summary><p id="voiceTechnicalCopy" class="hint"></p></details><div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener">Open DexDiffusion on this Mac</a></div>
+    <div class="actions">
+      <button id="playSavedVoice" type="button" hidden>Prepare saved voice sample</button>
+      <button id="stopSavedVoice" type="button" hidden>Stop voice sample</button>
+    </div>
+    <p id="savedVoicePreviewStatus" class="hint" role="status" hidden></p>
+    <audio id="savedVoiceSample" preload="none" hidden></audio>
+    <form id="bindVoice"><label>Character <select id="bindSpeaker"></select></label><label class="approval-check"><input type="checkbox" id="manualReview" required>I listened and approve this voice for this character.</label><button id="assignVoice" class="primary">Assign voice</button></form>
+    <p id="voiceReadiness" class="hint" role="status"></p><p id="selectedBinding" class="hint"></p><button type="button" id="openBoundTalk" hidden>Open this character in Live Talk</button><details id="voiceTechnical" class="privacy" hidden><summary>Technical voice details</summary><p id="voiceTechnicalCopy" class="hint"></p></details><div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener" hidden>Open DexDiffusion on this Mac</a></div><p id="savedVoiceListenHelp" class="hint" hidden></p>
   </section>
   <details id="voiceIntegrity" class="shelf-step">
     <summary>Check the assigned voice</summary>

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Dex Vox is a local-first macOS app for character conversations and recorded scenes.">
+  <title>Dex Vox</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --background: #141519;
+      --text: #f3eee2;
+      --muted: #c0b9ab;
+      --accent: #e9c891;
+      --divider: #45444b;
+      --focus: #b8d8ef;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--background); color: var(--text); font: 1rem/1.6 system-ui, sans-serif; }
+    main, footer { max-inline-size: 46rem; margin-inline: auto; padding-inline: 1.25rem; }
+    main { padding-block: clamp(3rem, 8vw, 6rem) 2rem; }
+    h1, h2 { font-family: Georgia, serif; line-height: 1.13; letter-spacing: -.025em; }
+    h1 { margin: 0 0 .75rem; font-size: clamp(3rem, 9vw, 5.5rem); }
+    h2 { margin: 0 0 .55rem; font-size: 1.75rem; }
+    p { margin: 0; color: var(--muted); max-inline-size: 68ch; text-wrap: pretty; }
+    .intro { color: var(--text); font-size: clamp(1.125rem, 2vw, 1.375rem); }
+    nav { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; margin-block: 1.25rem 2.5rem; }
+    a { color: var(--accent); text-underline-offset: .2em; }
+    nav a { display: inline-flex; align-items: center; min-block-size: 44px; padding-inline: .125rem; }
+    a:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+    section { border-block-start: 1px solid var(--divider); padding-block: 1.5rem; }
+    li + li { margin-block-start: .65rem; }
+    ul { margin: 0; padding-inline-start: 1.25rem; }
+    footer { padding-block-end: 2rem; font-size: .875rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Dex Vox</h1>
+      <p class="intro">A local-first macOS app for character conversations and recorded scenes.</p>
+    </header>
+    <nav aria-label="Project links">
+      <a href="https://github.com/westkitty/Dex_Vox#open-the-current-dex-vox-app">Open and set up Dex Vox</a>
+      <a href="https://github.com/westkitty/Dex_Vox/blob/main/CAST-DESK.md">Recording and cast guide</a>
+      <a href="https://github.com/westkitty/Dex_Vox">View source</a>
+    </nav>
+    <section aria-labelledby="recent">
+      <h2 id="recent">Recent workspace improvements</h2>
+      <ul>
+        <li><strong>Live Talk.</strong> Check the character and headphones beside Start. See the microphone state beside End during a call.</li>
+        <li><strong>Voice Shelf.</strong> Play a sample from the exact selected saved voice before approving its assignment.</li>
+        <li><strong>Recording Desk.</strong> Save dialogue inline, add a line from the scene heading, and stop a batch after its current take.</li>
+      </ul>
+    </section>
+    <section aria-labelledby="runtime">
+      <h2 id="runtime">How Dex Vox runs</h2>
+      <p>The MacBook captures and plays audio. A paired Apple Silicon host runs the conversation model, speech recognition, and assigned voice. Open the installed Dock app to use these features.</p>
+    </section>
+  </main>
+  <footer><p><a href="https://github.com/westkitty/Dex_Vox/blob/main/VOICE-RELEASE.md">Voice release and hardware checks</a></p></footer>
+</body>
+</html>

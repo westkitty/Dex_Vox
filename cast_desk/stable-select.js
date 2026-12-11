@@ -13,12 +13,13 @@
     if(select.value!==next)select.value=next;
   }
   // Base-select uses a different closed-picker arrow/Home/End behavior in Chromium.
-  // Preserve the keyboard shortcut used by the native audio/device controls.
+  // Keep closed conversation settings consistent with a keyboard at every viewport.
   document.addEventListener("keydown",event=>{
     const select=event.target;
     if(!(select instanceof HTMLSelectElement)||select.disabled||select.multiple||select.size>1||
         !["ArrowUp","ArrowDown","Home","End"].includes(event.key)||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
-        getComputedStyle(select).appearance!=="base-select"||select.matches(":open"))return;
+        (getComputedStyle(select).appearance!=="base-select"&&!select.closest("#modelSettings,#liveSettings"))||
+        select.matches(":open"))return;
     const choices=Array.from(select.options).filter(o=>!o.disabled&&!o.hidden&&!o.closest("optgroup[disabled]"));
     const index=choices.findIndex(o=>o.index===select.selectedIndex);
     const next=Math.max(0,Math.min(choices.length-1,index+(event.key==="ArrowUp"?-1:1)));

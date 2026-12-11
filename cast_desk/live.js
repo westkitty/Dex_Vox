@@ -65,15 +65,22 @@
     emptyTranscript=$("callTranscriptEmpty"), textLog=$("callTextTranscriptLog"),
     roundtableLog=$("callRoundtableTranscript"),
     waveform=$("liveWaveform"), waveLine=$("liveWaveformLine");
-  const portrait=$("magistratePortrait"), portraitImage=$("magistrateImage");
+  const portrait=$("magistratePortrait");
   let portraitStarted=false, portraitReady=false;
   function paintPortrait(){
-    if(!portrait||!portraitImage)return;
+    if(!portrait)return;
     const selected=character==="dexgpt";
     if(selected&&!portraitStarted){
       portraitStarted=true;
-      portraitImage.addEventListener("load",()=>{portraitReady=true;paintPortrait();},{once:true});
-      portraitImage.addEventListener("error",()=>{portraitReady=false;paintPortrait();},{once:true});
+      const portraitImage=new Image(1254,1254);
+      portraitImage.id="magistrateImage";
+      portraitImage.alt="";
+      portraitImage.decoding="async";
+      portraitImage.addEventListener("load",()=>{
+        portrait.querySelector(".magistrate-rig").prepend(portraitImage);
+        portraitReady=true;
+        paintPortrait();
+      },{once:true});
       portraitImage.src="/persona/dexgpt-magistrate.png";
     }
     portrait.hidden=!(selected&&portraitReady);
@@ -165,7 +172,7 @@
     focusView.toggleAttribute("data-focus-mode",active);
     enterFocus.hidden=active;exitFocus.hidden=!active;
     $("liveIntro").hidden=active;$("focusHint").hidden=!active;
-    $("focusMicState").hidden=!active;
+    $("focusMicState").hidden=!active&&!run;
   }
   function invalidateCapture(){
     viewRevision++;
@@ -249,6 +256,7 @@
     document.querySelector(".channel").dataset.phase=phase;
     state.textContent = detail || phase;
     const mic=run?.stream?.getAudioTracks().find(track=>track.readyState==="live");
+    $("focusMicState").hidden=!run&&!focusView.hasAttribute("data-focus-mode");
     $("focusMicState").textContent=mic?(run.userMuted?"Mic muted":mic.enabled?"Mic on":"Mic paused"):"Mic off";
     mute.hidden=!run||!!run.held;
     mute.disabled=!mic||!!run?.transportDown;
@@ -268,7 +276,7 @@
     $("talkView").dataset.character=character||"";
     paintPortrait();
     transport.toggleAttribute("data-active",!!run);
-    const departingFocus=run&&document.activeElement?.closest(".castChoice");
+    const departingFocus=run&&document.activeElement?.closest(".castChoice, .conversation-setup");
     if(run)chamberMode("voice");
     else if(focusView.dataset.conversation==="voice")chamberMode(null);
     readout.hidden=!run;

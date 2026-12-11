@@ -17,15 +17,14 @@ const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
    assert(await page.locator(".channel-art").isHidden());
    assert.equal(await page.locator("#liveIdentity").textContent(),"DexGPT");
    const rig=page.locator(".magistrate-rig"), anim=()=>rig.evaluate(e=>getComputedStyle(e).animationName);
-   assert.equal(await anim(),"magistrate-hover");
-   const before=await rig.evaluate(e=>getComputedStyle(e).transform);
-   await page.waitForFunction(before=>getComputedStyle(document.querySelector(".magistrate-rig")).transform!==before,before);
-   for(const [phase,motion] of [["Listening","listen"],["Thinking","think"],["Speaking","reply"],["Mic off","hover"]]){
+   assert.equal(await anim(),"none","The idle portrait remains still while the mic is off.");
+   for(const [phase,motion] of [["Listening","listen"],["Thinking","think"],["Speaking","reply"]]){
     await page.locator(".channel").evaluate((e,v)=>e.dataset.phase=v,phase);
     assert.equal(await anim(),"magistrate-"+motion);
    }
    await page.emulateMedia({reducedMotion:"reduce"});assert.equal(await anim(),"none");
-   await page.emulateMedia({reducedMotion:"no-preference"});assert.equal(await anim(),"magistrate-hover");
+   await page.emulateMedia({reducedMotion:"no-preference"});assert.equal(await anim(),"magistrate-reply");
+   await page.locator(".channel").evaluate(e=>e.dataset.phase="Mic off");assert.equal(await anim(),"none");
    await page.locator("#liveSettings > summary").click();
    await page.getByText("Migraine mode",{exact:true}).click();
    assert(await page.locator("#magistratePortrait").isHidden());

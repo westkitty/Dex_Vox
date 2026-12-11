@@ -106,6 +106,31 @@ class ShelfTest(unittest.TestCase):
         self.assertEqual(self.s.run("stale")["status"],"failed")
         self.assertEqual(self.s.scene("the-empty-box")["lines"][1]["active"],"use-exact")
         self.assertEqual(self.fx.mutations.count("/api/voice/render"),1)
+
+    def test_saved_sample_uses_exact_profile_without_approving_or_assigning(self):
+        engine = "qwen3-tts-voice-design"
+        voice = self.x.preview_saved_voice("ready-voice", "a"*16, engine)
+        self.assertEqual(voice, {
+            "id": "ready-voice", "fingerprint": "a"*16, "engine": engine, "wav": self.fx.voice,
+        })
+        self.assertEqual(self.x.bindings(), {})
+        self.assertEqual(self.fx.mutations, ["/api/voice/render"])
+        with self.assertRaisesRegex(Problem, "saved voice changed"):
+            self.x.preview_saved_voice("ready-voice", "f"*16, engine)
+        self.assertEqual(self.fx.mutations, ["/api/voice/render"])
+
+    def test_sample_is_discarded_if_profile_changes_during_render(self):
+        def request(path, body=None, binary=False):
+            result = self.fx(path, body, binary)
+            if path == "/api/media/exact.wav/download":
+                self.fx.profiles["ready-voice"]["fingerprint"] = "f"*16
+            return result
+
+        engine = "qwen3-tts-voice-design"
+        self.x.api = request
+        with self.assertRaisesRegex(Problem, "saved voice changed"):
+            self.x.preview_saved_voice("ready-voice", "a"*16, engine)
+        self.assertEqual(self.x.bindings(), {})
     def test_projector_live_output_uses_exact_owner_reviewed_clone(self):
         from threading import Event
         from cast_desk.live import LiveBackend
