@@ -277,7 +277,7 @@ class LiveBackend:
             "options":inference_selection(inference_preset)["inference_options"],
         },stop)
 
-    def say(self, speaker, sentence, stop, pinned=None):
+    def say(self, speaker, sentence, stop, pinned=None, *, on_phase=None):
         with self.tts_lock:
             if stop.is_set():
                 return b""
@@ -285,6 +285,8 @@ class LiveBackend:
             if pinned!=bound:
                 raise Problem("The approved cast voice changed. Start a new conversation; no substitute was used.")
             if bound:
+                if on_phase is not None and self.engines.render_observed is not None:
+                    return self.engines.render_observed(speaker,sentence,bound,stop,on_phase)
                 return self.engines.render_exact(speaker,sentence,bound,stop)
             return self.studio.renderer(speaker,sentence)
 
@@ -685,7 +687,17 @@ class LiveSession:
                 if stop.is_set():return
                 line=pronunciations_for(sentence,self.settings.get("pronunciation",[]))
                 synth_started=time.monotonic()
-                wav=(self.backend.say(self.character,line,stop,pinned=self.pinned_voice)
+                def observe_phase(phase):
+                    # First observation offsets, not internal driver timestamps or acoustic proof.
+                    key={"loading-model":"first_voice_loading_observed_ms",
+                         "generating":"first_voice_generating_observed_ms",
+                         "transferring":"first_voice_transfer_observed_ms"}.get(phase) if isinstance(phase,str) else None
+                    if key and not stop.is_set():
+                        with self.cv:
+                            if self.turn==gen and not self.done and gen in self.metrics:
+                                self.metrics[gen].setdefault(key,round(1000*(time.monotonic()-synth_started)))
+                observe={"on_phase":observe_phase} if not spoken and self.pinned_voice else {}
+                wav=(self.backend.say(self.character,line,stop,pinned=self.pinned_voice,**observe)
                      if isinstance(self.backend,LiveBackend) else self.backend.say(self.character,line,stop))
                 if stop.is_set():return
                 n,audio=audio_info(wav)

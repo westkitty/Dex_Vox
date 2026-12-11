@@ -280,10 +280,10 @@ class Shelf:
             raise Problem("The assigned voice changed during rehearsal. No audio was returned.")
         return {"written": text, "spoken": spoken, "voice": profile["name"], "wav": wav}
 
-    def render(self,speaker,text,bound,stop=None):
-        return self._render_exact(text, self.validate_binding(bound), stop)
+    def render(self,speaker,text,bound,stop=None,*,on_phase=None):
+        return self._render_exact(text, self.validate_binding(bound), stop, on_phase=on_phase)
 
-    def _render_exact(self, text, p, stop=None):
+    def _render_exact(self, text, p, stop=None, *, on_phase=None):
         pid=p["id"]
         if stop is not None and stop.is_set():
             return b""
@@ -296,6 +296,7 @@ class Shelf:
             raise Problem("Render submission not confirmed. Check DexDiffusion Job Center; it was not retried.") from e
         deadline=time.monotonic()+120
         interval=.18
+        phase_rank=0
         while time.monotonic()<deadline:
             if stop is not None and stop.is_set():
                 return b""
@@ -307,8 +308,19 @@ class Shelf:
                 if (m.get("profile_id"),m.get("profile_fingerprint"),m.get("engine"))!=(pid,p["fingerprint"],p["engine"]):
                     raise Problem("Audio receipt does not match the selected voice.")
                 return b"" if stop is not None and stop.is_set() else self.read_audio(a.get("artifact_id"),a.get("sha256"))
-            if d.get("status") not in {"QUEUED","RUNNING","TRANSFERRING"}:
+            status=d.get("status")
+            if status not in {"QUEUED","RUNNING","TRANSFERRING"}:
                 break
+            if on_phase is not None and (stop is None or not stop.is_set()):
+                progress=d.get("progress")
+                phase=progress.get("phase") if isinstance(progress,dict) else None
+                stage=("transferring" if status=="TRANSFERRING" else phase if status=="RUNNING" and phase in ("loading-model","generating") else None)
+                phases=("loading-model","generating","transferring")
+                if stage in phases:
+                    rank=phases.index(stage)+1
+                    if rank>phase_rank:
+                        phase_rank=rank
+                        on_phase(stage)
             if stop is not None:
                 if stop.wait(interval):
                     return b""

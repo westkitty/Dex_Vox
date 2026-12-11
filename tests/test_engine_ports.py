@@ -56,6 +56,38 @@ class EnginePortsTest(unittest.TestCase):
         self.studio.renderer.assert_not_called()
         self.studio.shelf.render.assert_not_called()
 
+    def test_first_speech_diagnostics_only_record_known_phases_for_current_turn(self):
+        entered = Event()
+        release = Event()
+        phase_counts = []
+        def observed(speaker, spoken, pinned, stop, on_phase):
+            phase_counts.append(speaker)
+            on_phase("loading-model")
+            on_phase("PRIVATE UNKNOWN")
+            entered.set()
+            self.assertTrue(release.wait(2))
+            on_phase("generating")
+            return WAV
+        self.backend.engines = LiveEnginePorts(self.recognize, self.stream, self.render,
+                                               render_observed=observed)
+        session = LiveSession("codec", self.backend, synthetic=True, pinned_voice=BINDING)
+        self.addCleanup(session.close)
+        self.addCleanup(release.set)
+        session.submit_text("Typed turn.")
+        self.assertTrue(entered.wait(2))
+        row, = session.diagnostics()["timings"]
+        self.assertIsInstance(row["first_voice_loading_observed_ms"], int)
+        self.assertNotIn("first_voice_generating_observed_ms",row)
+        self.assertNotIn("PRIVATE", repr(row))
+        session.interrupt()
+        release.set()
+        session.future.result(timeout=2)
+        row = session.diagnostics()["timings"][0]
+        self.assertNotIn("first_voice_generating_observed_ms",row)
+        self.assertEqual(phase_counts,["codec"])
+        self.render.assert_not_called()
+        self.assertFalse(any(event["type"]=="audio" for event in session.poll(0,0)["events"]))
+
     def test_stopped_and_stale_bindings_do_not_reach_injected_engines(self):
         stop = Event()
         stop.set()

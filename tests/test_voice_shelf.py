@@ -59,6 +59,29 @@ class ShelfTest(unittest.TestCase):
         self.s=Studio(self.temp.name,test_voices=True)
         self.x=Shelf(self.s,31337,request=self.fx);self.s.shelf=self.x
     def tearDown(self):self.temp.cleanup()
+    def test_exact_render_projects_only_ordered_known_phases(self):
+        base = self.fx
+        phases = iter([
+            {"status":"RUNNING", "progress":{"phase":"PRIVATE NOT A PHASE"}},
+            {"status":"RUNNING", "progress":{"phase":[]}},
+            {"status":"RUNNING", "progress":{"phase":"loading-model"}},
+            {"status":"RUNNING", "progress":{"phase":"loading-model"}},
+            {"status":"RUNNING", "progress":{"phase":"generating"}},
+            {"status":"RUNNING", "progress":{"phase":"loading-model"}},
+            {"status":"TRANSFERRING", "progress":{"phase":"generating"}},
+        ])
+        def request(path,body=None,binary=False):
+            row = next(phases, None) if path == "/api/voice/render/job-a" else None
+            return {"job_id":"job-a", **row} if row else base(path,body,binary)
+        shelf = Shelf(self.s,31337,request=request)
+        shelf.bind("codec","ready-voice","a"*16)
+        from unittest.mock import patch
+        seen=[]
+        with patch("cast_desk.shelf.time.sleep"):
+            wav=shelf.render("codec","Fixture",shelf.binding("codec"),on_phase=seen.append)
+        self.assertEqual(wav,base.voice)
+        self.assertEqual(seen,["loading-model","generating","transferring"])
+
     def test_browser_equivalent_draft_audition_listen_approve_assign(self):
         self.assertNotIn("samples",self.x.library()[0])
         d=self.x.draft("design-op","Fixture Draft",{"accent":"dry English"})
