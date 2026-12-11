@@ -24,13 +24,15 @@ from .profiles import DEFAULT_RESPONSE_POLICY, pronunciations_for
 from .session_modes import DEFAULT_SESSION_MODE, select_session_mode, session_mode_guidance
 from .speech_segments import sentences, text_reply
 from .shelf import VoiceServiceUnavailable
-from .studio import CAST, Problem, audio_info, dialogue
+from .studio import CAST, RATE, Problem, audio_info, dialogue
 
 
 MIC_RATE = 16000
 MAX_MIC = MIC_RATE * 2 * 15
 IDLE_SECONDS = 90
 MAX_VOICE_CHUNKS = 5
+SHORT_VOICE_PHRASE_CHARS = 80
+SHORT_VOICE_PHRASE_MAX_SAMPLES = 30 * RATE
 STANDARD_INFERENCE_PRESET = "standard"
 INFERENCE_OUTPUT_TOKENS = {STANDARD_INFERENCE_PRESET: 100, "quick": 56, "extended": 160}
 LIVE_CONTEXT_TOKENS = 2048
@@ -687,6 +689,9 @@ class LiveSession:
                      if isinstance(self.backend,LiveBackend) else self.backend.say(self.character,line,stop))
                 if stop.is_set():return
                 n,audio=audio_info(wav)
+                # Reject an abnormally long take rather than playing or acknowledging a trim.
+                if len(line) <= SHORT_VOICE_PHRASE_CHARS and n > SHORT_VOICE_PHRASE_MAX_SAMPLES:
+                    raise Problem("The voice engine returned unusually long audio for a short reply. Try again or switch to text.")
                 count+=n
                 if not spoken:
                     self._stat(gen,first_buffer_ms=round(1000*(time.monotonic()-received)),

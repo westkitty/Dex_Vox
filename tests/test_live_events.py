@@ -1,4 +1,5 @@
 import json
+import time
 import unittest
 
 from cast_desk.live import LiveSession
@@ -50,6 +51,35 @@ class EventTest(unittest.TestCase):
         s.close()
         self.assertTrue(replay(s.redacted_fixture())["closed"])
         self.assertTrue(all("events" not in row for row in s.receipt()))
+
+    def test_short_turn_does_not_play_runaway_voice_and_can_recover(self):
+        class RunawayThenNormal(FixtureBackend):
+            def __init__(self):
+                self.calls = 0
+
+            def say(self, character, text, stop):
+                self.calls += 1
+                return canonical_wav(b"\x01\x02" * (1246080 if self.calls == 1 else 2400))
+
+        backend = RunawayThenNormal()
+        s = LiveSession("codec", backend, synthetic=True)
+        try:
+            first = s.submit_text("First private input")["turn"]
+            s.future.result(timeout=2)
+            poll = s.poll(0, 0)
+            self.assertEqual([e["type"] for e in poll["events"]], ["thinking", "error"])
+            self.assertIn("unusually long", poll["events"][-1]["detail"])
+            self.assertFalse(s.ack(first, 1246080)["heard"])
+
+            time.sleep(.35)  # Respect the ordinary anti-repeat gate.
+            second = s.submit_text("Second private input")["turn"]
+            s.future.result(timeout=2)
+            self.assertEqual([e["type"] for e in s.poll(poll["cursor"], 0)["events"]],
+                             ["thinking", "audio", "drained"])
+            self.assertTrue(s.ack(second, 2400)["heard"])
+            self.assertEqual(backend.calls, 2)
+        finally:
+            s.close()
 
     def test_replay_accepts_only_one_matching_ack(self):
         records=[("advance",1,0),("thinking",1,0),("audio",1,40),("drained",1,40),
