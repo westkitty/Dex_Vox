@@ -5,6 +5,7 @@ import signal
 from tempfile import TemporaryDirectory
 from threading import Event
 
+from fixture_model_broker import single_model_broker
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.live import LiveBackend
 from cast_desk.server import App, Handler
@@ -50,10 +51,7 @@ def main():
         studio=Studio(directory,renderer=refuse_audio)
         app=App(studio,model="fixture",whisper="/fixture-only")
         backend=LiveBackend(studio,"fixture","/fixture-only",engines=LiveEnginePorts(refuse_audio,reply,refuse_audio))
-        backend.ollama=lambda path,*_args,**_kwargs: (
-            {"models":[{"name":"fixture:latest","digest":"1"*64}]}
-            if path=="/api/tags" else {"capabilities":["completion"]}
-        )
+        backend.ollama = single_model_broker("fixture:latest", "1" * 64)
         app.live.backend=backend
         with studio.connect() as db:
             baseline=tuple(db.iterdump())

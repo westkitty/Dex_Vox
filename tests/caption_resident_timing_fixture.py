@@ -12,6 +12,7 @@ import sys
 import tempfile
 import wave
 
+from fixture_model_broker import single_model_broker
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.live import LiveBackend
 from cast_desk.server import App, Handler
@@ -36,10 +37,7 @@ class LabBackend(LiveBackend):
         super().__init__(studio, "timing-fixture", "/fixture-only",
                          engines=LiveEnginePorts(no_reply, no_reply, no_reply),
                          prefix_recognizer=self.preview)
-        self.ollama = lambda path, *_args, **_kwargs: (
-            {"models": [{"name": "timing-fixture:latest", "digest": "d"*64}]}
-            if path == "/api/tags" else {"capabilities": ["completion"]}
-        )
+        self.ollama = single_model_broker("timing-fixture:latest", "d" * 64)
 
     def preview(self, pcm, _path, stop):
         result = self.lab_worker.preview(pcm, stop)

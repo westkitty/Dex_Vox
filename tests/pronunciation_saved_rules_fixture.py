@@ -6,6 +6,7 @@ import signal
 import struct
 from tempfile import TemporaryDirectory
 
+from fixture_model_broker import single_model_broker
 from cast_desk.server import App, Handler
 from cast_desk.shelf import Shelf
 from cast_desk.studio import Studio, canonical_wav
@@ -45,10 +46,7 @@ def main():
         binding=studio.shelf.bindings()
         app=App(studio,model="rehearsal-fixture")
         # Possible service-readiness polling stays fixture-only.
-        app.live.backend.ollama=lambda path,*_args,**_kwargs:(
-            {"models":[{"name":"rehearsal-fixture:latest","digest":"a"*64}]}
-            if path=="/api/tags" else {"capabilities":["completion"]}
-        )
+        app.live.backend.ollama = single_model_broker("rehearsal-fixture:latest", "a" * 64)
         with studio.connect() as db:
             original=tuple(db.iterdump())
         try:

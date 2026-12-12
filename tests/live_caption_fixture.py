@@ -8,6 +8,7 @@ import struct
 import tempfile
 import wave
 
+from fixture_model_broker import single_model_broker
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.live import LiveBackend
 from cast_desk.server import App, Handler
@@ -58,10 +59,7 @@ def run():
         ports = LiveEnginePorts(lambda *_: FINAL, chat, render)
         backend = LiveBackend(studio, "fixture", "/synthetic-fixture", engines=ports,
                               prefix_recognizer=lambda pcm,*_: DRAFT if len(pcm)<125*640 else LATER_DRAFT)
-        backend.ollama = lambda path, *_args, **_kwargs: (
-            {"models": [{"name": "fixture:latest", "digest": "d" * 64}]} if path == "/api/tags"
-            else {"capabilities": ["completion"]}
-        )
+        backend.ollama = single_model_broker("fixture:latest", "d" * 64)
         app.live.backend = backend
         try:
             with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:

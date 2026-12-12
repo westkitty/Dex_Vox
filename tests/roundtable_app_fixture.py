@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import sys
 
+from fixture_model_broker import single_model_broker
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.server import App, Handler
 from cast_desk.shelf import Shelf
@@ -45,10 +46,7 @@ if __name__ == "__main__":
         app.profiles.update_settings("codec", {"prompt": "Codec fixture only."})
         app.profiles.update_settings("projector", {"prompt": "Projector fixture only."})
         app.live.backend.engines = LiveEnginePorts(hear, generate, forbid)
-        app.live.backend.ollama = lambda path, *_: (
-            {"models": [{"name": "fixture:latest", "digest": "a" * 64}]}
-            if path == "/api/tags" else {"capabilities": ["completion"]}
-        )
+        app.live.backend.ollama = single_model_broker("fixture:latest", "a" * 64)
         try:
             host.serve_forever()
         finally:

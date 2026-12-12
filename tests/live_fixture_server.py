@@ -4,6 +4,7 @@ import sys
 import tempfile
 import time
 from http.server import ThreadingHTTPServer
+from fixture_model_broker import single_model_broker
 from cast_desk.server import App, Handler
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.live import LiveBackend
@@ -70,6 +71,6 @@ with tempfile.TemporaryDirectory() as home:
                                   lambda speaker,text,*_: synth(speaker,text),
                                   recognize_hinted=recognize_hinted)
             host=LiveBackend(studio,"vocabulary-fixture","/fixture",engines=ports)
-            host.ollama=lambda path,*_: {"models":[{"name":"vocabulary-fixture:latest","digest":"1"*64}]} if path=="/api/tags" else {"capabilities":["completion"]}
+            host.ollama = single_model_broker("vocabulary-fixture:latest", "1" * 64)
             server.app.live.backend=host
         server.serve_forever()

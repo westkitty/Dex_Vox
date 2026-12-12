@@ -4,6 +4,7 @@ import json
 from tempfile import TemporaryDirectory
 import sys
 
+from fixture_model_broker import single_model_broker
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.live import LiveBackend
 from cast_desk.server import App, Handler
@@ -31,8 +32,7 @@ if __name__ == "__main__":
         studio = Studio(home)
         server.app = App(studio, model="fixture")
         backend = LiveBackend(studio, "fixture", None, engines=LiveEnginePorts(refuse_audio, respond, refuse_audio))
-        backend.ollama = lambda path, *_: ({"models": [{"name": "fixture:latest", "digest": "1"*64}]}
-                                           if path == "/api/tags" else {"capabilities": ["completion"]})
+        backend.ollama = single_model_broker("fixture:latest", "1" * 64)
         server.app.live.backend = backend
         try:
             server.serve_forever()

@@ -4,6 +4,7 @@ import json
 import signal
 from tempfile import TemporaryDirectory
 
+from fixture_model_broker import single_model_broker
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.server import App, Handler
 from cast_desk.studio import Studio
@@ -39,10 +40,7 @@ def main():
         app = App(studio, model="canon-fixture")
         backend = app.live.backend
         backend.engines = LiveEnginePorts(forbidden, fixture_advisory, forbidden)
-        backend.ollama = lambda path, *_a, **_kw: (
-            {"models": [{"name": "canon-fixture:latest", "digest": "b"*64}]}
-            if path == "/api/tags" else {"capabilities": ["completion"]}
-        )
+        backend.ollama = single_model_broker("canon-fixture:latest", "b" * 64)
         with studio.connect() as db:
             before = tuple(db.iterdump())
         try:

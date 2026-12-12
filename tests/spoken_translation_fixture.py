@@ -4,6 +4,7 @@ import sys
 from http.server import ThreadingHTTPServer
 from tempfile import TemporaryDirectory
 
+from fixture_model_broker import single_model_broker
 from cast_desk.engine_ports import LiveEnginePorts
 from cast_desk.server import App, Handler
 from cast_desk.shelf import Shelf
@@ -33,7 +34,7 @@ if __name__=="__main__":
             app.spoken_translation.recognizer=SpeechFixture()
             backend=app.live.backend
             backend.engines=LiveEnginePorts(forbid,draft,backend.engines.render_exact)
-            backend.ollama=lambda path,*_: {"models":[{"name":"fixture:latest","digest":"d"*64}]} if path=="/api/tags" else {"capabilities":["completion"]}
+            backend.ollama = single_model_broker("fixture:latest", "d" * 64)
             broker.serve_forever()
         finally:
             app.close()
