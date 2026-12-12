@@ -7,6 +7,7 @@ const assert=require("node:assert/strict");
   try{
     const p=await b.newPage({viewport:{width:390,height:844}});
     const errors=[],prepared=[],finished=[],starts=[],binds=[];
+    let refuseFirst=true;
     p.on("pageerror",e=>errors.push(e.message));
     await p.addInitScript(()=>{
       window.micRequests=0;
@@ -15,6 +16,10 @@ const assert=require("node:assert/strict");
     await p.route("**/api/live/prepare-model",async r=>{
       const model=r.request().postDataJSON().model;
       prepared.push(model);
+      if(refuseFirst){
+        refuseFirst=false;
+        return r.fulfill({status:400,json:{error:"Fixture host is still loading."}});
+      }
       const response=await r.fetch();
       assert(response.ok(),"preparation must finish successfully before text chat");
       finished.push(model);
@@ -34,6 +39,20 @@ const assert=require("node:assert/strict");
     }}));
     await p.route("**/api/shelf/tiger-bind",r=>{binds.push(r.request().postDataJSON());return r.fulfill({json:{}});});
     await p.goto(process.env.DEX_TEST_URL||"http://127.0.0.1:4316");
+    const textStart=p.getByRole("button",{name:"Chat by text",exact:true});
+    await textStart.click();
+    await p.waitForFunction(()=>document.querySelector("#textConversation")?.textContent.includes("Fixture host is still loading.")||
+      document.body.innerText.includes("Fixture host is still loading."),{},{timeout:4000});
+    assert.deepEqual(prepared,["test"],"cold default must be prepared without opening settings");
+    assert.deepEqual(starts,[],"no session may start after preparation was declined");
+    assert.equal(await p.evaluate(()=>window.micRequests),0);
+    await textStart.click();
+    await p.locator("#liveTranscriptInput").waitFor();
+    assert.deepEqual(prepared,["test","test"]);
+    assert.deepEqual(starts,[{model:"test",prepared:["test"]}]);
+    await p.getByRole("button",{name:"End text conversation",exact:true}).click();
+    await p.getByText("Text conversation closed.",{exact:true}).waitFor();
+    prepared.length=finished.length=starts.length=0;
     await p.locator("#modelSettings summary").click();
     await p.locator('#liveModel option[value="second:latest"]').waitFor({state:"attached"});
     await p.locator("#liveModel").selectOption("second:latest");

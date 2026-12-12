@@ -30,7 +30,7 @@
   let character=null, session=null, textRun=null, textStarting=false, textClosing=null, voiceStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
   const modelInfo=el("p","Choose an installed model to load it before you speak.");
   modelInfo.className="hint";modelInfo.setAttribute("role","status");modelRoot.append(modelInfo);
-  let defaultModel=null, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=null, expiryTimer;
+  let defaultModel=null, catalogKnown=false, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=null, expiryTimer;
   const MODEL_IDLE_MESSAGE="The model may be idle. Load it again, or start a conversation.";
   const stillWarm=()=>expires!==null&&Date.now()<expires.wall&&performance.now()<expires.monotonic;
   function refreshWarmStatus(){
@@ -68,7 +68,7 @@
     refreshModels.disabled=true;
     listTask=(async()=>{
       try{
-        const names=await api("live/models");
+        const names=await api("live/models",{},AbortSignal.timeout(8000));
         defaultModel=names.default;
         window.voxSelect.sync(models,[
           ["",defaultModel?"Default · "+defaultModel:"No verified default model"],
@@ -78,7 +78,9 @@
         if(!preparing&&(!prepared||prepared!==currentPick().key))modelInfo.textContent=menuLoaded
           ?"Choose a model to load it before you speak.":"No local model is configured.";
         syncModelControls();
-      }catch(error){modelInfo.textContent=error.message;}
+        catalogKnown=true;
+        return true;
+      }catch(error){modelInfo.textContent=error.message;return false;}
       finally{refreshModels.disabled=false;listTask=null;}
     })();
     return listTask;
@@ -127,9 +129,26 @@
   }
   models.onchange=presets.onchange=()=>prepare();
   modelPane.addEventListener("toggle",()=>{if(modelPane.open&&!menuLoaded)listModels();});
-  window.voxLive.waitForModel=async onWait=>{
-    if(preparing){onWait?.();await preparing;}
-    else if(prepared&&prepared===currentPick().key&&!stillWarm()){onWait?.();await prepare(false,true);}
+  // Prepare only after an explicit conversation start or model choice. Loading
+  // the page, checking services, and opening settings must stay passive.
+  window.voxLive.waitForModel=async (onWait,isCurrent=()=>true)=>{
+    if(!isCurrent())return;
+    if(!catalogKnown){
+      onWait?.();
+      const listed=await listModels();
+      if(!isCurrent())return;
+      if(!listed)throw Error("Couldn’t check the conversation model. Try starting again.");
+    }
+    const choice=currentPick();
+    if(!choice.model)return; // Let the host report its unconfigured/fixture state.
+    if(preparing||prepared!==choice.key||!stillWarm()){
+      onWait?.();
+      await prepare(false,true);
+    }
+    if(!isCurrent())return;
+    if(currentPick().key!==choice.key)throw Error("The model selection changed. Start again.");
+    if(prepared!==choice.key||!stillWarm())throw Error(modelInfo.textContent+" Try starting again.");
+    return choice.model;
   };
   const hintHolder=el("div");
   const spelling=field(hintHolder,"Use saved spellings for speech recognition","input","liveSpellingHints");
@@ -847,9 +866,10 @@
       const result=session?.session && window.voxLive.toTranscript
         ? await window.voxLive.toTranscript()
         : await (async()=>{
-          await window.voxLive.waitForModel(()=>{if(!stale())textStatus.textContent="Waiting for the selected model to load…";});
+          const model=await window.voxLive.waitForModel(
+            ()=>{textStatus.textContent="Preparing the conversation model. Mic off.";},()=>!stale());
           if(stale())return null;
-          return api("live/start",{speaker,...window.voxLive.selectedOptions(),text_only:true});
+          return api("live/start",{speaker,...window.voxLive.selectedOptions(),...(model?{model}:{}),text_only:true});
         })();
       if(!result)return;
       if(stale()){await api("live/close",{session:result.session}).catch(()=>{});return;}

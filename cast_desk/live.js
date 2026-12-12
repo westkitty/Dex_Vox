@@ -877,15 +877,17 @@
       audio = new AudioContext(); await audio.resume();
       if (outputId && outputSupported()) await audio.setSinkId(outputId);
       if (revision !== viewRevision) throw Error("Start canceled.");
-      await window.voxLive.waitForModel?.(()=>show("Connecting","Waiting for the selected model. Mic off."));
-      if (revision !== viewRevision || chosen !== character || $("talkView").hidden) throw Error("Character or view changed. Start again.");
+      const stillOpening=()=>revision===viewRevision&&chosen===character&&!$("talkView").hidden;
+      const model=await window.voxLive.waitForModel?.(
+        ()=>show("Connecting","Preparing the conversation model. Mic off."),stillOpening);
+      if (!stillOpening()) throw Error("Character or view changed. Start again.");
       const settings = window.voxLive.selectedOptions?.() || {};
       const preview=captionAvailable&&captionCheck.checked;
       const vocabulary=window.voxLive.requestVocabulary?.()===true;
       if(preview&&(settings.no_history!==true||vocabulary||settings.recap_id)){
         throw Error("Live captions require no history and spelling hints off.");
       }
-      const live = await action("start", {...settings,speaker:chosen,text_only:false,asr_vocabulary:vocabulary,
+      const live = await action("start", {...settings,...(model?{model}:{}),speaker:chosen,text_only:false,asr_vocabulary:vocabulary,
         ...(preview?{caption_preview:true}:{})});
       token=live.session;
       if(preview&&live.caption_preview!==true)throw Error("This service could not enable live captions.");
