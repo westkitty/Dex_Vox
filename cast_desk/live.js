@@ -878,9 +878,13 @@
       if (outputId && outputSupported()) await audio.setSinkId(outputId);
       if (revision !== viewRevision) throw Error("Start canceled.");
       const stillOpening=()=>revision===viewRevision&&chosen===character&&!$("talkView").hidden;
-      const model=await window.voxLive.waitForModel?.(
-        ()=>show("Connecting","Preparing the conversation model. Mic off."),stillOpening);
+      let showedPreparation=false;
+      const model=await window.voxLive.waitForModel?.(()=>{
+        showedPreparation=true;
+        show("Connecting","Preparing the conversation model. Mic off.");
+      },stillOpening);
       if (!stillOpening()) throw Error("Character or view changed. Start again.");
+      if(showedPreparation)show("Connecting","Opening a local conversation…");
       const settings = window.voxLive.selectedOptions?.() || {};
       const preview=captionAvailable&&captionCheck.checked;
       const vocabulary=window.voxLive.requestVocabulary?.()===true;

@@ -861,7 +861,8 @@
     const pane=byId("talkView");
     const revision=window.voxLive.handoffRevision();
     const stale=()=>speaker!==character||pane.hidden||revision!==window.voxLive.handoffRevision();
-    textStarting=true;paintActivation();syncModelControls();textActivity();textStatus.textContent="Opening local text chat…";
+    const openingText="Opening local text chat…";
+    textStarting=true;paintActivation();syncModelControls();textActivity();textStatus.textContent=openingText;
     try{
       const result=session?.session && window.voxLive.toTranscript
         ? await window.voxLive.toTranscript()
@@ -869,6 +870,7 @@
           const model=await window.voxLive.waitForModel(
             ()=>{textStatus.textContent="Preparing the conversation model. Mic off.";},()=>!stale());
           if(stale())return null;
+          if(textStatus.textContent!==openingText)textStatus.textContent=openingText;
           return api("live/start",{speaker,...window.voxLive.selectedOptions(),...(model?{model}:{}),text_only:true});
         })();
       if(!result)return;

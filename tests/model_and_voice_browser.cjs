@@ -26,6 +26,8 @@ const assert=require("node:assert/strict");
       await r.fulfill({response});
     });
     await p.route("**/api/live/start",async r=>{
+      assert.equal(await p.getByText("Opening local text chat…",{exact:true}).count(),1,
+        "announce the host opening phase after preparing the model");
       starts.push({model:r.request().postDataJSON().model,prepared:[...finished]});
       await r.continue();
     });
