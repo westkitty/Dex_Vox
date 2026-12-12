@@ -28,8 +28,10 @@ async function measure(browser, fixture) {
     });
     const page = await context.newPage();
     page.setDefaultTimeout(13000);
-    const errors = [], events = [], rejected = [];
+    const errors = [], events = [], rejected = [], captionResponses = [];
     page.on("response", response => {
+      if (new URL(response.url()).pathname.startsWith("/api/live/caption"))
+        captionResponses.push([new URL(response.url()).pathname,response.status()]);
       if (response.status() >= 400) rejected.push([new URL(response.url()).pathname,response.status()]);
     });
     page.on("pageerror", err => errors.push(err.name));
@@ -39,7 +41,7 @@ async function measure(browser, fixture) {
     await page.addInitScript(() => {
       const proof = window.fixtureTiming = {
         onset:null, lastVoiced:null, firstDraft:null, firstDraftPaint:null, utterance:null, review:null,
-        frameCount:0, draftChars:0, finalChars:0, streams:[],
+        frameCount:0, draftChars:0, finalChars:0, streams:[], firstDraftMutation:null,
       };
       const capture = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia = async (...args) => {
@@ -83,6 +85,8 @@ async function measure(browser, fixture) {
       window.addEventListener("DOMContentLoaded", () => {
         const draft = document.querySelector("#liveCaptionDraft");
         const draftText = document.querySelector("#liveCaptionText");
+        const transport = document.querySelector("#voiceTransport");
+        const waveform = document.querySelector("#liveWaveform");
         const review = document.querySelector("#speechReview");
         const reviewText = document.querySelector("#speechReviewText");
         const visible = element => {
@@ -94,7 +98,14 @@ async function measure(browser, fixture) {
           return element.contains(first);
         };
         new MutationObserver(() => {
-          if (proof.firstDraft !== null || !visible(draft) || !draftText.textContent.trim()) return;
+          if (!draftText.textContent.trim()) return;
+          if (proof.firstDraftMutation === null) {
+            const {x,y,width,height} = draft.getBoundingClientRect();
+            const hit = document.elementFromPoint(Math.min(innerWidth-1,x+width/2), Math.min(innerHeight-1,y+height/2));
+            proof.firstDraftMutation = {at:performance.now(), x,y,width,height, hidden:draft.hidden,
+              viewport:[innerWidth,innerHeight], barTop:transport.getBoundingClientRect().top, waveBottom:waveform.getBoundingClientRect().bottom, scrollY, target:hit?.id || hit?.tagName || null, visible:visible(draft)};
+          }
+          if (proof.firstDraft !== null || !visible(draft)) return;
           proof.draftChars = draftText.textContent.trim().length;
           proof.firstDraft = performance.now();
           requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -131,8 +142,16 @@ async function measure(browser, fixture) {
       const {streams,...values} = fixtureTiming;
       return values;
     });
+    const stats = await page.evaluate(async () => {
+      const response = await fetch("/fixture-metrics");
+      if (!response.ok) throw Error("Missing resident metrics.");
+      return response.json();
+    });
     for (const key of ["onset","firstDraft","firstDraftPaint","lastVoiced","utterance","review"])
-      assert(Number.isFinite(clocks[key]), "missing browser clock: " + key);
+      assert(Number.isFinite(clocks[key]), "missing browser clock: " + key + " " + JSON.stringify({clocks,stats,captionResponses,rejected}));
+    assert(clocks.firstDraftMutation.y + clocks.firstDraftMutation.height <= clocks.firstDraftMutation.barTop &&
+      clocks.firstDraftMutation.waveBottom <= clocks.firstDraftMutation.barTop,
+      "fixed phone controls must not obscure the caption or waveform");
     assert(clocks.firstDraft > clocks.onset, "partial must follow AudioWorklet onset");
     assert(clocks.firstDraftPaint >= clocks.firstDraft && clocks.firstDraftPaint < clocks.lastVoiced,
       "partial must have a render opportunity before the final voiced frame");
@@ -143,11 +162,6 @@ async function measure(browser, fixture) {
     assert.equal(events.some(event => ["/api/live/confirm-review","/api/live/heard","/api/live/text"].includes(event)), false);
     assert.deepEqual(errors, []);
 
-    const stats = await page.evaluate(async () => {
-      const response = await fetch("/fixture-metrics");
-      if (!response.ok) throw Error("Missing resident metrics.");
-      return response.json();
-    });
     assert(stats.prepare_ms > 0 && stats.prefix.length > 0 && stats.final.length === 1);
     assert.equal(stats.prefix[0].input_ms, 1500);
     assert(stats.final[0].input_ms > stats.prefix[0].input_ms, "fresh final must see more than the pending prefix");
