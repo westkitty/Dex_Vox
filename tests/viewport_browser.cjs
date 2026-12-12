@@ -157,9 +157,11 @@ async function chamberLayout(page,width){
           right:stage.right<=script.left,
           below:script.top>=stage.bottom,
           stopFits:stop.left>=stage.left&&stop.right<=stage.right,
+          boxes:{stage:stage.toJSON(),title:title.toJSON(),mark:mark.toJSON(),wave:wave.toJSON(),stop:stop.toJSON()},
         };
       });
-      assert(geometry.centered&&geometry.high&&geometry.waveformUnderName&&geometry.stopFits);
+      assert(geometry.centered&&geometry.high&&geometry.waveformUnderName&&geometry.stopFits,
+        JSON.stringify({width,...geometry}));
       assert(width>768?geometry.right:geometry.below,"Dialogue follows the stage visually.");
       if(process.env.EVIDENCE_DIR)await page.screenshot({path:process.env.EVIDENCE_DIR+"/active-"+width+".png",fullPage:true});
       await page.evaluate(()=>{
