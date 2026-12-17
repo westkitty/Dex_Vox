@@ -34,7 +34,11 @@ function play(src,label,startAt=0,owner=null){
 }
 async function loadScenes(sid){
   const data=await request("/api/scenes");
-  window.voxSelect.sync($("#scenes"),data.map(s=>[s.id,s.title]),{fallback:data[0]?.id||""});
+  const seen=new Map();
+  // Same-titled scenes get an order number (oldest first) so the list never shows two identical names.
+  const labels=data.map(s=>{const k=s.title.toLocaleLowerCase(),n=(seen.get(k)||0)+1;seen.set(k,n);const lines=Number.isInteger(s.line_count)?" · "+s.line_count+(s.line_count===1?" line":" lines"):"";
+    return [s.id,data.filter(o=>o.title.toLocaleLowerCase()===k).length>1?s.title+" ("+n+")"+lines:s.title];});
+  window.voxSelect.sync($("#scenes"),labels,{fallback:data[0]?.id||""});
   const haveScenes=data.length>0;
   $("#noScenes").hidden=haveScenes;
   $("#scenes").disabled=!haveScenes;
@@ -265,12 +269,12 @@ function line(l){
   const selected=l.takes.find(t=>t.id===l.active&&t.playable);
   const measurement=selected?takeCheck(selected,current.id):null;
   const wording=selected?checkWording(l,selected,current.id,current.edit_revision):null;
-  const info=node("p",sec(l.start_sample)+" start · "+(selected?sec(selected.n)+" · "+selected.source+" · SHA "+selected.sha.slice(0,12):(l.active?"This take cannot play. Import a WAV or render a replacement with an approved voice.":"No take yet. Import a WAV or render with an approved voice.")));
+  const info=node("p",sec(l.start_sample)+" start · "+(selected?sec(selected.n)+" · "+selected.source+" · ID "+selected.sha.slice(0,12):(l.active?"This take cannot play. Import a WAV or render a replacement with an approved voice.":"No take yet. Import a WAV or render with an approved voice.")));
   info.className="line-meta";wrap.append(input,info);
   const row=node("div");row.className="actions";wrap.append(row);
-  const lineStatus=node("p");lineStatus.className="hint line-draft";
+  const lineStatus=node("p");lineStatus.className="hint line-draft line-status";
   lineStatus.setAttribute("role","status");row.after(lineStatus);
-  function button(label,fn){const b=node("button",label);b.onclick=()=>fn().catch(err);row.append(b);return b;}
+  function button(label,fn){const b=node("button",label);b.setAttribute("aria-label",label+" · line "+(l.ord+1));b.onclick=()=>fn().catch(err);row.append(b);return b;}
   let signal;
   const rerender=button(l.active?"Rerender this line":"Render line",async()=>{
     if(busy)return;
@@ -279,11 +283,16 @@ function line(l){
       return;
     }
     const submitted=input.value;
+    const hadFocus=document.activeElement===rerender;
     busy=true;signal={cancelled:false};rerender.disabled=true;cancel.hidden=false;cancel.disabled=false;
+    if(hadFocus)cancel.focus();
     lineStatus.textContent="Rendering line "+(l.ord+1)+" locally…";
-    try{await render(l,submitted,signal);if(!signal.cancelled){const status=await request("/api/scene/"+current.id);const saved=status.lines.find(row=>row.id===l.id);if(saved?.text===submitted.trim())acceptDraft(key,"text",submitted,saved.text,input.isConnected?input.value:undefined);}notice(signal.cancelled?"Render cancelled.":"Take ready. Other takes kept.");await show();}
+    try{await render(l,submitted,signal);if(!signal.cancelled){const status=await request("/api/scene/"+current.id);const saved=status.lines.find(row=>row.id===l.id);if(saved?.text===submitted.trim())acceptDraft(key,"text",submitted,saved.text,input.isConnected?input.value:undefined);}const done=signal.cancelled?"Render cancelled. Earlier takes are unchanged.":"Take ready for line "+(l.ord+1)+". Other takes kept.";notice(done);await show();
+      const next=[...document.querySelectorAll("#lines section")].find(el=>el.dataset.lineId===l.id);
+      if(next){next.querySelector(".line-status").textContent=done;(next.querySelector('[aria-label^="Play take"]')||next.querySelector("button"))?.focus();}}
     catch(error){lineStatus.textContent=error.message+" The dialogue is still here.";}
-    finally{busy=false;rerender.disabled=false;cancel.hidden=true;}
+    finally{busy=false;rerender.disabled=false;cancel.hidden=true;
+      if(rerender.isConnected&&[document.body,cancel].includes(document.activeElement))rerender.focus();}
   });
   const cancel=button("Cancel",async()=>{signal.cancelled=true;cancel.disabled=true;});cancel.hidden=true;
   if(selected)button("Play take",()=>play("/audio/"+l.active,"Line "+(l.ord+1)));
@@ -319,12 +328,13 @@ function line(l){
     finally{file.value="";busy=false;}};
   const edits=node("details");edits.className="secondary script-edit";edits.append(node("summary","Edit script"));
   const actions=node("div");actions.className="actions";
-  const pauseLabel=node("label","Pause after line (ms) ");
+  const pauseLabel=node("label","Pause after line "+(l.ord+1)+" (ms) ");
   const pause=node("input");pause.type="number";pause.min="0";pause.max="5000";pause.step="1";pause.required=true;pause.value=draft?.gap?.value??l.gap;
   pauseLabel.append(pause);edits.append(pauseLabel,actions);
   const message=node("p");message.className="hint";message.setAttribute("role","status");
-  const discard=node("button","Discard draft");discard.type="button";
-  const keep=node("button","Keep my draft");keep.type="button";
+  const lineName=" · line "+(l.ord+1);
+  const discard=node("button","Discard draft");discard.type="button";discard.setAttribute("aria-label","Discard draft"+lineName);
+  const keep=node("button","Keep my draft");keep.type="button";keep.setAttribute("aria-label","Keep my draft"+lineName);
   const draftActions=node("div");draftActions.className="actions";
   message.classList.add("line-draft");
   input.after(message,draftActions);
@@ -346,7 +356,7 @@ function line(l){
     syncDraft();save.focus();
   };
   function editButton(label,action,disabled=false){
-    const b=node("button",label);b.type="button";b.disabled=disabled;
+    const b=node("button",label);b.type="button";b.disabled=disabled;b.setAttribute("aria-label",label+lineName);
     b.onclick=()=>{
       if(action!=="revise")return editLine(action,l).catch(err);
       if(!pause.validity.valid||!Number.isInteger(pause.valueAsNumber)){
@@ -358,7 +368,9 @@ function line(l){
     actions.append(b);return b;
   }
   const save=editButton("Save dialogue and pause","revise");
-  draftActions.append(save,discard,keep);
+  const saveNote=node("p","Saving changed words keeps every earlier take. Render or import again so the take matches the new words.");
+  saveNote.className="hint";saveNote.id="saveNote-"+l.id;save.setAttribute("aria-describedby",saveNote.id);
+  draftActions.append(save,discard,keep);if(l.active)draftActions.after(saveNote);else save.removeAttribute("aria-describedby");
   editButton("Move earlier","up",l.ord===0);
   editButton("Move later","down",l.ord===current.lines.length-1);
   editButton("Duplicate script only","duplicate",current.lines.length>=24);
@@ -708,7 +720,8 @@ $("#fill").onclick=async()=>{
   }
 };
 $("#play").onclick=()=>play("/mix/"+current.id+"?rev="+current.timing.revision,current.title).catch(err);
-function tab(talk){resetSceneWording();clearTakeWordingChecks();window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk){window.voxLive.away();stopLegacyCapture();}$("#shelfView").hidden=true;$("#shelfTab").setAttribute("aria-pressed","false");$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;$("#talkTab").setAttribute("aria-pressed",talk);$("#sceneTab").setAttribute("aria-pressed",!talk);notice("");}
+function tab(talk){resetSceneWording();clearTakeWordingChecks();window.dispatchEvent(new Event("vox:shelf-leave"));if(!talk){window.voxLive.away();stopLegacyCapture();}$("#shelfView").hidden=true;$("#talkView").hidden=!talk;$("#sceneView").hidden=talk;currentWorkspace(talk?"#talkTab":"#sceneTab");notice("");}
+function currentWorkspace(id){for(const b of document.querySelectorAll(".workspace-nav button"))b.removeAttribute("aria-current");$(id).setAttribute("aria-current","page");}
 function focusWorkspace(){
   const section=$("#workspace > section:not([hidden])");
   const heading=section?.querySelector("h2")||$("#workspace");
@@ -817,10 +830,10 @@ window.addEventListener("pagehide",stopLegacyCapture);
   if(r.shelf_url){$("#shelfDirect").href=r.shelf_url;$("#shelfDirect").hidden=false;}
   for(const c of cast){option($("#bindSpeaker"),c.id,c.name);option($("#speaker"),c.id,c.name);const button=node("button",c.name);button.type="button";button.dataset.speaker=c.id;
     button.onclick=()=>chooseCharacter(c.id,true);$("#characterOptions").append(button);}
-  if(!r.talk_enabled){$("#talk").querySelector("button:not([type])").disabled=true;$("#talkReply").textContent="Not configured: start with --ollama-model to add local replies.";}
+  if(!r.talk_enabled){$("#talk").querySelector("button:not([type])").disabled=true;$("#talkReply").textContent="Spoken replies need a local reply model, which isn’t set up on this computer.";}
   const {model_configured,whisper_configured}=r.live_requirements||{};
-  $("#runtimeRequirements").textContent=r.live_enabled?"":!model_configured&&!whisper_configured?"Live Talk is not connected to Ollama or Whisper. Voice Shelf and Recording Desk remain available.":!model_configured?"Live Talk is missing its Ollama connection.":"Live Talk is missing its Whisper connection.";
-  $("#scriptCast").textContent="Cast IDs: "+cast.map(c=>c.id).join(", ")+". Pauses are whole milliseconds, up to 5000.";
+  $("#runtimeRequirements").textContent=r.live_enabled?"":!model_configured&&!whisper_configured?"Live Talk needs a local reply model and speech recognition, and neither is set up. Voice Shelf and Recording Desk still work.":!model_configured?"Live Talk can’t reach its local reply model (Ollama).":"Live Talk can’t reach its speech recognition (Whisper).";
+  $("#scriptCast").textContent="Character names to use in the script: "+cast.map(c=>c.id).join(", ")+". Pauses are in milliseconds, up to 5000 (5 seconds).";
   $("#bindSpeaker").value="dexgpt";
   $("#speaker").value="dexgpt";
   shelfEnabled=r.shelf_enabled;
@@ -835,7 +848,7 @@ let bindings={}, shelfProfiles=[], activeRound=null, shelfCheck=0, savedVoice=""
 let auditionRevision=0;
 const sample=$("#savedVoiceSample"), sampleButton=$("#playSavedVoice");
 const sampleStop=$("#stopSavedVoice"), sampleStatus=$("#savedVoicePreviewStatus");
-let sampleUrl=null;
+let sampleUrl=null, sampleKey="";
 function resetAuditionPlayback(){
   auditionRevision++;
   window.dispatchEvent(new Event("vox:audition-close"));
@@ -847,6 +860,7 @@ function resetAuditionPlayback(){
     URL.revokeObjectURL(sampleUrl);
     sampleUrl=null;
   }
+  sampleKey="";
   sampleStop.hidden=true;
   sampleStatus.hidden=true;
   sampleStatus.textContent="";
@@ -858,6 +872,14 @@ window.addEventListener("vox:shelf-leave",resetAuditionPlayback);
 window.addEventListener("pagehide",resetAuditionPlayback);
 const shelf=(action,args={})=>request("/api/shelf/"+action,args,AbortSignal.timeout(12000));
 const getVoice=()=>shelfProfiles.find(p=>p.id===savedVoice);
+// Listening approval is enabled only after this exact voice was heard here or the user says they heard it in DexDiffusion.
+const heardVoices=new Set(), voiceKey=p=>p?p.id+"|"+(p.fingerprint||""):"";
+// Same-named voices get a short, stable fingerprint tail wherever the voice is named.
+function voiceLabel(p){
+  if(!p)return "";
+  const twins=shelfProfiles.filter(v=>v.name.localeCompare(p.name,undefined,{sensitivity:"base"})===0).length>1;
+  return twins?p.name+" · "+((p.fingerprint||p.id||"").slice(-4)):p.name;
+}
 const canPreview=profile=>profile?.ready&&profile.approval==="approved";
 sampleButton.onclick=async()=>{
   const profile=getVoice(), revision=auditionRevision;
@@ -870,11 +892,11 @@ sampleButton.onclick=async()=>{
       await sample.play();
       if(current()){
         sampleStop.hidden=false;
-        sampleStatus.textContent="Playing "+profile.name+". Listening approval is your choice.";
+        sampleStatus.textContent="Playing "+voiceLabel(profile)+". Listening approval is your choice.";
       }
       return;
     }
-    sampleStatus.textContent="Preparing a sample for "+profile.name+"…";
+    sampleStatus.textContent="Preparing a sample for "+voiceLabel(profile)+"…";
     const result=await request("/api/shelf/preview",{
       profile_id:profile.id,fingerprint:profile.fingerprint,engine:profile.engine
     },AbortSignal.timeout(150000));
@@ -883,13 +905,17 @@ sampleButton.onclick=async()=>{
       throw Error("The sample didn’t match the selected voice. Refresh saved voices before trying again.");
     const bytes=Uint8Array.from(atob(result.wav),character=>character.charCodeAt(0));
     sampleUrl=URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}));
-    sample.src=sampleUrl;
-    sampleButton.textContent="Play sample for "+profile.name;
+    sample.src=sampleUrl;sampleKey=voiceKey(profile);
+    sampleButton.textContent="Play sample for "+voiceLabel(profile);
     sampleStatus.textContent="Sample ready. Play it before confirming listening approval.";
   }catch(error){
     if(current())sampleStatus.textContent=error.message+" You can also listen in DexDiffusion.";
   }finally{
-    if(current())sampleButton.disabled=false;
+    if(current()){
+      const lost=document.activeElement===document.body;
+      sampleButton.disabled=false;
+      if(lost)sampleButton.focus({preventScroll:true});
+    }
   }
 };
 sampleStop.onclick=()=>{
@@ -897,6 +923,15 @@ sampleStop.onclick=()=>{
   sampleButton.focus();
   sampleStatus.textContent="Voice sample stopped.";
 };
+// "Heard" means the sample played through to its end, not just a play request.
+function markHeard(){
+  const p=getVoice();
+  if(!sampleKey||voiceKey(p)!==sampleKey||heardVoices.has(sampleKey))return;
+  if(!sample.ended)return;
+  heardVoices.add(sampleKey);
+  updateListeningGate();paintVoiceNotes();
+}
+sample.addEventListener("ended",markHeard);
 sample.addEventListener("ended",()=>{
   sampleStop.hidden=true;
   sampleStatus.textContent="Sample ended. Confirm listening approval if this is the voice you want.";
@@ -905,13 +940,32 @@ function canAssign(p,slot){
   if(!p?.ready||slot==="tiger"&&p.approval!=="approved")return false;
   return !Object.entries(bindings).some(([speaker,b])=>speaker!==slot&&b.profile===p.id&&(slot==="tiger"||speaker==="tiger"));
 }
-const manualVoiceReview=$("#manualReview");
+const manualVoiceReview=$("#manualReview"), listenedElsewhere=$("#listenedElsewhere");
+function updateListeningGate(){
+  const p=getVoice(), heard=heardVoices.has(voiceKey(p))||listenedElsewhere.checked;
+  manualVoiceReview.disabled=!p||!heard;
+  if(!heard)manualVoiceReview.checked=false;
+  $("#listeningGate").textContent=!p?"":heard
+    ?"You heard "+voiceLabel(p)+". Approve it only if it’s the voice you want."
+    :canPreview(p)?"Play the sample of "+voiceLabel(p)+", or confirm you heard it in DexDiffusion, to enable approval."
+    :"Listen to "+voiceLabel(p)+" in DexDiffusion, then confirm that here to enable approval.";
+  manualVoiceReview.onchange();
+}
+listenedElsewhere.onchange=updateListeningGate;
 manualVoiceReview.onchange=()=>{
   $("#assignVoice").disabled=assigningVoice||!manualVoiceReview.checked||
     !canAssign(getVoice(),$("#bindSpeaker").value);
 };
+// Row notes carry recognition cues: which voice is selected and which ones you've already heard this session.
+function voiceRowNote(b){
+  const p=shelfProfiles.find(v=>v.id===b.dataset.voice);
+  return [b.dataset.voice===savedVoice&&"Selected",p&&heardVoices.has(voiceKey(p))&&"Heard",b.dataset.note].filter(Boolean).join(" · ");
+}
+function paintVoiceNotes(){
+  for(const b of savedVoiceList.children){const small=b.querySelector("small");if(small)small.textContent=voiceRowNote(b);}
+}
 function voiceStatus(){
-  manualVoiceReview.checked=false;
+  manualVoiceReview.checked=false;listenedElsewhere.checked=false;
   const p=getVoice(),slot=$("#bindSpeaker").value,bound=bindings[slot];
   const canAudition=p?.type==="designed"&&p.approval==="draft"&&!p.locked;
   const eligible=canAssign(p,slot);
@@ -923,7 +977,7 @@ function voiceStatus(){
   listenHelp.hidden=!eligible;
   listenHelp.textContent=eligible
     ?(canPreview(p)?"You can also listen to “":"In DexDiffusion, listen to “")+
-      p.name+(canPreview(p)?"” in DexDiffusion.":"”, then return to approve the assignment.")
+      voiceLabel(p)+(canPreview(p)?"” in DexDiffusion.":"”, then return to approve the assignment.")
     :"";
   $("#auditionStep").hidden=!canAudition;
   $("#voiceTechnical").hidden=!p;
@@ -932,14 +986,16 @@ function voiceStatus(){
   const profile=shelfProfiles.find(v=>v.id===bound?.profile);
   const available=profile?.ready&&profile.engine===bound.engine&&profile.fingerprint===bound.fingerprint;
   $("#openBoundTalk").hidden=!available;
-  $("#selectedBinding").textContent=bound?"Current voice: "+(profile?.name||"Unavailable saved voice")+(available?"":" · unavailable")
+  $("#selectedBinding").textContent=bound?"Current voice: "+(profile?voiceLabel(profile):"Unavailable saved voice")+(available?"":" · unavailable")
       :"No assigned voice for this character.";
   $("#voiceReadiness").textContent=!p?(shelfLoaded&&!shelfProfiles.length?"Audition and approve a voice before assigning it.":"Choose a saved voice by name.")
-      :eligible?p.name+" · Listen and confirm before assigning."
+      :eligible?voiceLabel(p)+" · Listen and confirm before assigning."
       :slot==="tiger"&&p.approval!=="approved"?"Tiger needs an approved voice, not a draft."
       :canAudition?"Audition and approve this draft before assigning."
       :p.ready?"This voice is reserved for another character.":"This voice is not ready to use.";
   resetAuditionPlayback();$("#candidates").replaceChildren();$("#checkRound").hidden=true;activeRound=null;
+  $("#listenedElsewhereRow").hidden=!eligible;
+  updateListeningGate();
 }
 const normalizedName=value=>value.normalize("NFKD").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 function recommendedTiger(p){
@@ -969,7 +1025,7 @@ function applyVoiceFilter(selection=savedVoice){
   const slot=$("#bindSpeaker").value, list=$("#savedVoices");
   const profiles=shelfProfiles.filter(p=>[p.name,p.id,p.engine,p.fingerprint,p.approval,p.ready?"ready":"unavailable"].some(value=>normalizedName(String(value||"")).replaceAll(" ","").includes(query)));
   const priority=p=>p.id===bindings[slot]?.profile?0:slot==="tiger"&&recommendedTiger(p)?1:canAssign(p,slot)?2:3;
-  profiles.sort((a,b)=>priority(a)-priority(b)||a.name.localeCompare(b.name));
+  profiles.sort((a,b)=>priority(a)-priority(b)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
   savedVoice=profiles.some(v=>v.id===selection)?selection:"";
   const focused=list.contains(document.activeElement)?document.activeElement.dataset.voice:null;
   list.replaceChildren();
@@ -979,12 +1035,14 @@ function applyVoiceFilter(selection=savedVoice){
       :p.approval==="draft"?"Draft":p.ready?"Not assignable":"Unavailable";
     const b=node("button");b.type="button";b.dataset.voice=p.id;b.tabIndex=-1;
     b.setAttribute("aria-pressed",String(p.id===savedVoice));
-    b.append(node("span",p.name),node("small",note));
+    b.dataset.note=note;
+    b.append(node("span",voiceLabel(p)),node("small",voiceRowNote(b)));
     b.addEventListener("focus",()=>focusableVoice(b));
     b.onclick=()=>{
       if(savedVoice===p.id)return;
       savedVoice=p.id;
       for(const other of list.children)other.setAttribute("aria-pressed",String(other===b));
+      paintVoiceNotes();
       voiceStatus();
     };
     list.append(b);
@@ -1037,7 +1095,7 @@ function openShelf(speaker){
   if(speaker)$("#bindSpeaker").value=speaker;
   $("#voiceSearch").value="";
   $("#manualReview").checked=false;
-  $("#sceneTab").setAttribute("aria-pressed","false");$("#shelfTab").setAttribute("aria-pressed","true");
+  currentWorkspace("#shelfTab");
   focusWorkspace();
   savedVoice="";shelfProfiles=[];bindings={};applyVoiceFilter();
   $("#voiceFilterCount").textContent="Loading saved voices…";
@@ -1105,7 +1163,7 @@ $("#bindVoice").onsubmit=async e=>{
   assigningVoice=true;
   const submit=$("#assignVoice");
   submit.disabled=true;
-  $("#voiceReadiness").textContent="Assigning "+p.name+"…";
+  $("#voiceReadiness").textContent="Assigning "+voiceLabel(p)+"…";
   let saved=false, feedback="";
   try{
     const result=await shelf(speaker==="tiger"?"tiger-bind":"bind",
@@ -1114,18 +1172,18 @@ $("#bindVoice").onsubmit=async e=>{
       throw Error("The server did not confirm this exact voice. Refresh the shelf before retrying.");
     saved=true;
     const status=await request("/api/live/voice-readiness",{speaker},AbortSignal.timeout(14000));
-    if(status.state!=="ready"||status.name!==p.name)
-      throw Error("Assignment was saved, but Live Talk could not verify the voice. Check the assigned voice before starting.");
+    if(status.state!=="ready"||status.id!==p.id||status.engine!==p.engine||status.fingerprint!==p.fingerprint)
+      throw Error("Assignment was saved, but Live Talk could not confirm this exact voice. Check the assigned voice before starting.");
     if(!$("#shelfView").hidden){
       const slot=$("#bindSpeaker").value;
       if(shelfReturn===speaker&&selectedSpeaker===speaker&&slot===speaker&&savedVoice===p.id){
         $("#talkTab").click();
       }else await refreshShelf(savedVoice);
     }
-    feedback=p.name+" assigned to "+(cast.find(c=>c.id===speaker)?.name||"the cast")+".";
+    feedback=voiceLabel(p)+" assigned to "+(cast.find(c=>c.id===speaker)?.name||"the cast")+". Live Talk confirmed this exact voice.";
     if($("#shelfView").hidden)notice(feedback);
   }catch(error){
-    feedback=error.message;
+    feedback=error.message+" Listening approval was cleared; tick it again before retrying.";
     if(saved&&!$("#shelfView").hidden){
       await refreshShelf(savedVoice).catch(()=>{
         feedback+=" Refresh saved voices to see the current assignment.";
@@ -1134,7 +1192,11 @@ $("#bindVoice").onsubmit=async e=>{
   }finally{
     assigningVoice=false;
     voiceStatus();
-    if(!$("#shelfView").hidden&&$("#bindSpeaker").value===speaker)$("#voiceReadiness").textContent=feedback;
+    if(!$("#shelfView").hidden&&$("#bindSpeaker").value===speaker){
+      const readiness=$("#voiceReadiness");readiness.textContent=feedback;
+      // The disabled submit drops focus; keep the keyboard user at the outcome.
+      if(document.activeElement===document.body||document.activeElement===submit){readiness.tabIndex=-1;readiness.focus();}
+    }
   }
 };
 $("#design").onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{
@@ -1160,7 +1222,7 @@ async function roundStatus(){
       approve.disabled=false;
     }catch(e){if(selected===auditionRevision)err(e);}};
     approve.onclick=async()=>{if(!confirm("Approve only candidate "+(i+1)+" as the identity for this draft?"))return;
-      approve.disabled=true;try{const p=await shelf("approve",{...receipt,candidate_id:c.candidate,request_id:crypto.randomUUID()});await refreshShelf(p.id);notice("Voice approved. Choose a cast slot and click Assign to cast.");}catch(e){err(e);approve.disabled=false;}
+      approve.disabled=true;try{const p=await shelf("approve",{...receipt,candidate_id:c.candidate,request_id:crypto.randomUUID()});await refreshShelf(p.id);const heard=shelfProfiles.find(v=>v.id===p.id);if(heard){heardVoices.add(voiceKey(heard));updateListeningGate();paintVoiceNotes();}notice("Voice approved. Choose a cast slot and click Assign to cast.");}catch(e){err(e);approve.disabled=false;}
     };
     line.append(b,approve);return line;
   }));
@@ -1238,6 +1300,12 @@ const entries=[
   {label:"Open script import",action:()=>{
     $("#sceneTab").click();$("#scriptImport").open=true;$("#scriptSource").focus();
   }},
+  ...[["Interrupt the character (Option+Shift+I)","liveInterrupt"],["End the conversation (Option+Shift+E)","liveEnd"],
+    ["Mute or unmute the microphone (Option+Shift+M)","liveMute"],["Hold the conversation (Option+Shift+H)","liveHold"],
+    ["Resume the conversation (Option+Shift+H)","liveResume"]].map(([label,id])=>({label,
+    enabled:()=>{const b=$("#"+id);return !$("#talkView").hidden&&!b.hidden&&!b.disabled;},action:()=>$("#"+id).click()})),
+  {label:"End text chat",enabled:()=>{const b=document.getElementById("liveEndText");return !!b&&!$("#talkView").hidden&&b.checkVisibility();},action:()=>$("#liveEndText").click()},
+  {label:"Start conversation",enabled:()=>{const b=$("#liveStart");return !$("#talkView").hidden&&!b.hidden&&!b.disabled&&b.checkVisibility();},action:()=>$("#liveStart").click()},
   {label:"Focus conversation controls",enabled:()=>!$("#talkView").hidden,action:()=>{
     $("#voiceTransport").querySelector("button:not([hidden]):not(:disabled)")?.focus();
   }},
@@ -1248,12 +1316,13 @@ const entries=[
   {label:"Toggle Migraine Mode",action:()=>{const q=$("#quietDisplay");q.checked=!q.checked;q.dispatchEvent(new Event("change"));}}
 ];
 function paintCommands(){
-  const commandsFound=entries.filter(c=>c.label.toLowerCase().includes(commandSearch.value.trim().toLowerCase()));
+  // List only what can run now (e.g. call controls appear during a call), as command palettes conventionally do.
+  const commandsFound=entries.filter(c=>(!c.enabled||c.enabled())&&c.label.toLowerCase().includes(commandSearch.value.trim().toLowerCase()));
   $("#commandOptions").replaceChildren(...commandsFound.map(c=>{
-    const b=node("button",c.label);b.type="button";b.disabled=c.enabled?!c.enabled():false;
+    const b=node("button",c.label);b.type="button";
     b.onclick=()=>{commandAction=c.action;commands.close();};return b;
   }));
-  if(!commandsFound.length)$("#commandOptions").append(node("p","No matching commands."));
+  if(!commandsFound.length)$("#commandOptions").append(node("p","No matching commands available right now."));
 }
 function showCommands(){
   if(commands.open)return;
@@ -1265,6 +1334,7 @@ $("#closeCommands").onclick=()=>commands.close();
 commandSearch.oninput=paintCommands;
 commandSearch.onkeydown=e=>{
   if(e.key==="ArrowDown"){e.preventDefault();$("#commandOptions button:not(:disabled)")?.focus();}
+  else if(e.key==="Enter"&&!e.isComposing){e.preventDefault();$("#commandOptions button:not(:disabled)")?.click();}
 };
 commands.addEventListener("close",()=>{
   if(commands.open)return;

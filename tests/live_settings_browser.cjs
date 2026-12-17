@@ -46,7 +46,7 @@ const fs=require("node:fs/promises");
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     const deleteData=p.getByRole("button",{name:"Delete private character data",includeHidden:true});
     assert(await deleteData.isHidden(),"character settings stay out of the active conversation");
-    await p.getByRole("button",{name:"End text conversation",exact:true}).click();
+    await p.getByRole("button",{name:"End text chat",exact:true}).click();
     await p.getByText("Text conversation closed.",{exact:true}).waitFor();
     await p.getByRole("button",{name:"Delete private character data",exact:true}).click();
     await p.getByText("Private character data deleted.",{exact:true}).waitFor();

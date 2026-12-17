@@ -67,7 +67,7 @@ function bounded(promise,message){
       const holdTextClose=new Promise(resolve=>{releaseTextClose=resolve;});
       await page.route("**/api/live/close",async route=>{await holdTextClose;await route.continue();},{times:1});
       const textClose=page.waitForRequest(request=>request.url().endsWith("/api/live/close"));
-      await page.getByRole("button",{name:"End text conversation",exact:true}).press("Enter");
+      await page.getByRole("button",{name:"End text chat",exact:true}).press("Enter");
       await textClose;
       assert(await setup.isDisabled(),"Director remains locked until the host actually closes the text chat");
       assert.deepEqual(calls,[]);

@@ -50,7 +50,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
       assert.equal(await page.evaluate(()=>micAttempts),0);
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       assert.deepEqual(errors,[]);
-      await page.getByRole("button",{name:"End text conversation",exact:true}).press("Enter");
+      await page.getByRole("button",{name:"End text chat",exact:true}).press("Enter");
       await page.close();
       console.log("PASS "+lane+": true same-context browser branch, then local inference only sees retained choice.");
     }

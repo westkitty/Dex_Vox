@@ -203,6 +203,11 @@ class Studio:
         with self.connect() as c:
             return [dict(r) for r in c.execute("SELECT * FROM scene ORDER BY rowid")]
 
+    def scene_line_counts(self):
+        """Line count per scene id, so same-titled scenes can be told apart in the picker."""
+        with self.connect() as c:
+            return {r[0]: r[1] for r in c.execute("SELECT scene, COUNT(*) FROM line GROUP BY scene")}
+
     def add_scene(self, title):
         title = dialogue(title)
         if len(title) > 90:

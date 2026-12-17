@@ -17,7 +17,7 @@
   const modelPane=byId("modelSettings"), modelRoot=byId("modelControls");
   const models=field(modelRoot,"Model for the next conversation","select","liveModel");
   const defaultOpt=el("option","Configured default");defaultOpt.value="";models.append(defaultOpt);
-  const presets=field(modelRoot,"Reply budget","select","liveInferencePreset");
+  const presets=field(modelRoot,"Reply length","select","liveInferencePreset");
   const presetLabels={standard:"Standard",quick:"Quick",extended:"More room"};
   for(const [value,label] of Object.entries(presetLabels)){
     const option=el("option",label);option.value=value;presets.append(option);
@@ -56,8 +56,8 @@
     effectiveModel.hidden=!active;
     const preset=presetLabels[active?.inference_preset],options=active?.inference_options;
     effectiveModel.textContent=!active?"":(active.model?"Active model: "+active.model+". ":"")
-      +(preset&&Number.isInteger(options?.num_predict)?"Reply budget: "+preset+" ("+options.num_predict+" output tokens)."
-        :"The host did not confirm a reply budget.");
+      +(preset&&Number.isInteger(options?.num_predict)?"Reply length: "+preset+" (up to about "+Math.round(options.num_predict*.75)+" words)."
+        :"The host did not confirm a reply length.");
     window.voxLive.refreshInputCheck?.();
   }
   const loadAgain=button(modelRoot,"Load selected model",()=>prepare(true));
@@ -105,7 +105,7 @@
           const requestClock={wall:Date.now(),monotonic:performance.now()};
           const result=await api("live/prepare-model",{model,...(preset==="standard"?{}:{inference_preset:preset})});
           if(result.loaded!==model&&result.loaded!==model+":latest")throw Error("The selected model was not confirmed.");
-          if(preset!=="standard"&&result.inference_preset!==preset)throw Error("The reply budget was not confirmed.");
+          if(preset!=="standard"&&result.inference_preset!==preset)throw Error("The reply length was not confirmed.");
           if(!Number.isInteger(result.idle_seconds)||result.idle_seconds<1||result.idle_seconds>90)
             throw Error("The paired host did not confirm how long the model stays ready.");
           const wall=Date.now(), mono=performance.now();
@@ -153,7 +153,7 @@
   const hintHolder=el("div");
   const spelling=field(hintHolder,"Use saved spellings for speech recognition","input","liveSpellingHints");
   spelling.type="checkbox";
-  const spellingNote=el("p","Use written forms from this character’s Pronunciations for the next call. You’ll review each recognized message before sending.");
+  const spellingNote=el("p","Use written forms from this character’s Pronunciations for the next conversation. You’ll review each recognized message before sending.");
   spellingNote.className="hint";spellingNote.id="liveSpellingHelp";spelling.setAttribute("aria-describedby",spellingNote.id);
   hintHolder.append(spellingNote);
   byId("reviewSpeech").closest("label").after(hintHolder);
@@ -196,7 +196,7 @@
     const saved=await api("profile/update",{speaker,settings:{prompt:prompt.value,pronunciation,no_history:defaultPrivate.checked}});
     noteSavedRehearsalRules(speaker,saved?.pronunciation,true);
     await loadProfile({refreshSettings:true});await loadCharacterRevisions();
-    msg.textContent="Character settings saved. New calls use these changes.";
+    msg.textContent="Character settings saved. New conversations use these changes.";
   }));
   const cadence=field(details,"Reply style for the next conversation","select","responsePolicy");
   cadence.parentElement.className="full";
@@ -506,29 +506,29 @@
   const revisionPreview=el("p");revisionPreview.hidden=true;revisionPreview.style.overflowWrap="anywhere";details.append(revisionPreview);
   const restore=button(details,"Restore this version",wrap(async()=>{
     const speaker=needCharacter(), selected=recapEdit.value, revision=revisions.value;
-    if(!selected||!revision||!confirm("Restore this version as the current recap for future calls?"))return;
+    if(!selected||!revision||!confirm("Restore this version as the current recap for future conversations?"))return;
     await api("profile/restore-recap",{speaker,recap_id:selected,revision_id:revision});
     if(speaker!==character)return;
     await loadProfile({edit:selected});
-    msg.textContent="Recap restored. It will only be used when selected for a call.";
+    msg.textContent="Recap restored. It will only be used when selected for a conversation.";
   }));
   button(details,"Export private character data",wrap(async()=>download("dex-vox-character.json",await api("profile/export",{speaker:needCharacter()}))));
   button(details,"Delete private character data",wrap(async()=>{
     const speaker=needCharacter();
-    if(!confirm("Delete this character’s private settings, recaps, and older text conversations? Scene recordings and voice binding stay intact."))return;
+    if(!confirm("Delete this character’s private settings, recaps, and older text chats? Scene recordings and voice binding stay intact."))return;
     await endText();
     await api("profile/delete",{speaker});if(speaker===character)await loadProfile({active:"",edit:"",refreshSettings:true});
     msg.textContent="Private character data deleted.";
   }));
   const discard=el("p","No-history avoids recall and storage of conversation turns. Named notes are only saved by hand. DexDiffusion may retain reply audio.");details.append(discard);
-  const diag=el("details");diag.append(el("summary","Call diagnostics (no conversation content)"));root.append(diag);
+  const diag=el("details");diag.append(el("summary","Timing diagnostics (no conversation content)"));root.append(diag);
   const stats=el("pre");diag.append(stats);
   button(diag,"Check model and timing",wrap(async()=>{
     const token=session?.session||textRun?.session;if(!token)throw Error("Start a conversation first.");
     const result=await api("live/diagnostics",{session:token});stats.textContent=JSON.stringify(result,null,2);
   }));
   const exportReceipt=button(diag,"Download timing report",wrap(()=>{
-    if(!lastReceipt)throw Error("End a microphone call before exporting.");
+    if(!lastReceipt)throw Error("End the voice conversation before exporting.");
     download("dex-vox-timing.json",lastReceipt);
   }));exportReceipt.disabled=true;
   const textSection=el("section");textSection.className="secondary";textSection.hidden=true;
@@ -542,7 +542,11 @@
     finally{openText.disabled=false;}
   };
   const form=el("form");form.hidden=true;
-  const text=field(form,"Message","textarea","liveTranscriptInput");text.maxLength=700;text.required=true;
+  const text=field(form,"Message","textarea","liveTranscriptInput");text.maxLength=700;text.parentElement.className="full";text.required=true;
+  // Enter keeps newlines; Cmd/Ctrl+Enter sends, as the hint says.
+  text.setAttribute("aria-keyshortcuts","Meta+Enter Control+Enter");
+  text.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)&&!e.isComposing){e.preventDefault();form.requestSubmit();}});
+  const sendHint=el("p","Press ⌘Enter or Ctrl+Enter to send.");sendHint.className="hint";sendHint.id="liveSendHint";text.setAttribute("aria-describedby",sendHint.id);text.parentElement.after(sendHint);
   let privateDraftRetained=false;
   const send=el("button","Send text");form.append(send);
   const failedBox=el("details");failedBox.hidden=true;
@@ -627,7 +631,7 @@
       if(run===textRun)run.generation=result.turn;
     }catch{
       if(run===textRun){
-        textStatus.textContent="Couldn’t confirm cancellation. This text conversation was closed here.";
+        textStatus.textContent="Couldn’t confirm cancellation. This text chat was closed here.";
         await endText(true);
       }
     }
@@ -671,11 +675,13 @@
     syncTextActions();text.focus();
   }
   textSection.append(form,alternateBox);
-  const endTextButton=button(textSection,"End text conversation",wrap(async()=>{
-    if(document.activeElement===endTextButton)openText.focus({preventScroll:true});
+  const endTextButton=button(textSection,"End text chat",wrap(async()=>{
+    const owned=document.activeElement===endTextButton;
     await endText();
+    // Chat by text is hidden while text chat is open, so focus it only once it is back.
+    if(owned||document.activeElement===document.body)requestAnimationFrame(()=>{if(openText.checkVisibility())openText.focus({preventScroll:true});});
   }));
-  endTextButton.hidden=true;
+  endTextButton.hidden=true;endTextButton.id="liveEndText";
   const bookmarks=el("details");bookmarks.id="conversationBookmarks";bookmarks.className="secondary";
   const bookmarkStatus=el("p");bookmarkStatus.setAttribute("role","status");
   const bookmarkName=field(bookmarks,"Bookmark name","input","conversationBookmarkName");bookmarkName.maxLength=70;bookmarkName.parentElement.className="full";
@@ -799,8 +805,8 @@
     privacyState.textContent=active
       ? (active.no_history===true ? "Active conversation: no history." : active.no_history===false
         ? "Active conversation: local context is available." : "Active conversation: privacy mode could not be confirmed.")
-        +" End the conversation to change these settings."
-      : textClosing?"Closing the text conversation. Settings are locked."
+        +(textRun&&active===textRun?" End the text chat to change these settings.":" End the conversation to change these settings.")
+      : textClosing?"Closing the text chat. Settings are locked."
         : locked?"Opening a conversation. Settings are locked."
         :"These choices apply to new conversations with this character. Clear the selected recap to stop using it.";
   }
@@ -855,7 +861,7 @@
   async function startText(){
     if(window.voxLive.isCalibrating?.())throw Error("Finish or cancel the microphone check before starting a conversation.");
     if(textRun){text.focus();return;}
-    if(textClosing)throw Error("Wait for the previous text conversation to finish closing.");
+    if(textClosing)throw Error("Wait for the previous text chat to finish closing.");
     if(textStarting||voiceStarting)return;
     const speaker=needCharacter();
     const pane=byId("talkView");
@@ -887,6 +893,8 @@
     e.preventDefault();const run=textRun;if(!run||run.sending||run.pending||run.alternateChoice||run.choosingAlternate||run.cancellingAlternate)return;
     const submitted=text.value;
     run.sending=true;syncTextActions();
+    // Send disables itself while the receipt is pending; keep focus on the draft field.
+    if(document.activeElement===send||document.activeElement===document.body)text.focus({preventScroll:true});
     try{
       const accepted=await api("live/text",{session:run.session,text:submitted},AbortSignal.timeout(10000));
       if(run===textRun){
@@ -983,7 +991,7 @@
     if(!run&&textClosing)return textClosing.catch(()=>{});
     if(run)textClosing=api("live/close",{session:run.session},AbortSignal.timeout(8000));
     retireTextView(run,keepDraft);
-    if(keepStatus!==true)textStatus.textContent=run?"Closing the text conversation…":"";
+    if(keepStatus!==true)textStatus.textContent=run?"Closing the text chat…":"";
     if(!run){if(!keepStatus)textSection.hidden=true;return;}
     textActivity();
     try{

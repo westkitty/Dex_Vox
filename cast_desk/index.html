@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark"><title>Dex Vox · Voice Chamber</title>
-<link rel="stylesheet" href="/desk.css"><script defer src="/stable-select.js"></script><script defer src="/live-caption-preview.js"></script><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script><script defer src="/director.js"></script><script defer src="/spoken-roundtable.js"></script><script defer src="/blind-compare.js"></script><script defer src="/signature-ui.js"></script><script defer src="/canon-review.js"></script><script defer src="/translation.js"></script><script defer src="/translation-send-route.js"></script><script defer src="/spoken-translation.js"></script></head>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/desk.css"><script defer src="/stable-select.js"></script><script defer src="/live-caption-preview.js"></script><script defer src="/live.js"></script><script defer src="/live-settings.js"></script><script defer src="/desk.js"></script><script defer src="/director.js"></script><script defer src="/spoken-roundtable.js"></script><script defer src="/blind-compare.js"></script><script defer src="/signature-ui.js"></script><script defer src="/canon-review.js"></script><script defer src="/translation.js"></script><script defer src="/translation-send-route.js"></script><script defer src="/spoken-translation.js"></script></head>
 <body>
 <a class="skip" href="#workspace">Skip to workspace</a>
 <header class="mast">
@@ -12,9 +12,9 @@
     </div>
     <button id="commandMenu" type="button" title="Commands (⌘K or Ctrl+K)" aria-haspopup="dialog" aria-keyshortcuts="Meta+K Control+K">Commands</button>
     <nav class="workspace-nav" aria-label="Workspaces">
-      <button type="button" id="talkTab" aria-controls="talkView" aria-pressed="false">Live Talk</button>
-      <button type="button" id="shelfTab" aria-controls="shelfView" aria-pressed="false" hidden>Voice Shelf</button>
-      <button type="button" id="sceneTab" aria-controls="sceneView" aria-pressed="true">Recording Desk</button>
+      <button type="button" id="talkTab" aria-controls="talkView">Live Talk</button>
+      <button type="button" id="shelfTab" aria-controls="shelfView" hidden>Voice Shelf</button>
+      <button type="button" id="sceneTab" aria-controls="sceneView" aria-current="page">Recording Desk</button>
     </nav>
   </div>
 </header>
@@ -85,8 +85,8 @@
 <p id="notice" role="status" aria-live="polite"></p>
 <section id="talkView" hidden aria-labelledby="liveHeading">
   <div class="intro chamber-heading">
-    <div><h2 id="liveHeading">Voice Chamber</h2><p id="liveIntro">Talk or type to a character. The microphone stays off until you start a call.</p>
-      <p id="focusHint" hidden>Voice controls only. Leaving focus mode ends the call and turns off the microphone.</p></div>
+    <div><h2 id="liveHeading">Voice Chamber</h2><p id="liveIntro">Talk or type to a character. The microphone stays off until you start a conversation.</p>
+      <p id="focusHint" hidden>Voice controls only. Leaving focus mode ends the conversation and turns off the microphone.</p></div>
     <button type="button" id="enterFocus">Focus mode</button>
     <button type="button" id="exitFocus" aria-describedby="focusHint" aria-keyshortcuts="Escape" hidden>Exit focus mode</button>
   </div>
@@ -117,7 +117,7 @@
          </svg>
          <div class="active-readout" id="activeReadout" hidden>
            <label for="micLevel">Mic <meter id="micLevel" min="0" max="1" low=".02" high=".7" optimum=".06" value="0"></meter></label>
-           <span id="micLevelState">Quiet</span><time id="liveSessionClock" datetime="PT0S" aria-label="Elapsed conversation: 0 minutes, 0 seconds">0:00</time>
+           <span id="micLevelState">Quiet</span><time id="liveSessionClock" role="timer" datetime="PT0S" aria-label="Elapsed conversation: 0 minutes, 0 seconds">0:00</time>
          </div>
         </div>
       </section>
@@ -129,24 +129,27 @@
         </details>
         <p id="liveVoice"></p>
         <p id="liveVoiceSource"></p>
+        <p id="liveRoute" class="hint">Microphone: System default · Playback: System default</p>
         <label class="headphone"><input id="liveHeadphones" type="checkbox">I’m using headphones</label>
         <p class="hint">With headphones, speak to interrupt. On speakers, use Interrupt.</p>
       </div>
       <div class="channel-actions" id="voiceTransport" role="region" aria-label="Conversation controls">
-        <button id="liveStart" class="primary" aria-describedby="liveStatus" disabled>Start conversation</button>
+        <button id="liveStart" class="primary" aria-describedby="liveStatus conversationPrivacy" disabled>Start conversation</button>
+        <!-- Mic state and safety controls lead the active dock so a capped dock never hides them. -->
+        <span id="focusMicState" hidden>Mic off</span>
+        <button id="liveInterrupt" aria-describedby="interruptHint" aria-keyshortcuts="Alt+Shift+I" title="Interrupt (Option+Shift+I)" hidden>Interrupt</button>
+        <button id="liveEnd" class="danger" aria-keyshortcuts="Alt+Shift+E" title="End conversation (Option+Shift+E)" hidden>End conversation</button>
         <button id="openLiveText" type="button" disabled>Chat by text</button>
         <button id="checkVoiceConnection" type="button" aria-controls="serviceReadiness" hidden>Check voice connection</button>
         <button id="openVoiceShelf" type="button" aria-describedby="liveStatus" hidden>Set up voice</button>
-        <button id="liveMute" type="button" aria-pressed="false" hidden>Mute microphone</button>
-        <button id="liveFinishTurn" hidden>Finish turn</button>
-        <button id="liveHold" type="button" hidden>Hold conversation</button>
-        <button id="liveResume" type="button" hidden>Resume microphone</button>
+        <button id="liveMute" type="button" aria-pressed="false" aria-keyshortcuts="Alt+Shift+M" title="Mute microphone (Option+Shift+M)" hidden>Mute microphone</button>
+        <button id="liveFinishTurn" hidden>Send what I said</button>
+        <button id="liveHold" type="button" aria-keyshortcuts="Alt+Shift+H" title="Hold conversation (Option+Shift+H)" hidden>Hold conversation</button>
+        <button id="liveResume" type="button" aria-keyshortcuts="Alt+Shift+H" title="Resume conversation (Option+Shift+H)" hidden>Resume conversation</button>
         <button id="liveReplay" type="button" hidden>Replay last reply</button>
-        <button id="liveInterrupt" hidden>Interrupt</button>
-        <button id="liveEnd" class="danger" hidden>End conversation</button>
-        <span id="focusMicState" hidden>Mic off</span>
+        <p id="interruptHint" class="hint" hidden>Interrupt works while the character is thinking or speaking.</p>
       </div>
-      <p id="conversationPrivacy" class="hint">Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips.</p>
+      <p id="conversationPrivacy" class="hint">Start asks your browser for microphone access. Dex Vox saves no microphone recordings or live transcripts. DexDiffusion can keep generated reply clips.</p>
       <form id="speechReview" class="secondary" hidden>
         <label class="full">Review what Dex Vox heard
           <textarea id="speechReviewText" maxlength="700" required></textarea>
@@ -223,11 +226,11 @@
       <section id="callTranscript" aria-labelledby="callTranscriptHeading" hidden>
         <h3 id="callTranscriptHeading">Dialogue</h3>
         <p class="hint" id="callTranscriptEmpty">Completed exchanges appear here and clear when you end.</p>
-        <ol id="callTranscriptEntries" role="log" aria-label="Spoken dialogue" aria-live="polite" aria-relevant="additions" tabindex="0"></ol>
+        <div id="callTranscriptLog" role="log" aria-label="Spoken dialogue" aria-live="polite" aria-relevant="additions"><ol id="callTranscriptEntries" tabindex="0"></ol></div>
         <div id="callTextTranscriptLog" role="log" aria-label="Typed dialogue" aria-live="polite" tabindex="0"></div>
         <div id="callRoundtableTranscript" hidden>
           <p class="hint" id="callRoundtableEmpty">Lines appear here after they play. Drafts aren’t shown or saved.</p>
-          <ol id="callRoundtableEntries" role="log" aria-label="Spoken roundtable dialogue" aria-live="polite" aria-relevant="additions" tabindex="0"></ol>
+          <div role="log" aria-label="Spoken roundtable dialogue" aria-live="polite" aria-relevant="additions"><ol id="callRoundtableEntries" tabindex="0"></ol></div>
           <button type="button" id="callRoundtableClear" hidden>Clear round dialogue</button>
         </div>
       </section>
@@ -262,10 +265,11 @@
           </label>
         </details>
   </section>
+  <div class="lanes-intro" id="moreTools"><h3>More ways to work with characters</h3><p class="hint">Optional. Each opens on its own and keeps the microphone off unless it says otherwise.</p></div>
   <details class="secondary" id="directorMode">
     <summary>Director mode</summary>
     <p>Choose two or three characters. You cue one reply at a time. The microphone stays off and no transcript is saved.</p>
-    <p class="hint">End any active call or text chat before setting up a round.</p>
+    <p class="hint">End any active conversation or text chat before setting up a round.</p>
     <form id="directorSetup">
       <label>First speaker <select id="directorFirst" required></select></label>
       <label>Second speaker <select id="directorSecond" required></select></label>
@@ -379,7 +383,7 @@
     </details>
   </details>
   <details class="secondary" id="spokenText"><summary>Type a message, play the reply aloud</summary><p>Optional. This route uses the assigned voice. For silent text, choose Chat by text above.</p>
-    <form id="talk"><button id="newTalk" type="button">New text conversation</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send for spoken reply</button></form><p id="talkReply" aria-live="polite"></p></details>
+    <form id="talk"><button id="newTalk" type="button">Start over</button><label class="full">Message <textarea id="talkText" required maxlength="700"></textarea></label><button id="mic" type="button" hidden>Dictate message</button><button class="primary">Send for spoken reply</button></form><p id="talkReply" aria-live="polite"></p></details>
 </section>
 <section id="sceneView" aria-labelledby="deskHeading">
   <div class="intro"><h2 id="deskHeading" tabindex="-1">Recording Desk</h2><p>Build a scene one performance at a time. Retake a line without replacing the rest.</p></div>
@@ -469,7 +473,10 @@
     </div>
     <p id="savedVoicePreviewStatus" class="hint" role="status" hidden></p>
     <audio id="savedVoiceSample" preload="none" hidden></audio>
-    <form id="bindVoice"><label>Character <select id="bindSpeaker"></select></label><label class="approval-check"><input type="checkbox" id="manualReview" required>I listened and approve this voice for this character.</label><button id="assignVoice" class="primary">Assign voice</button></form>
+    <form id="bindVoice"><label>Character <select id="bindSpeaker"></select></label>
+      <label class="approval-check" id="listenedElsewhereRow" hidden><input type="checkbox" id="listenedElsewhere">I listened to this exact voice in DexDiffusion.</label>
+      <p id="listeningGate" class="hint" role="status"></p>
+      <label class="approval-check"><input type="checkbox" id="manualReview" required disabled aria-describedby="listeningGate">I listened and approve this voice for this character.</label><button id="assignVoice" class="primary" aria-describedby="voiceReadiness">Assign voice</button></form>
     <p id="voiceReadiness" class="hint" role="status"></p><p id="selectedBinding" class="hint"></p><button type="button" id="openBoundTalk" hidden>Open this character in Live Talk</button><details id="voiceTechnical" class="privacy" hidden><summary>Technical voice details</summary><p id="voiceTechnicalCopy" class="hint"></p></details><div class="bar"><button id="shelfRefresh">Refresh saved voices</button><a id="shelfDirect" target="_blank" rel="noopener" hidden>Open DexDiffusion on this Mac</a></div><p id="savedVoiceListenHelp" class="hint" hidden></p>
   </section>
   <details id="voiceIntegrity" class="shelf-step">

@@ -48,7 +48,7 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
    assert.equal(await p.evaluate(()=>window.probeTracks.length>0&&window.probeTracks.every(t=>t.readyState==="ended")),true);
    unblock();
    await p.getByText("Audio, conversation and privacy settings",{exact:true}).click();
-   await p.getByText("Call diagnostics (no conversation content)",{exact:true}).click();
+   await p.getByText("Timing diagnostics (no conversation content)",{exact:true}).click();
    const download=p.waitForEvent("download");
    await p.getByRole("button",{name:"Download timing report",exact:true}).click();
    const rows=JSON.parse(await fs.readFile(await (await download).path(),"utf8"));

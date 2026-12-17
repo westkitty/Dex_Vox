@@ -1,37 +1,37 @@
 @font-face{font-family:Chamber;src:url("/chamber.woff") format("woff");font-display:swap;font-weight:300 700}
-:root{color-scheme:dark;--void:#141519;--stone:#1b1d23;--raised:#23252b;--ink:#f3eee2;--muted:#c0b9ab;--faint:#a59e93;--line:#45444b;--gold:#e9c891;--goldInk:#201914;--cool:#b8cddd;--warning:#ffb3a8;--outline:#b8d8ef;--control-line:#777580;--radius:12px}
-*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--void);color:var(--ink);font:1rem/1.55 system-ui,-apple-system,sans-serif}
+:root{color-scheme:dark;--void:#141519;--stone:#1b1d23;--raised:#23252b;--ink:#f3eee2;--muted:#c0b9ab;--faint:#a59e93;--line:#45444b;--gold:#e9c891;--goldInk:#201914;--cool:#b8cddd;--warning:#ffb3a8;--outline:#b8d8ef;--control-line:#777580;--radius:12px;--hover:#30313a;--gold-hover:#f7dba8;--disabled-ink:#a8a196;--disabled-bg:#27282d;--mast:#181a20;--side:#1e2027;--art:#777382;--core-off:#9a93a4;--backdrop:#0f1014b3;--press-shadow:#0008;--lamp:#ffc375;--scan:#b28a55aa;--ink-dexgpt:#b9d1bd;--ink-tiger:#bfd2f3;--ink-codec:#bcd7dd;--ink-projector:#edd094;--ink-mabel:#ecc3af}
+*{box-sizing:border-box}[hidden]{display:none!important}.visually-hidden{position:absolute!important;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}body{margin:0;background:var(--void);color:var(--ink);font:1rem/1.55 system-ui,-apple-system,sans-serif}
 ::selection{color:var(--goldInk);background:var(--gold)}:focus-visible{outline:2px solid var(--outline);outline-offset:4px}textarea,input{caret-color:var(--gold)}
-h1,h2,h3,p{margin:0}p{max-width:68ch}h1,h2,.channel-copy h3{font-family:Chamber,Georgia,serif;font-weight:600;letter-spacing:-.025em;line-height:1.04}h3{font-size:1.12rem;font-weight:650}
+h1,h2,h3,p{margin:0}p{max-width:62ch}h1,h2,.channel-copy h3{font-family:Chamber,Georgia,serif;font-weight:600;letter-spacing:-.025em;line-height:1.04}h3{font-size:1.12rem;font-weight:650}
 a{color:var(--gold);text-underline-offset:.22em}button,input,select,textarea{font:inherit}button,select,input:not([type="checkbox"]),textarea{
   min-block-size:44px;background:var(--raised);color:var(--ink);border:1px solid var(--control-line);border-radius:7px;padding:.48rem .8rem;max-width:100%}
-button{cursor:pointer;white-space:normal;transition:background-color 170ms cubic-bezier(.16,1,.3,1),border-color 170ms cubic-bezier(.16,1,.3,1)}
-button:active:not(:disabled){box-shadow:inset 0 1px 2px #0008}
-button:hover:not(:disabled){background:#30313a;border-color:var(--gold)}button:disabled{color:#a8a196;background:#27282d;border-color:#45444b;cursor:not-allowed}.primary:not(:disabled){color:var(--goldInk);background:var(--gold);border-color:var(--gold);font-weight:730}.primary:hover:not(:disabled){color:var(--goldInk);background:#f7dba8}.danger{color:var(--warning)}.skip{position:absolute;top:-100px;left:1rem;z-index:5;padding:.7rem;background:var(--void)}.skip:focus{top:.5rem}
-.mast{border-bottom:1px solid var(--line);background:#181a20}
+button{cursor:pointer;white-space:normal}
+button:active:not(:disabled){box-shadow:inset 0 1px 2px var(--press-shadow)}
+button:hover:not(:disabled){background:var(--hover);border-color:var(--gold)}button:disabled{color:var(--disabled-ink);background:var(--disabled-bg);border-color:var(--line);cursor:not-allowed}.primary:not(:disabled){color:var(--goldInk);background:var(--gold);border-color:var(--gold);font-weight:730}.primary:hover:not(:disabled){color:var(--goldInk);background:var(--gold-hover)}.danger{color:var(--warning)}.skip{position:absolute;top:-100px;left:1rem;z-index:5;padding:.7rem;background:var(--void)}.skip:focus{top:.5rem}
+.mast{border-bottom:1px solid var(--line);background:var(--mast)}
 .mast-inner{max-width:1170px;margin:auto;padding:6px 2rem;display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:6px .85rem}
 .mast-brand{display:flex;align-items:center;gap:.5rem;min-inline-size:0}
 .mast h1{font-size:1.7rem;overflow-wrap:anywhere}
 .mark{color:var(--gold);flex:none}
 .workspace-nav{display:flex;justify-content:flex-end;align-items:stretch;flex-wrap:wrap;gap:.25rem;min-inline-size:0}
 .workspace-nav button{padding:4px .62rem;line-height:1.15;border-color:transparent;background:transparent;color:var(--muted);font-size:.95rem;overflow-wrap:anywhere}
-.workspace-nav button[aria-pressed=true]{border-bottom:2px solid var(--gold);background:var(--raised);color:var(--ink);font-weight:700}
+.workspace-nav button[aria-current=page]{border-bottom:2px solid var(--gold);background:var(--raised);color:var(--ink);font-weight:700}
 main{max-width:1170px;margin:auto;padding:1.6rem 2rem 6rem}#notice{color:var(--gold);margin-bottom:1rem}#notice:empty{margin:0}.intro{margin-bottom:1.65rem}.intro h2{font-size:3.3rem}.intro p{color:var(--muted);margin-top:.5rem;max-inline-size:64ch;text-wrap:pretty}#liveStatus{color:var(--muted);margin:.75rem 0 1.15rem;min-height:2em;line-height:1.4}
 .chamber{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(18rem,1fr);border:1px solid var(--line);border-radius:var(--radius);background:var(--stone);padding:8px;min-height:357px}
 .channel-work,.chamber-side{min-inline-size:0;overflow-wrap:anywhere}
 .channel-work>:is(#speechReview,#textConversation){margin-inline:1.4rem}
-.chamber-side{background:#1e2027;border-inline-start:1px solid var(--line);border-start-end-radius:calc(var(--radius) - 1px);border-end-end-radius:calc(var(--radius) - 1px)}
+.chamber-side{background:var(--side);border-inline-start:1px solid var(--line);border-start-end-radius:calc(var(--radius) - 1px);border-end-end-radius:calc(var(--radius) - 1px)}
 .castChoice,#callTranscript{padding:1.25rem 1.4rem}
 .castChoice>h3{margin-bottom:.75rem}
 .castChoice>label.headphone{margin-top:.45rem}
-.castChoice select{width:100%;font-size:1rem}.castChoice p{margin-top:.55rem}#liveVoiceSource{font-size:.82rem;color:var(--gold)}.muted,.hint{font-size:.875rem;color:var(--muted)}.castChoice .muted{margin-top:1.2rem}.headphone{display:flex;gap:.55rem;align-items:center;margin-top:1.2rem;color:var(--ink);min-height:44px}.headphone input{accent-color:var(--gold);width:1.2rem;height:1.2rem}.hint{color:var(--muted)}
+.castChoice select{width:100%;font-size:1rem}.castChoice p{margin-top:.55rem}#liveVoiceSource{font-size:.82rem;color:var(--gold)}#liveRoute{overflow-wrap:anywhere}#voiceTransport #interruptHint{flex-basis:100%;text-align:center;margin:0}.muted,.hint{font-size:.875rem;color:var(--muted)}.castChoice .muted{margin-top:1.2rem}.headphone{display:flex;gap:.55rem;align-items:center;margin-top:1.2rem;color:var(--ink);min-height:44px}.headphone input{accent-color:var(--gold);width:1.2rem;height:1.2rem}.hint{color:var(--muted)}
 #characterPicker summary{padding:.48rem .8rem;border:1px solid var(--control-line);border-radius:7px;background:var(--raised);overflow-wrap:anywhere}
 #selectedCharacter{color:var(--ink)}
 #characterOptions{display:grid;gap:.35rem;padding:.55rem .26rem .26rem}
 #characterOptions button{text-align:start;overflow-wrap:anywhere}
 #characterOptions button[aria-pressed=true]{border-color:var(--gold);color:var(--gold);font-weight:650}
 
-.channel{position:relative;display:grid;grid-template-rows:auto auto;align-content:start;text-align:center;padding:.8rem 1.25rem .3rem;min-width:0}.channel-art{width:min(100%,28rem);height:clamp(6rem,12vw,8.75rem);margin-inline:auto;color:#777382;overflow:hidden;display:flex;justify-content:center;align-items:center}.channel-art svg{width:100%;max-height:100%}.channel-core{fill:var(--gold)}.channel:has(#liveStatus[data-phase="Listening"]) .channel-art{color:var(--cool)}.channel:has(#liveStatus[data-phase="Speaking"]) .channel-art{color:var(--gold)}.channel:has(#liveStatus[data-phase="Mic off"]) .channel-core{fill:#9a93a4}.channel-copy h3{font-size:2.7rem}.channel-copy p{margin-inline:auto!important}.channel-actions,.bar,form,.actions,#head{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}.channel-actions{justify-content:center}
+.channel{position:relative;display:grid;grid-template-rows:auto auto;align-content:start;text-align:center;padding:.8rem 1.25rem .3rem;min-width:0}.channel-art{width:min(100%,28rem);height:clamp(6rem,12vw,8.75rem);margin-inline:auto;color:var(--art);overflow:hidden;display:flex;justify-content:center;align-items:center}.channel-art svg{width:100%;max-height:100%}.channel-core{fill:var(--gold)}.channel:has(#liveStatus[data-phase="Listening"]) .channel-art{color:var(--cool)}.channel:has(#liveStatus[data-phase="Speaking"]) .channel-art{color:var(--gold)}.channel:has(#liveStatus[data-phase="Mic off"]) .channel-core{fill:var(--core-off)}.channel-copy h3{font-size:2.7rem}.channel-copy p{margin-inline:auto!important}.channel-actions,.bar,form,.actions,#head{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}.channel-actions{justify-content:center}
 .conversation-setup{display:grid;gap:.35rem;inline-size:min(100% - 2rem,30rem);margin:.3rem auto .8rem}
 .conversation-setup .headphone{margin:0}
 .conversation-setup p:empty,#sceneRenderStatus:empty{display:none}
@@ -72,6 +72,12 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 #liveMute[aria-pressed="true"]{color:var(--gold);border-color:var(--gold)}
 #talkView[data-conversation] .castChoice,#talkView[data-conversation] > :is(#directorMode,#blindComparison,#canonReview,#spokenText),#talkView[data-conversation]:not([data-conversation="roundtable"]) > #spokenRoundtable{display:none}
 #talkView[data-conversation="voice"] #textConversation{display:none}
+#talkView:is([data-focus-mode],[data-conversation]) > #moreTools{display:none}
+#moreTools{margin-block:1.6rem .4rem}
+#moreTools h3{margin:0}
+#moreTools .hint{margin:.25rem 0 0}
+/* While text chat is open, its own End is the way out; voice entry points would only compete. */
+#talkView[data-conversation="text"] :is(#liveStart,#openLiveText){display:none}
 #liveWaveform{display:block;inline-size:min(100%,19rem);block-size:2.75rem;margin:.15rem auto .55rem;color:var(--cool)}
 #liveWaveformLine{fill:none;stroke:currentColor;stroke-width:2;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
 .channel[data-phase="Speaking"] #liveWaveform,.channel[data-phase="Replay"] #liveWaveform{color:var(--gold)}
@@ -85,8 +91,10 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 #callTranscript li[data-speaker="user"] strong{color:var(--cool)}
 #callTranscript :is(li,p){white-space:pre-wrap}
 @media(max-width:46rem){
-  #talkView[data-conversation="voice"] #voiceTransport[data-active]{position:fixed;inset:auto max(1rem,env(safe-area-inset-right)) max(.55rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left));margin:0}
-  body:has(#talkView[data-conversation="voice"]:not([hidden])) main{padding-bottom:9rem}
+  #talkView[data-conversation="voice"] #voiceTransport[data-active]{position:fixed;inset:auto max(1rem,env(safe-area-inset-right)) max(.55rem,env(safe-area-inset-bottom)) max(1rem,env(safe-area-inset-left));margin:0;max-block-size:45svh;overflow-y:auto;overscroll-behavior:contain}
+  /* Clear the capped fixed dock (max 45svh) so the last control can scroll above it, by pointer or focus. */
+  body:has(#talkView[data-conversation="voice"]:not([hidden])) main{padding-bottom:calc(45svh + 1rem)}
+  html:has(#talkView[data-conversation="voice"]:not([hidden])){scroll-padding-bottom:calc(45svh + 1rem)}
 }
 @media(max-width:590px){
   #talkView[data-conversation="voice"] #voiceTransport[data-active]{
@@ -123,11 +131,12 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 .channel[data-phase="Review"]{--signal-core:11px;--signal-ring:24px;--signal-height:.68;--signal-dash:20 7}
 .channel[data-phase="Thinking"]{--signal-core:12px;--signal-ring:20px;--signal-width:.56;--signal-height:.86;--signal-dash:3 9}
 .channel[data-phase="Speaking"]{--signal-core:15px;--signal-ring:28px;--signal-width:1.12;--signal-height:1.09}
+.channel[data-phase="Text chat"]{--signal-core:5px;--signal-ring:14px;--signal-width:.7;--signal-height:.6;--signal-dash:1 7}
 .channel[data-phase="On hold"]{--signal-core:5px;--signal-ring:11px;--signal-width:.68;--signal-height:.52;--signal-dash:3 12}
 
 #commandMenu{flex:none;background:transparent}
 #commands{width:min(33rem,calc(100% - 2rem));background:var(--stone);color:var(--ink);border:1px solid var(--line);border-radius:var(--radius);padding:1.15rem}
-#commands::backdrop{background:#0f1014b3}
+#commands::backdrop{background:var(--backdrop)}
 #commands h2{font-size:2rem;margin-bottom:.8rem}
 #commands input,#voiceSearch{width:100%;margin-top:.35rem}
 .command-list{display:grid;gap:.4rem;margin:.65rem 0}
@@ -140,7 +149,7 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
   .mast h1{font-size:1.58rem}
   .workspace-nav{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(5.3rem,100%),1fr));gap:4px}
   .workspace-nav button,#commandMenu{font-size:.88rem;padding-inline:.42rem}
-  .workspace-nav button,.workspace-nav button[aria-pressed=true]{font-weight:600}
+  .workspace-nav button,.workspace-nav button[aria-current=page]{font-weight:600}
   #talkView:not([data-conversation]):not([data-focus-mode]) .channel-art{height:3.75rem}
   #voiceTransport:not([data-active]){margin-inline:.55rem}
 }
@@ -156,7 +165,7 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 
 .timing-jump{margin:.35rem 0 0 .5rem;font-size:.825rem}
 
-.saved-voices{display:grid;gap:.35rem;max-height:16rem;overflow:auto;padding:.32rem;margin:.5rem 0}
+.saved-voices{display:grid;gap:.35rem;max-height:16rem;overflow:auto;padding:.45rem;margin:.5rem 0}
 .saved-voices button{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.3rem 1rem;text-align:start;overflow-wrap:anywhere}
 .saved-voices button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
 .saved-voices small{color:var(--muted);font-size:.82rem}
@@ -165,27 +174,27 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 /* Cast identity decorates only the Live Talk chamber. The status line and
    transport still come from the live session; no artwork implies readiness. */
 #talkView[data-character="dexgpt"]{
-  --cast-ink:#b9d1bd;
+  --cast-ink:var(--ink-dexgpt);
   --cast-signal:path("M62 110H184L224 69H273M62 128H184L224 167H273M558 110H436L396 69H347M558 128H436L396 167H347M265 110L310 64L355 110L310 156Z");
   --cast-detail:path("M310 25V56M310 164V195M235 94V126M385 94V126M137 101V137M483 101V137");
 }
 #talkView[data-character="tiger"]{
-  --cast-ink:#bfd2f3;
+  --cast-ink:var(--ink-tiger);
   --cast-signal:path("M62 110L167 59L225 76L309 25L421 57L462 49L558 110L492 145L446 140L310 193L199 163L152 175Z M167 59L211 114L199 163M421 57L405 102L446 140M211 114L310 56L405 102L310 164Z");
   --cast-detail:path("M62 110H149L167 123L211 114M405 102L466 111L478 95L558 110M309 25L310 56M310 164V193M263 84L276 105M358 151L344 126");
 }
 #talkView[data-character="codec"]{
-  --cast-ink:#bcd7dd;
+  --cast-ink:var(--ink-codec);
   --cast-signal:path("M62 110H155M465 110H558M155 50H259L310 76L361 50H465V162H361L310 184L259 162H155Z M310 76V89M310 132V184");
   --cast-detail:path("M184 81H250L275 94M184 104H250L275 116M184 128H250L275 140M436 81H370L345 94M436 104H370L345 116M436 128H370L345 140");
 }
 #talkView[data-character="projector"]{
-  --cast-ink:#edd094;
+  --cast-ink:var(--ink-projector);
   --cast-signal:path("M62 110H128M492 110H558M128 48H492V172H128Z M150 65H470V155H150Z");
   --cast-detail:path("M169 94V82H199M421 82H451V94M169 126V138H199M421 138H451V126M257 43L224 19H396L363 43M257 177L224 201H396L363 177");
 }
 #talkView[data-character="mabel"]{
-  --cast-ink:#ecc3af;
+  --cast-ink:var(--ink-mabel);
   --cast-signal:path("M62 110H232L273 75H402L443 110H558M62 137H240L281 102H290M330 102H393L434 137H558M62 164H558M62 57H558");
   --cast-detail:path("M142 47V68M184 47V68M436 47V68M478 47V68M142 152V175M184 152V175M436 152V175M478 152V175M310 143V164");
 }
@@ -198,7 +207,7 @@ footer{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;j
 }
 /* Use the cast accent only when no active phase color is taking precedence. */
 #talkView .channel:not([data-phase="Listening"],[data-phase="Speaking"]) .channel-art{
-  color:var(--cast-ink,#9a93a4);
+  color:var(--cast-ink,var(--core-off));
 }
 #talkView[data-character="tiger"] #liveIdentity{font-weight:700;letter-spacing:-.036em}
 #talkView[data-character="codec"] #liveIdentity{letter-spacing:0}
@@ -235,7 +244,7 @@ label :is(select,input:not([type="checkbox"]),textarea){min-inline-size:0}
 .deskbar select{max-inline-size:min(23rem,100%)}
 #sceneName,#voiceReadiness,#selectedBinding,#voiceTechnicalCopy{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere}
 @media(max-width:590px){
-  main{--compact-gutter:clamp(12px,4vw,18px);padding-inline:var(--compact-gutter)}
+  main{--compact-gutter:clamp(16px,4vw,18px);padding-inline:var(--compact-gutter)}
   .castChoice,#callTranscript{padding-inline:var(--compact-gutter)}
   /* A cue label can fill the line at text zoom; the pause gets its own line. */
   .timing-cues small{display:block;margin-inline-start:0;white-space:normal;overflow-wrap:anywhere}
@@ -277,9 +286,9 @@ label :is(select,input:not([type="checkbox"]),textarea){min-inline-size:0}
 .magistrate-portrait[hidden]{display:none}
 .magistrate-rig{position:relative;inline-size:100%;block-size:100%;transform-origin:50% 84%}
 .magistrate-rig img{display:block;inline-size:100%;block-size:100%;border-radius:12%;object-fit:contain}
-.magistrate-lamp{position:absolute;inset:18.2% auto auto 26.1%;inline-size:7.3%;block-size:4%;border-radius:20%;background:#ffc375;mix-blend-mode:screen;opacity:0;pointer-events:none}
+.magistrate-lamp{position:absolute;inset:18.2% auto auto 26.1%;inline-size:7.3%;block-size:4%;border-radius:20%;background:var(--lamp);mix-blend-mode:screen;opacity:0;pointer-events:none}
 .magistrate-scan{position:absolute;inset:28.5% 20% 39% 18%;overflow:hidden;border-radius:3%;mix-blend-mode:multiply;pointer-events:none;opacity:0}
-.magistrate-scan::after{content:"";display:block;block-size:15%;background:linear-gradient(transparent,#b28a55aa,transparent);transform:translateY(-110%)}
+.magistrate-scan::after{content:"";display:block;block-size:15%;background:linear-gradient(transparent,var(--scan),transparent);transform:translateY(-110%)}
 .channel[data-phase="Listening"] .magistrate-rig{animation:magistrate-listen 2.15s ease-in-out infinite}
 .channel[data-phase="Thinking"] .magistrate-rig{animation:magistrate-think 1.7s ease-in-out infinite}
 .channel:is([data-phase="Speaking"],[data-phase="Replay"]) .magistrate-rig{animation:magistrate-reply .88s ease-in-out infinite}
@@ -318,3 +327,18 @@ label :is(select,input:not([type="checkbox"]),textarea){min-inline-size:0}
 #savedVoicePreviewStatus,#savedVoiceListenHelp{margin-block:.4rem;overflow-wrap:anywhere}
 #playSavedVoice,#assignVoice{overflow-wrap:anywhere}
 #voiceReadiness:empty,#selectedBinding:empty{display:none}
+
+/* Checkbox rows meet the 44px target floor wherever settings build them. */
+label:has(> input[type="checkbox"]){min-block-size:44px}
+/* Number fields keep their full value at 200% text. */
+input[type="number"],label input[type="number"]{min-inline-size:calc(6ch + 1.8rem)}
+/* Forced colors: selection and current location keep a non-color cue. */
+@media(forced-colors:active){
+  :is([aria-pressed="true"],[aria-current="page"]){outline:2px solid Highlight;outline-offset:2px}
+  .primary:not(:disabled){border:2px solid ButtonText}
+}
+/* Listening gate copy takes its own row and wraps long voice names at high zoom. */
+#bindVoice>:is(p,.approval-check){flex-basis:100%;min-inline-size:0;overflow-wrap:anywhere}
+
+/* Call controls never break inside a word; the row wraps instead. */
+#voiceTransport button{overflow-wrap:normal;min-inline-size:min-content}

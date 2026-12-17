@@ -106,7 +106,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
         await page.getByRole("button",{name:"Hold conversation",exact:true}).press("Enter");
         await evidence.filter({hasText:"Not checked"}).waitFor({state:"attached"});
         assert.equal(await results.getAttribute("hidden"),"");
-        const resume=page.getByRole("button",{name:"Resume microphone",exact:true});
+        const resume=page.getByRole("button",{name:"Resume conversation",exact:true});
         await page.getByText("On hold. Microphone off. Resume within 90 seconds.",{exact:true}).waitFor();
         await resume.press("Enter");
         await evidence.filter({hasText:"current conversation"}).waitFor({state:"attached"});

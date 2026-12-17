@@ -137,7 +137,7 @@ async function noActivity(page, observed) {
         const fixture = original + "\nContextual settings persistence fixture (" + name + ").";
         await prompt.fill(fixture);
         await page.getByRole("button", {name:"Save character settings", exact:true}).press("Enter");
-        await page.getByText("Character settings saved. New calls use these changes.", {exact:true}).waitFor();
+        await page.getByText("Character settings saved. New conversations use these changes.", {exact:true}).waitFor();
         // The profile editor is below these controls; inspect their actual
         // adjacent keyboard order independently of the save button's state.
         await page.locator("#liveSessionMode").focus();
@@ -182,7 +182,7 @@ async function noActivity(page, observed) {
           && new URL(response.url()).pathname === "/api/profile/update");
         await page.getByRole("button", {name:"Save character settings", exact:true}).press("Enter");
         await restored;
-        await page.getByText("Character settings saved. New calls use these changes.", {exact:true}).waitFor();
+        await page.getByText("Character settings saved. New conversations use these changes.", {exact:true}).waitFor();
         await noActivity(page, observed);
         console.log(`PASS ${name}: keyboard settings, focus ring, scope across reload/browser, no microphone or sound.`);
       } finally { await context.close(); }

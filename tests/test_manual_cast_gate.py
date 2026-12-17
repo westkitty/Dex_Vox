@@ -87,7 +87,7 @@ class ManualGate(unittest.TestCase):
         app.live.backend.ollama=lambda path,*_: {"models":[{"name":"test:latest","digest":"1"*64}]} if path=="/api/tags" else {"capabilities":["completion"]}
         try:
             status=lambda:app.routes("/api/live/voice-readiness",{"speaker":"dexgpt"})
-            self.assertEqual(status(),{"state":"ready","name":"Ready Voice"})
+            self.assertEqual(status(),{"state":"ready","name":"Ready Voice","id":"ready-voice","engine":"qwen3-tts-voice-design","fingerprint":"a"*16})
             detail["profile"]={**fx.profiles["ready-voice"],"fingerprint":"b"*16}
             self.assertEqual(app.routes("/api/shelf/library",{})["readiness"]["dexgpt"]["state"],"ready")
             self.assertEqual(status(),{"state":"unavailable"})

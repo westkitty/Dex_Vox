@@ -39,7 +39,7 @@ await p.locator("#speaker").selectOption("mabel");
 await p.getByLabel("Dialogue",{exact:true}).fill("The station will retain the receipt.");
 await p.getByRole("button",{name:"Add to scene"}).click();
 await p.getByRole("heading",{name:"01 / Mabel"}).waitFor();
-await p.getByRole("button",{name:"Render line",exact:true}).click();
+await p.getByRole("button",{name:/^Render line · line \d+$/}).click();
 await p.getByRole("button",{name:"Play take"}).waitFor();
 await p.getByRole("button",{name:"Live Talk",exact:true}).click();
 await p.getByText("Type a message instead").click();await p.locator("#talkReply").filter({hasText:"Not configured:"}).waitFor();

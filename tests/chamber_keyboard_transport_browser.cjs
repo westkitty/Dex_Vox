@@ -89,7 +89,7 @@ async function check(browser,width){
     const denied=nextClose();await page.keyboard.press("Enter");await denied;
     await focused("liveStart");
     await status.filter({hasText:"Microphone access was denied"}).waitFor();
-    assert.equal(await start.getAttribute("aria-describedby"),"liveStatus");
+    assert.equal(await start.getAttribute("aria-describedby"),"liveStatus conversationPrivacy");
     assert.equal(await page.evaluate(()=>focusFixtureRequests),3,"no retry or permission request occurs automatically");
     assert(await page.evaluate(()=>focusFixtureStreams.length===2&&focusFixtureStreams.every(
       stream=>stream.getTracks().every(track=>track.readyState==="ended"))));

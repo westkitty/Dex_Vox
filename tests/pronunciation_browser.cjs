@@ -33,7 +33,7 @@ const {chromium}=require("playwright");
     await page.waitForFunction(()=>document.querySelector("#profilePrompt").value.length>0);
     await page.locator("#profilePronunciations").fill("Qarath = Kah-rath");
     await page.getByRole("button",{name:"Save character settings",exact:true}).click();
-    await page.getByText("Character settings saved. New calls use these changes.").waitFor();
+    await page.getByText("Character settings saved. New conversations use these changes.").waitFor();
     await page.locator("#pronunciationRehearsal > summary").click();
     const line=page.locator("#rehearsalLine"), play=page.locator("#rehearsalPlayer");
     const button=page.getByRole("button",{name:"Render a rehearsal",exact:true});

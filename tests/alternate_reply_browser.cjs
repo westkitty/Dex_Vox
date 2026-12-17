@@ -42,7 +42,7 @@ function within(promise,message){
       await page.goto(process.env.DEX_TEST_URL);
       await page.locator("#talkView").waitFor();
       const panel=page.locator("#liveAlternateReply"),menu=panel.locator("summary"),originals=page.locator("#callTextTranscriptLog");
-      const start=page.locator("#openLiveText"),end=page.getByRole("button",{name:"End text conversation",exact:true});
+      const start=page.locator("#openLiveText"),end=page.getByRole("button",{name:"End text chat",exact:true});
       const input=page.locator("#liveTranscriptInput"),send=page.getByRole("button",{name:"Send text",exact:true});
       const generate=page.getByRole("button",{name:"Generate alternative",exact:true});
       const turnCount=()=>requests.filter(([action])=>action==="/api/live/text").length;
@@ -99,7 +99,7 @@ function within(promise,message){
         await generate.press("Enter");
         await panel.getByText("Alternative answer to Character handoff case.",{exact:true}).waitFor();
         assert(await page.locator("#characterPicker summary").isHidden());
-        await page.getByRole("button",{name:"End text conversation",exact:true}).press("Enter");
+        await page.getByRole("button",{name:"End text chat",exact:true}).press("Enter");
         await page.getByText("Text conversation closed.",{exact:true}).waitFor();
         await page.locator("#characterPicker summary").press("Enter");
         await page.locator("#characterOptions [data-speaker=tiger]").press("Enter");

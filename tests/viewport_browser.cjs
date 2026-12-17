@@ -7,7 +7,8 @@ const url=process.env.DEX_TEST_URL||"http://127.0.0.1:4316/";
 async function activeWorkspace(page,buttonId,panelId){
   const nav=page.getByRole("navigation",{name:"Workspaces",exact:true});
   assert.deepEqual(await nav.getByRole("button").allTextContents(),["Live Talk","Voice Shelf","Recording Desk"]);
-  const selection=nav.locator('[aria-pressed="true"]');
+  const selection=nav.locator('[aria-current="page"]');
+  assert.equal(await nav.locator('[aria-pressed]').count(),0,"workspaces are locations, not toggles");
   assert.equal(await selection.getAttribute("id"),buttonId);
   assert.equal(await selection.getAttribute("aria-controls"),panelId);
   assert.equal(await selection.evaluate(e=>getComputedStyle(e).borderBottomWidth),"2px");

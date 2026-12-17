@@ -92,10 +92,12 @@
     if(!mode)delete focusView.dataset.conversation;
     else focusView.dataset.conversation=mode;
     callTranscript.hidden=!mode;
-    voiceLog.hidden=mode!=="voice";
+    // The log role lives on the wrapper (role=log is not allowed on <ol>), so hide both together.
+    voiceLog.hidden=voiceLog.parentElement.hidden=mode!=="voice";
     textLog.hidden=mode!=="text";
     if(roundtableLog)roundtableLog.hidden=mode!=="roundtable";
     waveform.toggleAttribute("hidden",mode!=="voice");
+    if(!run&&!busy&&(was==="text")!==(mode==="text"))queueMicrotask(()=>refresh());
     if(was!==mode){
       voiceLog.replaceChildren();
       waveLine.setAttribute("points",flatWave);
@@ -200,6 +202,18 @@
     exitFocus.focus();
   };
   exitFocus.onclick=leaveFocus;
+  // Call shortcuts only stop or pause work, and only act on a visible, enabled control.
+  const callKeys={KeyI:"liveInterrupt",KeyE:"liveEnd",KeyM:"liveMute",KeyH:["liveHold","liveResume"]};
+  window.addEventListener("keydown",e=>{
+    let id=callKeys[e.code];
+    if(Array.isArray(id))id=id.find(x=>!$(x).hidden&&!$(x).disabled);
+    if(!id||!e.altKey||!e.shiftKey||e.metaKey||e.ctrlKey||e.repeat||e.isComposing||
+       document.querySelector("dialog[open]")||focusView.hidden)return;
+    const b=$(id);
+    if(!b||b.hidden||b.disabled)return;
+    // Act as a real press: the control's own focus hand-off (End → Start) then applies.
+    e.preventDefault();b.focus({preventScroll:true});b.click();
+  });
   window.addEventListener("keydown",e=>{
     if(e.key!=="Escape"||e.defaultPrevented||e.isComposing||document.querySelector("dialog[open]")||
        !focusView.hasAttribute("data-focus-mode"))return;
@@ -232,7 +246,7 @@
   });
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
   const emit = (name, detail) => window.dispatchEvent(new CustomEvent("vox:" + name, {detail}));
-  const unreachableStart = () => Error("Couldn’t reach or verify the local conversation service. Microphone off. Use Check local services, then start again.");
+  const unreachableStart = () => Error("Couldn’t reach or verify the local conversation service. Microphone off. Open Check local services in Quick Settings, then start again.");
   const action = (name, args, keepalive = false) => fetch("/api/live/" + name, {
     method:"POST", keepalive,
     signal:keepalive ? undefined : AbortSignal.timeout(name === "poll" ? 16000 : name === "start" ? 25000 : 8000),
@@ -264,11 +278,27 @@
     mute.textContent=run?.userMuted?"Unmute microphone":"Mute microphone";
     interrupt.hidden = !run;
     interrupt.disabled = !["Thinking","Speaking","Transcribing","Replay"].includes(phase);
+    $("interruptHint").hidden = interrupt.hidden || !interrupt.disabled || !!run?.held;
     replay.hidden = !run?.replayCache?.length;
     replay.disabled = phase!=="Listening"||!!run?.chunk;
     hold.hidden = !run||!!run.held;hold.disabled=!!run?.transportDown;
     resume.hidden = !run?.held;resume.disabled=!run?.holdReady||!!run?.resuming;
     finishTurn.hidden = !run?.chunk;
+  }
+  // On phones the active dock is fixed; keep keyboard focus from landing underneath it.
+  document.addEventListener("focusin",e=>{
+    if(!transport.hasAttribute("data-active")||transport.contains(e.target)||getComputedStyle(transport).position!=="fixed")return;
+    const dock=transport.getBoundingClientRect(),box=e.target.getBoundingClientRect();
+    if(box.bottom>dock.top-8)window.scrollBy({top:box.bottom-dock.top+16,behavior:"instant"});
+  });
+  // Name the actual capture and playback route beside Start, not only inside settings.
+  function paintRoute(){
+    const label=id=>{const o=$(id)?.selectedOptions?.[0];return o&&o.value?o.textContent:"System default";};
+    $("liveRoute").textContent="Microphone: "+label("liveMicDevice")+" · Playback: "+label("liveOutputDevice");
+  }
+  for(const id of ["liveMicDevice","liveOutputDevice"]){
+    $(id).addEventListener("change",paintRoute);
+    new MutationObserver(paintRoute).observe($(id),{childList:true,subtree:true,characterData:true});
   }
   function voiceReady() { return (testVoices && character!=="tiger") || cast.find(x => x.id === character)?.approved === true; }
   function refresh(keepStatus=false) {
@@ -287,12 +317,15 @@
     $("liveVoice").textContent = c?.role || "";
     $("liveVoiceSource").textContent = c?.voice || "";
     start.hidden = !!run; end.hidden = !run;
+    start.classList.toggle("primary",focusView.dataset.conversation!=="text");
+    paintRoute();
     if(departingFocus)end.focus({preventScroll:true});
     const voiceServiceDown = c?.voiceState === "unavailable" && c.voiceReason === "voice_service";
     $("checkVoiceConnection").hidden = !!run || busy || !voiceServiceDown;
     $("openVoiceShelf").hidden = !!run || busy || !shelfAvailable || !c || voiceReady() || voiceServiceDown || c.voiceState === "checking";
     $("openLiveText").classList.toggle("primary",!run&&(!voiceReady()||!supported()));
-    $("openLiveText").textContent = run ? "Switch to text (mic off)" : "Chat by text";
+    // One name for the text route; the status line confirms the microphone turns off.
+    $("openLiveText").textContent = "Chat by text";
     start.disabled = !available || !supported() || busy || !!calibration || !voiceReady();
     paintInputCheck();
     if (keepStatus) return;
@@ -300,6 +333,8 @@
       calibration.cancelled?"Waiting for the microphone permission request to finish."
         :calibration.stream?"Checking microphone levels in this tab. No audio is sent."
         :"Opening the microphone for a local level check…");
+    else if (!run && !busy && focusView.dataset.conversation==="text")
+      show("Text chat","Text chat open. Microphone off. Type below; replies appear in the dialogue.");
     else if (!run && !busy) show("Mic off", available
       ? supported()
         ? voiceReady() ? "Mic off. Start when you’re ready."
@@ -429,7 +464,7 @@
       :check.peak>=.89?"Peak near clipping. Move back slightly or lower the input gain."
       :speech<.015?"Speech was quiet or absent. Move closer and try again."
       :quiet>.025&&speech<quiet*2?"Background is close to the speech level. Try somewhere quieter."
-      :"Speech level is usable. Speak at the same distance in a call.";
+      :"Speech level is usable. Speak at the same distance during a conversation.";
     inputCheckResults.hidden=false;inputCheckScale.hidden=false;
     finishInputCheck(check,"Microphone off. "+advice,true,true);
   }
@@ -531,7 +566,7 @@
       return {session:s.token,turn:result.turn,cursor:s.cursor,model:s.model,inference_preset:s.inference_preset,inference_options:s.inference_options,session_mode:result.session_mode,text_only:true,no_history:result.no_history};
     } catch (e) {
       action("close",{session:s.token},true).catch(() => {});
-      if (revision === viewRevision) show("Mic off","The previous session disconnected. You can start a new text conversation.");
+      if (revision === viewRevision) show("Mic off","The previous session disconnected. You can open Chat by text again.");
       throw e;
     } finally {
       busy = false;
@@ -977,8 +1012,9 @@
       if(!s.nodes.size)drawWave(null);
       meter.value=0;$("micLevelState").textContent="Muted";
     }else $("micLevelState").textContent=s.waitReview?"Mic paused":"Quiet";
-    // Preserve the playback phase and running reply; this is not Hold.
-    show(state.dataset.phase,state.textContent);
+    // Preserve the playback phase and running reply; this is not Hold. While listening, say the mic is muted.
+    const listening=state.dataset.phase==="Listening";
+    show(state.dataset.phase,listening?(s.userMuted?"Microphone muted. The character can’t hear you. Unmute to talk.":"Listening…"):state.textContent);
   };
   hold.onclick=async()=>{
     const s=run;if(!s||s.held||s.transportDown)return;

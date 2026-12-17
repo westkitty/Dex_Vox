@@ -701,7 +701,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(403, {"error": "Only the local app origin is allowed."})
         path = urlsplit(self.path).path
         app = self.server.app
-        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/stable-select.js": ("stable-select.js", "text/javascript"), "/translation.js": ("translation.js", "text/javascript"), "/live-caption-preview.js": ("live-caption-preview.js", "text/javascript"), "/spoken-translation.js": ("spoken-translation.js", "text/javascript"), "/translation-send-route.js": ("translation-send-route.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/spoken-roundtable.js": ("spoken-roundtable.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/signature-ui.js": ("signature-ui.js", "text/javascript"), "/canon-review.js": ("canon-review.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff")}
+        static = {"/": ("index.html", "text/html"), "/desk.js": ("desk.js", "text/javascript"), "/stable-select.js": ("stable-select.js", "text/javascript"), "/translation.js": ("translation.js", "text/javascript"), "/live-caption-preview.js": ("live-caption-preview.js", "text/javascript"), "/spoken-translation.js": ("spoken-translation.js", "text/javascript"), "/translation-send-route.js": ("translation-send-route.js", "text/javascript"), "/director.js": ("director.js", "text/javascript"), "/spoken-roundtable.js": ("spoken-roundtable.js", "text/javascript"), "/blind-compare.js": ("blind-compare.js", "text/javascript"), "/signature-ui.js": ("signature-ui.js", "text/javascript"), "/canon-review.js": ("canon-review.js", "text/javascript"), "/live.js":("live.js","text/javascript"), "/live-settings.js":("live-settings.js","text/javascript"), "/capture.js":("capture.js","text/javascript"), "/desk.css": ("desk.css", "text/css"), "/chamber.woff":("assets/ChamberSerif.woff","font/woff"), "/favicon.svg":("favicon.svg","image/svg+xml")}
         try:
             if path in ("/translation.js", "/live-caption-preview.js", "/spoken-translation.js") and not (HERE / static[path][0]).is_file():
                 return self.json(404, {"error": "Not found."})
@@ -713,7 +713,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json(403, {"error":"Open this portrait in Dex Vox."})
                 image = magistrate(app.studio.root)
                 if image is None:
-                    return self.json(404, {"error":"Approved portrait is not installed."})
+                    # No portrait is a normal state, not an error: answer 204 so the page logs nothing and keeps the line art.
+                    return self.payload(204, b"", "image/png")
                 return self.payload(200, image, "image/png", [("Cross-Origin-Resource-Policy", "same-origin")])
             if path == "/api/health":
                 return self.json(200, app.runtime.identity())
@@ -722,7 +723,8 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/cast":
                 return self.json(200, {"cast": cast_list(app.studio.test_voices), "test_voices":app.studio.test_voices, "talk_enabled": bool(app.model), "text_translation_enabled": app.translation.enabled, "mic_enabled": bool(app.whisper), "live_enabled": app.live.backend.enabled, "caption_preview_available": app.live.caption_preview_available, "spoken_roundtable_available": app.spoken_roundtable_available, "spoken_roundtable_replies_available": bool(app.spoken_roundtable_available and app.live.backend.model), "live_requirements":{"model_configured":bool(app.model),"whisper_configured":bool(app.whisper)}, "shelf_enabled": bool(app.studio.shelf), "shelf_url": app.studio.shelf.base if app.studio.shelf else None, "bound":app.studio.shelf.bindings() if app.studio.shelf else {}})
             if path == "/api/scenes":
-                return self.json(200, app.studio.scenes())
+                counts = app.studio.scene_line_counts()
+                return self.json(200, [{**r, "line_count": counts.get(r["id"], 0)} for r in app.studio.scenes()])
             if path.startswith("/api/scene/"):
                 return self.json(200, app.studio.scene(path.split("/")[-1]))
             if path.startswith("/api/status/"):

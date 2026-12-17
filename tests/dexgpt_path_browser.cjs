@@ -44,7 +44,7 @@ const assert=require("node:assert/strict");
     assert.equal(await input.inputValue(),"Fail this fixture turn.");
     assert.equal(submitted,1,"No automatic resend after model error");
     assert.equal(await p.evaluate(()=>window.micRequests),0);
-    await p.getByRole("button",{name:"End text conversation"}).click();
+    await p.getByRole("button",{name:"End text chat"}).click();
     assert.equal(await p.locator("#liveFailedMessage").inputValue(),"");
     assert.equal(await input.inputValue(),"");
     await p.locator("#characterPicker summary").click();

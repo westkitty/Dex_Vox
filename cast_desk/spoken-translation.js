@@ -307,7 +307,7 @@
         if(typeof item.id==="string"&&typeof item.name==="string")speaker.add(new Option(item.name,item.id));
       }
       status.textContent=!canRecord()?"This browser can’t open the microphone. Text translation is still available.":
-        busyElsewhere()?"End the current call, text session, or recording before starting a translation turn.":
+        busyElsewhere()?"End the current conversation, text chat, or recording before starting a translation turn.":
         "Choose the direction and approved output voice. Uses the microphone and playback device selected in Live Talk.";
     }catch{
       if(lookup===check&&dialog.open)status.textContent="Couldn’t check the local cast. Close and reopen when Dex Vox is reachable.";
@@ -442,7 +442,7 @@
     if(phase!=="setup"||prepare.disabled)return;
     if(!hasCurrentApproval()){clearApproval();paint();return;}
     if(routeReviewPending()){status.textContent=unresolved;return;}
-    if(busyElsewhere()){status.textContent="End the current call, text session, or recording first.";return;}
+    if(busyElsewhere()){status.textContent="End the current conversation, text chat, or recording first.";return;}
     const {direction:choice,speaker:speakerId}=approvedChoice;
     const [from,to]=choice.split("-");
     const armed=wantsReceive()?receivePlan:null;
@@ -490,7 +490,7 @@
   record.addEventListener("click",async()=>{
     const t=turn;
     if(!t||phase!=="ready"||pendingPermission||!captureReady(t,captureSeconds*1000))return;
-    if(busyElsewhere()){abandon("End the current call, text session, or recording before trying again.");return;}
+    if(busyElsewhere()){abandon("End the current conversation, text chat, or recording before trying again.");return;}
     show("opening",t.receive?"Checking the selected call input. Not recording yet…":
       "Waiting for permission to open the microphone…");
     try{

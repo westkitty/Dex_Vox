@@ -53,6 +53,8 @@ const {chromium}=require("playwright");
     assert.match(await cast.evaluate(el=>el.selectedOptions[0].textContent),/Projector/i);
     await page.locator("#voiceSearch").fill("Mid-Century Projector");
     await page.getByRole("button",{name:/midcentury projector/i}).click({timeout:3000});
+    assert.equal(await page.locator("#manualReview").isDisabled(),true,"approval waits for listening");
+    await page.locator("#listenedElsewhere").check();
     await page.locator("#manualReview").check();
     await page.getByRole("button",{name:/^Assign voice to /}).click();
     await page.getByText("Current voice: midcentury projector",{exact:true}).waitFor();

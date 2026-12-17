@@ -67,7 +67,7 @@ async function check(browser,fixture,width){
     // wording must not interrupt playback it no longer owns.
     await report.press("Enter");
     await takePlay.press("Enter");await playing();
-    await page.getByRole("button",{name:"Play take",exact:true}).press("Enter");
+    await page.getByRole("button",{name:/^Play take · line \d+$/}).press("Enter");
     await playing();
     await sceneSummary.press("Enter");
     await page.waitForTimeout(130);

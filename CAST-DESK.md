@@ -46,7 +46,7 @@ When private ChatGPT MCP is separately connected, DexGPT can query the shelf, ve
 
 ## Live Talk: speak naturally instead of pressing Send
 
-When both existing engines are configured, Dex Vox opens at **Live Talk**. Choose a character with an approved voice and click **Start conversation** once. Permission comes from the browser. It detects pauses, sends completed phrases to the local MLX Whisper model, streams text from local Ollama, and plays the synthesized reply in segments. Select **I’m using headphones** before using spoken interruption. On speakers use the on-screen **Interrupt** control; microphone speech detection is suppressed during playback in that mode. End or change character to close the mic. Using the text fallback is optional and separate.
+When both existing engines are configured, Dex Vox opens at **Live Talk**. Choose a character with an approved voice and click **Start conversation** once. The line under the character names the selected microphone and playback route. Permission comes from the browser when you click Start. It detects pauses, sends completed phrases to the local MLX Whisper model, streams text from local Ollama, and plays the synthesized reply in segments. Select **I’m using headphones** before using spoken interruption. On speakers use the on-screen **Interrupt** control; microphone speech detection is suppressed during playback in that mode. End or change character to close the mic. Using the text fallback is optional and separate.
 
 Launch example using only existing local model and directory (fill both with values from the target Mac):
 
@@ -77,17 +77,17 @@ Use the same manual process as the Mid-Century Projector voice: make or refine t
 
 1. Open **Voice Shelf**, audition the actual manually made voice against an owner recording if useful, then explicitly approve and assign it. The reference comparison level-matches A and B for listening only; it does not create an approval. Rejected stand-ins cannot be substituted.
 2. In **Live Talk → Audio, conversation and privacy settings**, choose the microphone, playback device (where supported), how long to wait after speech, and an already installed model. The diagnostics panel reads back whether Ollama actually has that model loaded. The optional warm-up is local and expires after inactivity; there is no install or cloud fallback.
-3. Put on headphones before enabling automatic interruption by speaking. On speakers, use **Interrupt**. Use **Finish turn** after an unusually long pause. If a device disappears, the microphone is released; reselect the device, start again, or continue without audio. A network reconnect discards ambiguous and stale replies rather than replaying them.
-4. **Continue without audio** can move an open call to text on the same session, retaining only acknowledged context. **No history** prevents recall and retention of conversation turns; it does not remove preexisting notes. Named continuity notes are authored and selected by hand, never drawn from other cast members. Pronunciation overrides touch voice playback only, not the transcript.
-5. Use **Call diagnostics → Download timing report** after ending a call. It contains timing and outcome fields, not lines, recordings, or conversation tokens. For actual hardware acceptance, after choosing the approved voice, follow [VOICE-RELEASE.md](VOICE-RELEASE.md). For the recognizer rather than the whole call, use [ASR-COMPARISON.md](ASR-COMPARISON.md).
+3. Put on headphones and tick **I’m using headphones** before interrupting by speaking. On speakers, use **Interrupt**. Use **Send what I said** after an unusually long pause. During a conversation, Option+Shift+I interrupts, Option+Shift+E ends the conversation, Option+Shift+M mutes, and Option+Shift+H holds or resumes; Commands lists them too. If a device disappears, the microphone is released; reselect the device, start again, or use **Chat by text**. A network reconnect discards ambiguous and stale replies rather than replaying them.
+4. **Chat by text** can move an open voice conversation to text on the same session, retaining only acknowledged context. **No history** prevents recall and retention of conversation turns; it does not remove preexisting notes. Named continuity notes are authored and selected by hand, never drawn from other cast members. Pronunciation overrides touch voice playback only, not the transcript.
+5. Use **Timing diagnostics → Download timing report** after ending a conversation. It contains timing and outcome fields, not lines, recordings, or conversation tokens. For actual hardware acceptance, after choosing the approved voice, follow [VOICE-RELEASE.md](VOICE-RELEASE.md). For the recognizer rather than the whole conversation, use [ASR-COMPARISON.md](ASR-COMPARISON.md).
 
 To check a saved pronunciation, use **Live Talk → Audio, conversation and privacy settings → Edit this character’s private profile → Check how this voice says a line**. Save pronunciation edits first, enter one short example, then choose **Render a rehearsal** and play the result. Written text stays unchanged. Rehearsal requires the character’s reviewed, approved saved voice; there is no substitute, automatic playback, or microphone capture. The preview is not saved in Dex Vox; DexDiffusion may retain its rendered clip. End a conversation before rehearsing.
 
 Use **Check microphone** in Live Talk audio settings to measure the currently selected input. Follow the quiet and spoken prompts. The browser computes levels locally and does not send, play, or save audio from this check. End the check before opening a conversation.
 
-After a microphone check or during an active call, **Microphone processing** shows the input track’s reported echo cancellation, noise suppression, and automatic gain control. Unknown means the browser did not report that setting. It does not measure acoustic echo, and opening the panel never starts the microphone.
+After a microphone check or during an active conversation, **Microphone processing** shows the input track’s reported echo cancellation, noise suppression, and automatic gain control. Unknown means the browser did not report that setting. It does not measure acoustic echo, and opening the panel never starts the microphone.
 
-The **Focus mode** button in Live Talk hides workspace navigation and extra controls. The microphone only starts after **Start conversation**. Press **Exit focus mode** or Escape to end the call and release the mic; Interrupt and End stay available during a call.
+The **Focus mode** button in Live Talk hides workspace navigation and extra controls. The microphone only starts after **Start conversation**. Press **Exit focus mode** or Escape to end the conversation and release the mic; **Interrupt** and **End conversation** stay available during a call.
 
 Use **Earlier instructions and pronunciations** in the character profile to compare or restore one of the five most recent saved versions. Restoring does not change the assigned voice, the current privacy setting, or an already running conversation.
 
@@ -118,12 +118,16 @@ requires assigning a voice you have personally approved to the selected cast slo
 
 Open the Dex Vox Dock app. In **Live Talk**, choose **DexGPT** and click **Chat by text**.
 This uses Big Mac's configured local model and does not request microphone access
-or invoke the voice engine. The text chat can also take over an active call and
+or invoke the voice engine. The text chat can also take over an active voice conversation and
 turn the microphone off. Character choices and session settings stay separate.
 
 To speak aloud, use **Set up voice** beside **Start conversation**. It opens
-Voice Shelf with the same character selected. Listen to the exact voice before
-using the single approval checkbox; then assign it and return to Live Talk.
+Voice Shelf with the same character selected. The approval checkbox stays
+unavailable until you play that exact voice's sample (or a draft candidate you
+then approve), or tick **I listened to this exact voice in DexDiffusion**. Voices
+that share a name show the last four characters of their fingerprint. After you
+assign, Dex Vox reads the assignment back and reports it as confirmed only when
+Live Talk returns the same profile, engine and fingerprint; then return to Live Talk.
 An absent, changed, or unavailable voice is never silently substituted.
 The text conversation is local and does not import your ChatGPT history.
 
@@ -172,7 +176,7 @@ or checks the listening approval box.
 
 ### Diagnosing a slow turn or a restarted render
 
-**Call diagnostics → Check model and timing** shows only timing and engine
+**Timing diagnostics → Check model and timing** shows only timing and engine
 metadata, never conversation content. It distinguishes worker wait, ASR,
 first nonempty model delta, first sentence synthesis, and first audio buffer.
 The browser adds time spent waiting on its first audio poll, decoding its first
@@ -296,7 +300,7 @@ Outputs use original selected takes, not finishing effects. Each ZIP also works 
 
 ### Live Talk spelling hints
 
-In **Audio, conversation and privacy settings**, enable **Use saved spellings for speech recognition** before starting a voice call. This opt-in uses a small set of written forms already saved in that character's **Pronunciations**; it does not send the spoken forms, instructions or recaps to the recognizer. Hints are for the local MLX Whisper model, apply only to that call, and require reviewing each recognized phrase before sending. The ordinary recognition path and text chat are unchanged. [MLX Whisper's local decoding options](https://github.com/ml-explore/mlx-examples/blob/main/whisper/mlx_whisper/transcribe.py) define the optional spelling hint. Tests establish how the terms are passed, not that they improve recognition on a real microphone.
+In **Audio, conversation and privacy settings**, enable **Use saved spellings for speech recognition** before starting a voice conversation. This opt-in uses a small set of written forms already saved in that character's **Pronunciations**; it does not send the spoken forms, instructions or recaps to the recognizer. Hints are for the local MLX Whisper model, apply only to that conversation, and require reviewing each recognized phrase before sending. The ordinary recognition path and text chat are unchanged. [MLX Whisper's local decoding options](https://github.com/ml-explore/mlx-examples/blob/main/whisper/mlx_whisper/transcribe.py) define the optional spelling hint. Tests establish how the terms are passed, not that they improve recognition on a real microphone.
 
 In **Voice Shelf → Check the assigned voice**, the named cast slot is inspected only when **Check voice now** is pressed. The short history stores status transitions and their times, not audio, voice identifiers or recognition text. A ready status means the exact saved binding matches; it is not a judgment of its sound.
 

@@ -231,7 +231,7 @@ async function staleResponse(browser, url, stop) {
       const held = page.waitForResponse(response => action(response, "hold"));
       await page.getByRole("button", {name:"Hold conversation", exact:true}).click();
       await held;
-      assert(await page.getByRole("button", {name:"Resume microphone", exact:true}).isVisible());
+      assert(await page.getByRole("button", {name:"Resume conversation", exact:true}).isVisible());
     } else {
       await end(page);
     }

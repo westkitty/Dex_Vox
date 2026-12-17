@@ -144,7 +144,7 @@ class ShelfTest(unittest.TestCase):
             with self.assertRaises(Problem):
                 studio.shelf.bind("projector","ready-voice","a"*16)
             studio.shelf.bind("projector","ready-voice","a"*16,reviewed=True)
-            self.assertEqual(backend.voice_readiness("projector"),{"state":"ready","name":"Ready Voice"})
+            self.assertEqual(backend.voice_readiness("projector"),{"state":"ready","name":"Ready Voice","id":"ready-voice","engine":"qwen3-tts-voice-design","fingerprint":"a"*16})
             self.assertEqual(backend.say("projector","Fixture spoken output.",Event(),backend.preflight("projector")),self.fx.voice)
             self.assertEqual(self.fx.mutations,["/api/voice/render"])
             self.assertEqual(backend.voice_readiness("tiger"),{"state":"unassigned"})

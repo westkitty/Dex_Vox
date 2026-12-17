@@ -41,7 +41,7 @@ const h=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
   const line=p.locator("#lines .line").first();
   assert.equal(await line.locator(".script-edit").evaluate(element=>element.open),false);
   assert(await line.getByText("Unsaved draft", {exact:false}).isVisible());
-  await line.getByRole("button",{name:"Save dialogue and pause",exact:true}).click();
+  await line.getByRole("button",{name:/^Save dialogue and pause · line \d+$/}).click();
   await p.waitForFunction(()=>document.querySelector("#lines textarea").value==="New wording, ready to save."&&
     !document.querySelector("#lines .line-draft:not([hidden])")?.textContent);
   await p.getByRole("button",{name:"Voice Shelf",exact:true}).click();

@@ -127,7 +127,7 @@ const helper=process.env.CHROMIUM_HELPER&&require(process.env.CHROMIUM_HELPER);
     await Promise.all([page.waitForResponse(response=>new URL(response.url()).pathname==="/api/live/close"&&response.ok()),end.click()]);
     assert(await page.evaluate(()=>proof.streams.every(stream=>stream.getTracks().every(track=>track.readyState==="ended"))));
     const hold=page.getByRole("button",{name:"Hold conversation",exact:true});
-    const resume=page.getByRole("button",{name:"Resume microphone",exact:true});
+    const resume=page.getByRole("button",{name:"Resume conversation",exact:true});
     const enterHold=async()=>{
       await start.press("Enter");await end.waitFor();
       await hold.press("Enter");

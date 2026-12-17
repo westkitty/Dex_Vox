@@ -169,7 +169,7 @@ const {chromium}=require("playwright"),assert=require("node:assert/strict");
    await p.getByRole("button",{name:"Start conversation"}).click();
    await p.getByText("Listening…",{exact:true}).waitFor();
    const hold=p.getByRole("button",{name:"Hold conversation"});
-   const resume=p.getByRole("button",{name:"Resume microphone"});
+   const resume=p.getByRole("button",{name:"Resume conversation"});
    const firstToken=(await p.waitForFunction(()=>proof.streams.length===1));
    await firstToken.dispose();
    await hold.click();

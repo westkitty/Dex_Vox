@@ -148,7 +148,11 @@ class LiveBackend:
             if bound and isinstance(error.__cause__, VoiceServiceUnavailable):
                 return {"state":"unavailable","reason":"voice_service"}
             return {"state":"unavailable" if bound else "unassigned"}
-        return {"state":"ready","name":profile["name"]} if profile else {"state":"unassigned"}
+        if not profile:
+            return {"state":"unassigned"}
+        # Exact identity lets the browser confirm the profile it assigned, not a same-named one.
+        return {"state":"ready","name":profile["name"],"id":profile["id"],
+                "engine":profile["engine"],"fingerprint":profile["fingerprint"]}
 
     def hear(self, pcm, stop, *, spelling=()):
         with self.asr_lock:
@@ -951,7 +955,7 @@ class LiveDesk:
             if self.sessions:
                 detail = ("rehearsing" if kind == "pronunciation" else
                           "previewing a voice" if kind == "voice preview" else "checking the wording")
-                raise Problem(f"End the current conversation before {detail}.")
+                raise Problem(f"End the current conversation before {detail}. If it was left open in a tab that closed or crashed, it ends by itself within 3 minutes.")
             # A closed token can still have a running model or voice worker.
             # All checks share that foreground capacity, not just the roundtable.
             self._prune_drained_workers()

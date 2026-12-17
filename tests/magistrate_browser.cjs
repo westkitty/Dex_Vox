@@ -41,7 +41,7 @@ const png=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
   }
   const missing=await browser.newPage();
   const absent=missing.waitForResponse(r=>r.url().endsWith("/persona/dexgpt-magistrate.png"));
-  await missing.goto(url);assert.equal((await absent).status(),404);
+  await missing.goto(url);assert.equal((await absent).status(),204);
   assert(await missing.locator(".channel-art").isVisible());
   assert(await missing.locator("#magistratePortrait").isHidden());
   console.log("PASS: pinned-art presentation, three distinct active motions, default/fallback, reduced motion, Migraine Mode, and cross-character isolation at 390px and 1360px.");

@@ -78,7 +78,7 @@ async function check(browser,fixture,width,closeScope){
       const posted=page.waitForResponse(r=>r.ok()&&r.url().endsWith("/api/profile/update"));
       await save.focus();await save.press("Enter");
       await posted;
-      await page.getByText("Character settings saved. New calls use these changes.").waitFor();
+      await page.getByText("Character settings saved. New conversations use these changes.").waitFor();
     }
     await saveRule("Kah-rath");
     const summary=page.locator("#pronunciationRehearsal > summary");

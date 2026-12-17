@@ -72,7 +72,7 @@ const {spawnSync} = require("node:child_process");
     await page.getByText("Interrupted. Listening…", {exact:true}).waitFor();
     await page.getByRole("button", {name:"End conversation"}).click();
     await page.getByText("Audio, conversation and privacy settings", {exact:true}).click();
-    await page.getByText("Call diagnostics (no conversation content)", {exact:true}).click();
+    await page.getByText("Timing diagnostics (no conversation content)", {exact:true}).click();
     // The download becomes available only after the completed call receipt returns.
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", {name:"Download timing report"}).click();

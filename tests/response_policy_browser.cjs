@@ -68,7 +68,7 @@ const {setTimeout:after}=require("node:timers/promises");
       await page.locator("#liveTranscriptInput").fill("Verify the fixture reply style.");
       await exact("Send text").click();
       await page.getByText("Fixture reply style verified: "+speaker+" / "+policy+".",{exact:true}).waitFor();
-      await exact("End text conversation").click();
+      await exact("End text chat").click();
       await page.getByText("Text conversation closed.",{exact:true}).waitFor();
     };
     outcome="hold";

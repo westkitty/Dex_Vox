@@ -47,7 +47,7 @@ const {chromium}=require("playwright");
       await start.click();await field.waitFor();
       assert.equal(await field.inputValue(),"A newer, unsent draft");
       assert.equal(await transcript.textContent(),"");
-      await p.getByRole("button",{name:"End text conversation",exact:true}).click();
+      await p.getByRole("button",{name:"End text chat",exact:true}).click();
       await p.getByText("Text conversation closed.",{exact:true}).waitFor();
     }else{
       await p.locator("#liveSettings > summary").click();
