@@ -32,9 +32,9 @@ try {
  assert.equal(await p.locator("#manualReview").isEnabled(),true,"approving a played candidate counts as listening");
  await p.locator("#manualReview").check();
  await p.getByRole("button",{name:/^Assign voice to /}).click();
- await p.locator("#voiceReadiness").filter({hasText:"Assignment was saved, but Live Talk could not confirm this exact voice."}).waitFor();
+ await p.locator("#voiceReadiness").filter({hasText:"Fixture Voice assigned to Codec. Live Talk confirmed this exact voice."}).waitFor();
  await p.locator("#selectedBinding").filter({hasText:"Current voice: Fixture Voice"}).waitFor();
  assert.deepEqual(errors,[]);
- console.log("PASS: draft audition, manual approval, exact Codec assignment and local recovery when Live Talk cannot verify it.");
+ console.log("PASS: draft audition, manual approval, exact Codec assignment and Live Talk confirmation of that exact voice.");
 }finally{await b.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
