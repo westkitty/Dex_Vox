@@ -12,8 +12,11 @@ const req={method:"POST",headers:{"Content-Type":"application/json"},body:'{}'};
 assert.equal((await fetch(url,req)).status,401);
 assert.equal((await fetch(url,{...req,headers:{...req.headers,Authorization:"Bearer "+token,Origin:"https://example.org"}})).status,403);
 const cs=await fetch(home+"/api/cast").then(r=>r.json());
-assert.equal(cs.cast.length,4);
-assert.equal(cs.cast[0].id,"dexgpt");
+const ids=cs.cast.map(c=>c.id);
+for(const id of ["tiger","dexgpt","codec","projector","mabel"]){
+ assert(ids.includes(id),"missing built-in cast member "+id);
+}
+assert.ok(ids.length>=5);
 const client=new Client({name:"dex-test",version:"1.0.0"},{capabilities:{}});
 const t=new StreamableHTTPClientTransport(url,{requestInit:{headers:{Authorization:"Bearer "+token}}});
 await client.connect(t);

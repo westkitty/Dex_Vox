@@ -1,5 +1,5 @@
 [project]
-name = "realtime-voice-agent"
+name = "dex-vox"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
@@ -21,8 +21,11 @@ packages = ["src/voice_agent"]
 
 [dependency-groups]
 dev = [
-    "pytest>=9.1.1",
+    "ruff==0.17.7",
 ]
 
-[tool.pytest.ini_options]
-markers = ["integration: drives the real server and hosted services (set RUN_INTEGRATION=1)"]
+[tool.ruff]
+target-version = "py312"
+# E9 (syntax/IO errors) and F (pyflakes: undefined names, unused imports,
+# dead code) — the high-signal subset for this repository's compact style.
+lint.select = ["E9", "F"]

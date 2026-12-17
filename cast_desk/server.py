@@ -6,9 +6,9 @@ import fcntl
 import hmac
 import hashlib
 import json
+import logging
 import os
 import re
-import sys
 import tempfile
 import shutil
 import threading
@@ -45,6 +45,7 @@ from .roundtable_reply import draft_reply as draft_roundtable_reply
 from .canon_advisory import CANON_ADVISORY_BODY_LIMIT, advise as canon_advisory
 
 HERE = Path(__file__).resolve().parent
+logger = logging.getLogger(__name__)
 WIDGET = "ui://widget/dex-vox-cast-v1.html"
 BLOCK = 96 * 1024
 PACKAGE_SLOT = threading.BoundedSemaphore(1)
@@ -54,6 +55,22 @@ MCP_AUDITION_SECONDS = 180
 MCP_SHELF_READ = frozenset({"dex_shelf_library", "dex_shelf_round", "dex_shelf_listen"})
 MCP_SHELF_FIXTURE = MCP_SHELF_READ | {"dex_shelf_design", "dex_shelf_audition"}
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
+# Exact request-body ceilings per route; anything unlisted stays at the default.
+BODY_LIMITS = {
+    "/api/import": MAX_WAV * 4 // 3 + 2048,
+    "/api/transcribe": 2_668_000,
+    "/api/live/utterance": MAX_MIC * 4 // 3 + 2048,
+    "/api/script/preview": 110_000,
+    "/api/script/create": 110_000,
+    "/api/profile/preview-portable-settings": 49_152,
+    "/api/profile/apply-portable-settings": 49_152,
+    "/api/translate-text": TRANSLATION_BODY_LIMIT,
+    "/api/translate-text/cancel": TRANSLATION_BODY_LIMIT,
+    "/api/canon/advisory": CANON_ADVISORY_BODY_LIMIT,
+    "/api/spoken-translation/asr": SPOKEN_BODY_LIMIT,
+    "/api/spoken-roundtable/cue": ROUND_TABLE_BODY_LIMIT,
+}
+DEFAULT_BODY_LIMIT = 16_000
 
 
 def tool(name, description, required, read=True):
@@ -182,32 +199,41 @@ class App:
             self.wake.wait(0.5)
             self.wake.clear()
             if self.stop.is_set():return
-            self.live.reap()
-            self.director.reap()
-            self.comparison.reap()
             try:
-                self.spoken_roundtable.reap()
-            except Problem:
-                # The spoken service retains its unsafe-cleanup blocker.
-                # Keep serving state; never attempt a substitute render.
-                pass
-            for job in self.studio.pending():
-                if self.stop.is_set():
-                    return
-                # Foreground work takes the next engine slot. Do not cancel an
-                # already-started render or change the queued take's voice.
-                if not self.render_admission.acquire(blocking=False):
+                self._worker_step()
+            except Exception:
+                # This thread is the only render queue and session reaper.
+                # A transient database or engine error must never kill it:
+                # log the failure and serve again on the next pass.
+                logger.exception("Background Desk worker step failed; continuing.")
+
+    def _worker_step(self):
+        self.live.reap()
+        self.director.reap()
+        self.comparison.reap()
+        try:
+            self.spoken_roundtable.reap()
+        except Problem:
+            # The spoken service retains its unsafe-cleanup blocker.
+            # Keep serving state; never attempt a substitute render.
+            pass
+        for job in self.studio.pending():
+            if self.stop.is_set():
+                return
+            # Foreground work takes the next engine slot. Do not cancel an
+            # already-started render or change the queued take's voice.
+            if not self.render_admission.acquire(blocking=False):
+                break
+            try:
+                if self.foreground_busy():
                     break
                 try:
-                    if self.foreground_busy():
-                        break
-                    try:
-                        self.studio.run(job)
-                    except Problem as e:
-                        with self.studio.connect() as c:
-                            c.execute("UPDATE job SET status='failed',error=? WHERE id=? AND status='running'", (str(e), job))
-                finally:
-                    self.render_admission.release()
+                    self.studio.run(job)
+                except Problem as e:
+                    with self.studio.connect() as c:
+                        c.execute("UPDATE job SET status='failed',error=? WHERE id=? AND status='running'", (str(e), job))
+            finally:
+                self.render_admission.release()
 
     def start(self, line_id, text, render_id, expected):
         value = self.studio.start(line_id, text, render_id, expected)
@@ -782,15 +808,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(415, {"error": "JSON required."})
         try:
             n = int(self.headers.get("Content-Length", "0"))
-            limit = MAX_WAV * 4 // 3 + 2048 if path == "/api/import" else 2_668_000 if path == "/api/transcribe" else MAX_MIC*4//3+2048 if path == "/api/live/utterance" else 110_000 if path in ("/api/script/preview","/api/script/create") else 49152 if path in ("/api/profile/preview-portable-settings","/api/profile/apply-portable-settings") else 16000
-            if path in ("/api/translate-text", "/api/translate-text/cancel"):
-                limit = TRANSLATION_BODY_LIMIT
-            if path == "/api/canon/advisory":
-                limit = CANON_ADVISORY_BODY_LIMIT
-            if path=="/api/spoken-translation/asr":
-                limit=SPOKEN_BODY_LIMIT
-            if path == "/api/spoken-roundtable/cue":
-                limit = ROUND_TABLE_BODY_LIMIT
+            limit = BODY_LIMITS.get(path, DEFAULT_BODY_LIMIT)
             if not 0 < n <= limit:
                 return self.json(413, {"error": "Request too large or empty."})
             request = json.loads(self.rfile.read(n))

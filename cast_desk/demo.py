@@ -30,16 +30,20 @@ def main():
     s.start(l["id"], RET, "demo-alt-4", l["active"])
     s.start(l["id"], RET, "demo-alt-4", l["active"])
     status = s.run("demo-alt-4")
-    assert status["status"] == "complete", status
+    if status["status"] != "complete":
+        raise SystemExit(f"Alternate take did not render: {status}")
     after = s.scene(SID)
     shift = after["lines"][3]["samples"] - before["lines"][3]["samples"]
     for i, (x, y) in enumerate(zip(before["lines"], after["lines"])):
-        if i != 3:
-            assert x["active"] == y["active"] and x["takes"] == y["takes"]
-        assert y["start_sample"] == x["start_sample"] + (shift if i > 3 else 0)
+        # Explicit checks, not assert: `python -O` must not erase the proof.
+        if i != 3 and not (x["active"] == y["active"] and x["takes"] == y["takes"]):
+            raise SystemExit(f"Line {i} changed unexpectedly during a single-line retake.")
+        if y["start_sample"] != x["start_sample"] + (shift if i > 3 else 0):
+            raise SystemExit(f"Line {i} start_sample was not retimed from actual samples.")
     wav = s.export(SID)
     n, _ = audio_info(wav)
-    assert n == after["samples"]
+    if n != after["samples"]:
+        raise SystemExit("Exported sample count does not match the timeline.")
     (a.output / "The Empty Box - Dex Vox Cast.wav").write_bytes(wav)
     proof = {"sample_rate": RATE, "final_samples": n, "final_seconds": n / RATE,
              "scene_sha256": hashlib.sha256(wav).hexdigest(), "retimed_samples": shift,

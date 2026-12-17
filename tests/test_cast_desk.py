@@ -1,9 +1,8 @@
-import hashlib
 import tempfile
 import threading
 import unittest
 from unittest.mock import patch
-from cast_desk.studio import Studio, canonical_wav, audio_info, Problem, RATE
+from cast_desk.studio import Studio, canonical_wav, audio_info, Problem
 from cast_desk.server import App
 
 

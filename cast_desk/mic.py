@@ -1,5 +1,4 @@
 """Optional push-to-talk using an existing local MLX Whisper directory."""
-import io
 import subprocess
 import sys
 import tempfile

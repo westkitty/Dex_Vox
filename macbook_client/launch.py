@@ -1,5 +1,5 @@
 """Own only this local pilot's processes. No daemon, no changes to production."""
-import contextlib, json, os, pathlib, re, select, signal, socket, subprocess, sys, time, urllib.request
+import json, os, pathlib, re, select, signal, socket, subprocess, sys, time, urllib.request
 BASE=pathlib.Path(__file__).resolve().parent.parent
 LOCAL="http://127.0.0.1:"
 def stop(p):

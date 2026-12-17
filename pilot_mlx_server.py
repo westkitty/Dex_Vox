@@ -19,7 +19,6 @@ from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.processors.aggregators.llm_context import LLMContext
 from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair,LLMUserAggregatorParams
 from pilot_mlx_tts import MLXKokoroTTS, warm_mlx
-from pipecat.transcriptions.language import Language
 from voice_agent.services import build_stt,build_llm
 from voice_agent.metrics.observer import TurnLatencyObserver
 
@@ -56,8 +55,10 @@ async def voice(ws:WebSocket):
     if active or ws.headers.get("origin") not in ORIGINS:
         await ws.close(code=1008);return
     active=True
-    await ws.accept()
     try:
+        # Accept must sit inside the try: a failed handshake still has to
+        # clear the active flag or every later connection is refused.
+        await ws.accept()
         stt=build_stt("whisper_mlx")
         llm=build_llm()
         tts=MLXKokoroTTS()

@@ -8,7 +8,6 @@ and launcher conditions are real; no actual Brave, SSH, or AppleScript can run.
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-import os
 from pathlib import Path
 import socket
 import subprocess

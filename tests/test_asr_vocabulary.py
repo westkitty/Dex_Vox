@@ -80,7 +80,7 @@ class VocabularyTest(TestCase):
         self.hinted.assert_not_called()
 
     def test_default_mlx_invocation_only_adds_hint_when_requested(self):
-        import numpy  # Load before replacing the fixture-only MLX entry.
+        import numpy  # noqa: F401  — Load before replacing the fixture-only MLX entry.
         module=Mock()
         module.transcribe.return_value={"text":" synthetic output "}
         with patch.dict("sys.modules",{"mlx_whisper":module}):

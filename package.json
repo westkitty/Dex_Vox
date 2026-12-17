@@ -1,0 +1,12 @@
+{
+  "name": "dex-vox-tests",
+  "private": true,
+  "description": "Test-only Node dependencies for Dex Vox browser and MCP connector checks. The app itself ships as static files with no build step; CI installs these into a temp prefix.",
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "playwright": "1.62.1"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

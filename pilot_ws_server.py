@@ -47,8 +47,10 @@ async def voice(ws:WebSocket):
     if active or ws.headers.get("origin") not in ORIGINS:
         await ws.close(code=1008);return
     active=True
-    await ws.accept()
     try:
+        # Accept must sit inside the try: a failed handshake still has to
+        # clear the active flag or every later connection is refused.
+        await ws.accept()
         stt=build_stt("whisper_mlx")
         llm=build_llm()
         tts=KokoroTTSService(model_path=str(baseline.KOKORO/"kokoro-v1.0.onnx"),voices_path=str(baseline.KOKORO/"voices-v1.0.bin"),

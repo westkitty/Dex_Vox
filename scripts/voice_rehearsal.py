@@ -19,7 +19,7 @@ def main():
         if len(raw)>12288:
             raise Problem("Rehearsal suite exceeds 12 KiB.")
         report=run_suite(json.loads(raw))
-    except (OSError,ValueError,Problem) as error:
+    except (OSError,ValueError,Problem):
         parser.exit(2,"Invalid rehearsal suite. Supply a version 1 fixture JSON file.\n")
     print(json.dumps(report,indent=2))
     return int(any(case["status"]!="pass" for case in report["cases"]))

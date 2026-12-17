@@ -13,7 +13,8 @@ From the source checkout, run
 `python3 -m unittest discover -s tests -p test_private_connector_fixture.py`.
 The test starts and tears down its own fixture. If an MCP SDK is already present,
 the optional `tests/private_connector_sdk.cjs` probes the real SDK and verifies
-the fixture WAV. For that probe only:
+the fixture WAV; CI rehearses this probe on every pull request (see
+[CONTRIBUTING.md](../CONTRIBUTING.md) for the local command). For that probe only:
 
 1. In a private local shell, create a throwaway key (do not reuse a production
    key): `export DEX_VOX_FIXTURE_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"`.

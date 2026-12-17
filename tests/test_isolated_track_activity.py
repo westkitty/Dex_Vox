@@ -141,7 +141,7 @@ class IsolatedTrackActivityTests(unittest.TestCase):
                 analyzer.run(self.path,sealed,confirmed=True)
 
     def test_track_aliases_and_revoked_bad_manifest_pin_do_not_produce_ranges(self):
-        sealed=self.seal()
+        self.seal()
         with self.assertRaises(activity.ActivityError):
             activity.ActivityAnalyzer().run(self.path,"0"*64,confirmed=True)
         self.manifest["tracks"][1]["file"]="linked.wav"

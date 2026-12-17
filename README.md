@@ -40,7 +40,10 @@ after startup completes. If startup fails, check the local server log path
 printed by the launcher and verify the pinned model assets and Python environment.
 
 Fixture regression (no Mac, mic, model weights, or voice service required;
-requires NumPy): `python3 -m unittest discover -s tests -p test_pilot_startup.py`.
+requires NumPy): `python3 -m unittest discover -s tests -p 'test_*.py'` runs the
+full suite — the same set CI runs — while `-p test_pilot_startup.py` limits it
+to the offline startup check. Lint with `ruff check .`. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the browser and MCP connector checks.
 
 ## Provenance
 

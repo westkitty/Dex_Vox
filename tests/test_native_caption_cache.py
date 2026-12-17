@@ -5,6 +5,7 @@ from pathlib import Path
 import stat
 from tempfile import TemporaryDirectory
 from threading import Event
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -126,6 +127,13 @@ class NativeCaptionCacheTests(unittest.TestCase):
         self.assertEqual(list(self.temp.iterdir()),[])
         entry.unlink()
         entry.symlink_to(exact)
+        # The race below recreates this link in place during staging.
+        # Filesystems that recycle symlink inodes and quantize timestamps to
+        # the clock tick (ext4 on coarse-HZ kernels) give the recreated link
+        # a byte-identical stamp when the recording and the swap land in the
+        # same tick, so fail-closed detection would never fire. Step past one
+        # full clock tick so the recorded and post-swap stamps are distinct.
+        time.sleep(0.05)
 
         def replace_repolink(source,destination,name):
             self.write_double(source,destination,name)

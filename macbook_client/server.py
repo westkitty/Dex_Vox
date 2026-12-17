@@ -57,7 +57,7 @@ class BoundedKokoro(MLXKokoroTTS):
             except Exception:
                 emit("failed")
             finally:emit("end")
-        worker=loop.run_in_executor(EXEC,work);first=True
+        loop.run_in_executor(EXEC,work);first=True
         try:
             while True:
                 kind,a=await q.get()
@@ -178,8 +178,10 @@ async def voice(ws:WebSocket):
         native and (not TOKEN or not hmac.compare_digest(native,TOKEN) or not re.fullmatch(r"[0-9a-f-]{36}",sid))):
         await ws.close(code=1008);return
     active=True
-    await ws.accept()
     try:
+        # Accept must sit inside the try: a failed handshake still has to
+        # clear the active flag or every later connection is refused.
+        await ws.accept()
         try:past=history(sid)
         except sqlite3.Error:past=[]
         wire=Wire(ws.query_params.get("events")=="1",sid)
