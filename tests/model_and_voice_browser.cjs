@@ -52,7 +52,7 @@ const assert=require("node:assert/strict");
     await p.locator("#liveTranscriptInput").waitFor();
     assert.deepEqual(prepared,["test","test"]);
     assert.deepEqual(starts,[{model:"test",prepared:["test"]}]);
-    await p.getByRole("button",{name:"End text conversation",exact:true}).click();
+    await p.getByRole("button",{name:"End text chat",exact:true}).click();
     await p.getByText("Text conversation closed.",{exact:true}).waitFor();
     prepared.length=finished.length=starts.length=0;
     await p.locator("#modelSettings summary").click();
