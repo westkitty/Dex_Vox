@@ -215,7 +215,7 @@
   const prompt=field(details,"Character instructions","textarea","profilePrompt");
   const terms=field(details,"Pronunciations: one per line, written = spoken","textarea","profilePronunciations");
   const defaultPrivate=field(details,"Default to no history","input","profileNoHistory");defaultPrivate.type="checkbox";
-  const profileWrites=new Set();
+  const profileWrites=new Map();
   function paintProfileEditor(){
     const ready=styleView?.profileLoaded===true;
     prompt.disabled=terms.disabled=defaultPrivate.disabled=!ready;
@@ -226,13 +226,14 @@
     if(!speaker||view?.speaker!==speaker||!view.profileLoaded||profileWrites.has(speaker))return;
     const draft={prompt:prompt.value,terms:terms.value,privateDefault:defaultPrivate.checked,activePrivacy:noHistory.checked};
     const isCurrent=()=>styleView===view&&character===speaker;
-    profileWrites.add(speaker);paintProfileEditor();
+    let finishWrite;
+    profileWrites.set(speaker,new Promise(resolve=>{finishWrite=resolve;}));paintProfileEditor();
     try{
       const pronunciation=draft.terms.split("\n").filter(l=>l.trim()).map(line=>{
         const i=line.indexOf("=");if(i<1)throw Error("Use written = spoken for each pronunciation.");
         return {text:line.slice(0,i).trim(),spoken:line.slice(i+1).trim()};
       });
-      const saved=await api("profile/update",{speaker,settings:{prompt:draft.prompt,pronunciation,no_history:draft.privateDefault}});
+      const saved=await api("profile/update",{speaker,settings:{prompt:draft.prompt,pronunciation,no_history:draft.privateDefault}},AbortSignal.timeout(10000));
       if(!isCurrent())return;
       if(typeof saved?.prompt!=="string"||!Array.isArray(saved.pronunciation)||typeof saved.no_history!=="boolean")
         throw Error("Dex Vox did not confirm the saved character settings.");
@@ -249,7 +250,7 @@
       await loadCharacterRevisions();
       if(isCurrent())msg.textContent="Character settings saved. New conversations use these changes.";
     }catch(error){if(isCurrent())msg.textContent=error.message;}
-    finally{profileWrites.delete(speaker);paintProfileEditor();}
+    finally{profileWrites.delete(speaker);finishWrite();paintProfileEditor();}
   });
   const cadence=field(details,"Reply style for the next conversation","select","responsePolicy");
   cadence.parentElement.className="full";
@@ -874,6 +875,13 @@
     const who=character;if(!who)return;
     const version=++profileSerial;
     const style=styleView, styleRevision=style?.revision;
+    const pendingWrite=refreshSettings&&profileWrites.get(who);
+    // Coming back to this character while its earlier save is pending is
+    // a new view. Don't populate it from the old store or unlock local history.
+    if(pendingWrite){
+      await pendingWrite;
+      if(version!==profileSerial||who!==character||style!==styleView)return;
+    }
     let result;
     try{result=await api("profile/read",{speaker:who},style&&!style.ready?AbortSignal.timeout(8000):undefined);}
     catch(error){
