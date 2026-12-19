@@ -27,6 +27,12 @@ def resident_seconds(reply, selected, digest, *, context, now=None):
     row = next(item for item in reply["models"] if isinstance(item, dict) and item.get("name") == selected)
     if row.get("model", selected) != selected or type(row.get("context_length")) is not int or row["context_length"] != context:
         return None
+    remaining = reported_lease_seconds(row, now=now)
+    return remaining if remaining is not None and remaining >= MIN_REMAINING_SECONDS else None
+
+
+def reported_lease_seconds(row, *, now=None):
+    """Return seconds for an explicit timezone-aware broker lease, if valid."""
     raw = row.get("expires_at")
     if not isinstance(raw, str) or not 1 <= len(raw) <= 64:
         return None
@@ -37,4 +43,4 @@ def resident_seconds(reply, selected, digest, *, context, now=None):
     if expiration.tzinfo is None or expiration.utcoffset() is None:
         return None
     remaining = floor((expiration - (now if now is not None else datetime.now(UTC))).total_seconds())
-    return remaining if remaining >= MIN_REMAINING_SECONDS else None
+    return remaining

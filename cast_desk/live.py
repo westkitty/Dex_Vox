@@ -14,7 +14,7 @@ from urllib.request import Request, build_opener, ProxyHandler
 import uuid
 
 from .asr_vocabulary import spelling_hints
-from .engine_lifecycle import PASSIVE_TIMEOUT, resident_seconds
+from .engine_lifecycle import PASSIVE_TIMEOUT, reported_lease_seconds, resident_seconds
 from .engine_ports import LiveEnginePorts, local_engine_ports
 from .live_events import VoiceEvent, MAX_TRACE
 from .live_caption_capture import LiveCaptionCapture
@@ -235,21 +235,29 @@ class LiveBackend:
                 raise Problem("The selected local model changed while preparing. Refresh installed models and choose the model again.")
             raise Problem("The selected local model changed. End this conversation and start a new one.")
 
-    def loaded(self, selected, digest=None):
+    def _loaded_lease(self, selected, digest=None):
         reply=self.ollama("/api/ps")
         if not isinstance(reply,dict) or not isinstance(reply.get("models"),list):
             raise Problem("Ollama could not verify the loaded model. Check local services, then try Load selected model again.")
         rows = [row for row in reply["models"] if isinstance(row, dict) and row.get("name") == selected]
         if len(rows) != 1:
-            return False
+            return None
         row = rows[0]
-        # Older brokers reported only the name after an explicit load. Do
-        # not pretend they advertised a pin, but never ignore a contradiction
-        # when the running-model response includes the newer fields.
-        return (row.get("model", selected) == selected and not remote_metadata(row)
+        # Older brokers reported only the name after an explicit load.
+        # Accept that legacy response, but never ignore a contradictory
+        # advertised lease, context or pin.
+        if not (row.get("model", selected) == selected and not remote_metadata(row)
                 and ("context_length" not in row or
                      type(row["context_length"]) is int and row["context_length"] == LIVE_CONTEXT_TOKENS)
-                and (digest is None or "digest" not in row or local_catalog(reply).get(selected) == digest))
+                and (digest is None or "digest" not in row or local_catalog(reply).get(selected) == digest)):
+            return None
+        if "expires_at" not in row:
+            return IDLE_SECONDS
+        remaining = reported_lease_seconds(row)
+        return min(remaining, IDLE_SECONDS) if remaining is not None and remaining > 0 else None
+
+    def loaded(self, selected, digest=None):
+        return self._loaded_lease(selected, digest) is not None
 
     def reuse_warm(self, selected, digest):
         try:
@@ -268,9 +276,10 @@ class LiveBackend:
             "model":selected,"keep_alive":"90s","stream":False,
             "options":{"num_ctx":LIVE_CONTEXT_TOKENS},
         },timeout=75)
-        if not isinstance(answer,dict) or answer.get("error") or not self.loaded(selected, digest):
+        remaining = self._loaded_lease(selected, digest) if isinstance(answer, dict) and not answer.get("error") else None
+        if remaining is None:
             raise Problem("Ollama did not confirm a warm model. Check local services, then try Load selected model again.")
-        return {"loaded":selected,"idle_seconds":IDLE_SECONDS}
+        return {"loaded":selected,"idle_seconds":remaining}
 
     def generate(self, messages, stop, model=None, warm=False, *, inference_preset=STANDARD_INFERENCE_PRESET):
         if stop.is_set():

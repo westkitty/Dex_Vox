@@ -368,16 +368,26 @@ class Studio:
             raw = self.shelf.render(row["speaker"], row["text"], bound) if bound else self.renderer(row["speaker"], row["text"])
             n, _ = audio_info(raw)
         except Exception as e:
-            message = str(e) if isinstance(e, Problem) else "Local render failed; previous take preserved."
+            return self._fail_render(j, e, "Local render failed; previous take preserved.")
+        try:
             with self.connect() as c:
-                c.execute("UPDATE job SET status='failed',error=? WHERE id=? AND status='running'", (message, j))
+                c.execute("BEGIN IMMEDIATE")
+                if self._status(c, j)["status"] == "running":
+                    line = self._line(c, row["line"])
+                    source = (("Approved DexDiffusion / " if bound.get("reviewed") else "DexDiffusion / ")
+                              + bound["profile"]) if bound else voice_label(row["speaker"])
+                    self._store(c, line, j, row["text"], source, raw, n, line["active"] == row["expected"])
+                    c.execute("UPDATE job SET status='complete' WHERE id=?", (j,))
                 return self._status(c, j)
+        except Exception as e:
+            # The finalization transaction rolls back the new take and active selection.
+            # Use a separate transaction so the queue slot does not stay stuck as running.
+            return self._fail_render(j, e, "Could not save the new take; previous take preserved.")
+
+    def _fail_render(self, j, error, fallback):
+        message = str(error) if isinstance(error, Problem) else fallback
         with self.connect() as c:
-            c.execute("BEGIN IMMEDIATE")
-            if self._status(c, j)["status"] == "running":
-                line = self._line(c, row["line"])
-                self._store(c, line, j, row["text"], (("Approved DexDiffusion / " if bound.get("reviewed") else "DexDiffusion / ")+bound["profile"]) if bound else voice_label(row["speaker"]), raw, n, line["active"] == row["expected"])
-                c.execute("UPDATE job SET status='complete' WHERE id=?", (j,))
+            c.execute("UPDATE job SET status='failed',error=? WHERE id=? AND status='running'", (message, j))
             return self._status(c, j)
 
     def _store(self, c, line, tid, text, source, raw, n, select):

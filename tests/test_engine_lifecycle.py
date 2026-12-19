@@ -93,7 +93,7 @@ class ExistingLivePreparationTest(unittest.TestCase):
         self.assertTrue(second["reused"])
         self.assertEqual(second["loaded"], MODEL)
         self.assertGreaterEqual(second["idle_seconds"], 85)
-        self.assertLess(second["idle_seconds"], first["idle_seconds"])
+        self.assertLessEqual(second["idle_seconds"], first["idle_seconds"])
         self.assertEqual(second["inference_options"]["num_ctx"], 2048)
         self.assertEqual(second["inference_options"]["num_predict"], 56)
         self.assertEqual(self.generations, 1)
