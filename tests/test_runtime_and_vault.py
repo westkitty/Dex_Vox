@@ -62,6 +62,28 @@ class RuntimeAndVault(unittest.TestCase):
                 finally:
                     status.close()
 
+    def test_empty_verified_catalog_differs_from_missing_selected_model_or_offline_broker(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app=App(Studio(Path(tmp)), model="pinned:4b")
+            try:
+                for name, payload, expected in (
+                    ("empty", {"models":[]}, "no_verified_local_models"),
+                    ("remote_only", {"models":[{"name":"remote:latest","digest":"a"*64,"remote_host":"PRIVATE"}]}, "no_verified_local_models"),
+                    ("missing_selection", {"models":[{"name":"unrelated:4b","digest":"b"*64}]}, "model_missing"),
+                    ("malformed", {"models":"PRIVATE"}, "unavailable")
+                ):
+                    with self.subTest(name=name):
+                        broker=Mock(return_value=payload)
+                        app.live.backend.ollama=broker
+                        self.assertEqual(app.runtime._safe(app.runtime._ollama), {"state":expected})
+                        broker.assert_called_once_with("/api/tags")
+                broker=Mock(side_effect=OSError("PRIVATE"))
+                app.live.backend.ollama=broker
+                self.assertEqual(app.runtime._safe(app.runtime._ollama), {"state":"unavailable"})
+                broker.assert_called_once_with("/api/tags")
+            finally:
+                app.close()
+
     def test_snapshot_keeps_both_db_and_profiles_and_rejects_tamper(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

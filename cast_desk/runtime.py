@@ -140,6 +140,8 @@ class RuntimeStatus:
             return {"state":"not_configured"}
         backend=self.app.live.backend
         catalog = backend.local_catalog()
+        if not catalog:
+            return {"state": "no_verified_local_models"}
         selected = configured_name(self.app.model, catalog)
         if selected is None:
             return {"state": "model_missing"}

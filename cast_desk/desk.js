@@ -1240,6 +1240,7 @@ const services=$("#serviceReadiness"), serviceResults=$("#serviceResults"), serv
 const componentNames={ollama:"Default conversation model",asr:"Speech recognition",voice_shelf:"Voice Shelf"};
 const serviceLabels={available:"Available",configured:"Configured; not tested with audio",checking:"Checking…",
   not_configured:"Not configured",model_missing:"Configured model not found",runtime_missing:"Speech runtime not installed",
+  no_verified_local_models:"Ollama answered, but no verified local models are available. Restore an existing model on the computer running Dex Vox, then use Refresh checks.",
   unavailable:"Not responding",
   model_incompatible:"Doesn’t support chat. Pick another installed model in Conversation model.",
   model_not_local:"Runs remotely. Pick an installed local model in Conversation model.",
