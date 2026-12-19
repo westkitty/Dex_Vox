@@ -28,6 +28,7 @@
   effectiveModel.setAttribute("role","status");effectiveModel.hidden=true;
   const modelHome=document.createComment("active model location");modelRoot.append(modelHome,effectiveModel);
   let character=null, session=null, textRun=null, textStarting=false, textClosing=null, voiceStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
+  let privacyReady=false;
   const modelInfo=el("p","Choose an installed model to load it before you speak.");
   modelInfo.className="hint";modelInfo.setAttribute("role","status");modelRoot.append(modelInfo);
   let defaultModel=null, missingModel=null, catalogKnown=false, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=null, expiryTimer, catalogRevision=0;
@@ -200,10 +201,12 @@
   modeEffective.setAttribute("role","status");modeEffective.hidden=true;
   root.append(modeHelp,modeEffective);
   window.addEventListener("vox:character",()=>{mode.value="neutral";});
-  const noHistory=field(root,"Use no history when starting a conversation","input","liveNoHistory");noHistory.type="checkbox";
+  const noHistory=field(root,"Use no history when starting a conversation","input","liveNoHistory");noHistory.type="checkbox";noHistory.checked=noHistory.disabled=true;
+  const startPrivate=()=>!privacyReady||noHistory.checked;
   const recap=field(root,"Continuity notes for new conversations with this character","select","liveRecap");
   const privacyState=el("p");privacyState.className="hint";privacyState.id="livePrivacyState";
   privacyState.setAttribute("role","status");
+  noHistory.setAttribute("aria-describedby",privacyState.id);
   const privacyHome=document.createComment("privacy status location");
   const modeHome=document.createComment("session purpose location");
   modeEffective.before(modeHome);root.append(privacyHome,privacyState);
@@ -756,7 +759,7 @@
   byId("textConversation").append(bookmarks);
   function bookmarksPrivate(){
     const active=session||textRun;
-    return active?active.no_history!==false:noHistory.checked;
+    return active?active.no_history!==false:startPrivate();
   }
   function syncBookmarks(){
     const active=session||textRun, hidden=bookmarksPrivate()||textStarting||voiceStarting;
@@ -793,7 +796,7 @@
     bookmarkTurn=event.detail;syncBookmarks();
   });
   root.append(msg);
-  window.voxLive.selectedOptions=()=>({model:models.value||null,recap_id:!noHistory.checked&&recap.value||null,no_history:noHistory.checked,
+  window.voxLive.selectedOptions=()=>({model:models.value||null,recap_id:!startPrivate()&&recap.value||null,no_history:startPrivate(),
     ...(presets.value==="standard"?{}:{inference_preset:presets.value}),
     ...(mode.value==="neutral"?{}:{session_mode:mode.value})});
   function needCharacter(){if(!character)throw Error("Choose a character first.");return character;}
@@ -849,9 +852,9 @@
       if(bookmarks.parentElement===transcript)byId("textConversation").append(bookmarks);
     }
     const locked=!!active||textStarting||!!textClosing||voiceStarting;
-    noHistory.disabled=locked;
-    recap.disabled=locked||noHistory.checked||!loadedRecaps.length;
-    recapPreview.hidden=locked||!selected||noHistory.checked;
+    noHistory.disabled=locked||!privacyReady;
+    recap.disabled=locked||startPrivate()||!loadedRecaps.length;
+    recapPreview.hidden=locked||!selected||startPrivate();
     recapPreview.textContent=recapPreview.hidden?"":selected.text;
     privacyState.textContent=active
       ? (active.no_history===true ? "Active conversation: no history." : active.no_history===false
@@ -859,6 +862,7 @@
         +(textRun&&active===textRun?" End the text chat to change these settings.":" End the conversation to change these settings.")
       : textClosing?"Closing the text chat. Settings are locked."
         : locked?"Opening a conversation. Settings are locked."
+        :!privacyReady?"Until this character’s privacy preference is confirmed, new conversations start without history or a recap."
         :"These choices apply to new conversations with this character. Clear the selected recap to stop using it.";
   }
   recap.onchange=paintActivation;
@@ -900,7 +904,8 @@
     if(refreshSettings){
       prompt.value=s.prompt||"";
       terms.value=s.pronunciation.map(x=>x.text+" = "+x.spoken).join("\n");
-      noHistory.checked=s.no_history;defaultPrivate.checked=s.no_history;
+      privacyReady=typeof s.no_history==="boolean";
+      noHistory.checked=defaultPrivate.checked=s.no_history!==false;
       paintProfileEditor();
     }
     loadedRecaps=result.recaps;
@@ -1058,6 +1063,7 @@
     }
   }
   window.addEventListener("vox:character",e=>{
+    privacyReady=false;noHistory.checked=true;
     resetPortable();clearRehearsal(true);rehearsalRules=null;bookmarkEpoch++;bookmarkTurn=null;bookmarkName.value="";bookmarkStatus.textContent="";bookmarkList.replaceChildren();character=e.detail;endText();loadBookmarks();loadCharacterRevisions();loadedRecaps=[];recap.replaceChildren();
     recapSearch.value="";renderEditor("");paintRecap();paintActivation();
     startStyleView(character);

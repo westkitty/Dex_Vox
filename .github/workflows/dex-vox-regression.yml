@@ -68,6 +68,7 @@ jobs:
           bash scripts/voice_browser_ci.sh tests/bookmark_browser.cjs
           bash scripts/voice_browser_ci.sh tests/character_revision_browser.cjs
           bash scripts/voice_browser_ci.sh tests/profile_save_race_browser.cjs
+          bash scripts/voice_browser_ci.sh tests/profile_privacy_switch_browser.cjs
           bash scripts/voice_browser_ci.sh tests/immersive_browser.cjs
           bash scripts/voice_browser_ci.sh tests/chamber_keyboard_transport_browser.cjs
           bash scripts/voice_browser_ci.sh tests/magistrate_browser.cjs
