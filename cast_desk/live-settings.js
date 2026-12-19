@@ -30,7 +30,7 @@
   let character=null, session=null, textRun=null, textStarting=false, textClosing=null, voiceStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
   const modelInfo=el("p","Choose an installed model to load it before you speak.");
   modelInfo.className="hint";modelInfo.setAttribute("role","status");modelRoot.append(modelInfo);
-  let defaultModel=null, catalogKnown=false, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=null, expiryTimer;
+  let defaultModel=null, catalogKnown=false, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=null, expiryTimer, catalogRevision=0;
   const MODEL_IDLE_MESSAGE="The model may be idle. Load it again, or start a conversation.";
   const stillWarm=()=>expires!==null&&Date.now()<expires.wall&&performance.now()<expires.monotonic;
   function refreshWarmStatus(){
@@ -62,10 +62,18 @@
   }
   const loadAgain=button(modelRoot,"Load selected model",()=>prepare(true));
   loadAgain.hidden=true;
-  const refreshModels=button(modelRoot,"Refresh installed models",()=>listModels());
-  async function listModels(){
+  const refreshModels=button(modelRoot,"Refresh installed models",()=>listModels(true));
+  async function listModels(explicit=false){
     if(listTask)return listTask;
     refreshModels.disabled=true;
+    if(explicit){
+      // A refresh can reveal a removed or replaced model under the same name.
+      // Never carry a prior ready receipt across the fresh catalog boundary.
+      catalogRevision++;
+      prepared=null;expires=null;wanted=null;clearTimeout(expiryTimer);
+      catalogKnown=false;
+      modelInfo.textContent="Checking installed models…";
+    }
     listTask=(async()=>{
       try{
         const names=await api("live/models",{},AbortSignal.timeout(8000));
@@ -75,7 +83,7 @@
           ...names.installed.filter(name=>name!==defaultModel&&name!==defaultModel+":latest").map(name=>[name,name])
         ]);
         menuLoaded=names.installed.length>0;
-        if(!preparing&&(!prepared||prepared!==currentPick().key))modelInfo.textContent=menuLoaded
+        if(explicit||!preparing&&(!prepared||prepared!==currentPick().key))modelInfo.textContent=menuLoaded
           ?"Choose a model to load it before you speak.":"No local model is configured.";
         syncModelControls();
         catalogKnown=true;
@@ -87,6 +95,9 @@
   }
   async function prepare(force=false,duringStartup=false){
     if(session||textRun||models.disabled&&!duringStartup)return;
+    if(listTask&&!(await listTask))return;
+    if(!catalogKnown&&!(await listModels()))return;
+    if(session||textRun||models.disabled&&!duringStartup)return;
     const choice=currentPick();if(!choice.model)return;
     if(!force&&!preparing&&prepared===choice.key&&stillWarm())return;
     wanted=choice;
@@ -97,6 +108,7 @@
     preparing=(async()=>{
       while(wanted){
         const {model,preset,key}=wanted;wanted=null;
+        const observedCatalog=catalogRevision;
         // Another request can change which model is loaded even if it later
         // fails. Only a fresh confirmation can restore the ready indicator.
         prepared=null;expires=null;clearTimeout(expiryTimer);
@@ -104,6 +116,7 @@
         try{
           const requestClock={wall:Date.now(),monotonic:performance.now()};
           const result=await api("live/prepare-model",{model,...(preset==="standard"?{}:{inference_preset:preset})});
+          if(observedCatalog!==catalogRevision)continue;
           if(result.loaded!==model&&result.loaded!==model+":latest")throw Error("The selected model was not confirmed.");
           if(preset!=="standard"&&result.inference_preset!==preset)throw Error("The reply length was not confirmed.");
           if(!Number.isInteger(result.idle_seconds)||result.idle_seconds<1||result.idle_seconds>90)
@@ -120,6 +133,7 @@
             ?model+" · Ready to talk"+(preset==="standard"?"":" · "+presetLabels[preset])
             :MODEL_IDLE_MESSAGE;
         }catch(error){
+          if(observedCatalog!==catalogRevision)continue;
           if(wanted?.key===key)wanted=null;
           if(currentPick().key===key&&!wanted)modelInfo.textContent="Couldn’t load "+model+". "+error.message;
         }
