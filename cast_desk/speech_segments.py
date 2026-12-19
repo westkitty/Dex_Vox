@@ -65,10 +65,15 @@ def text_reply(parts,stop):
     for part in parts:
         if stop.is_set():
             return ""
-        if len(part)>remaining:
-            stored.append(part[:remaining])
-            return "".join(stored).strip()+"…"
-        if part:
-            stored.append(part)
-            remaining-=len(part)
+        if not stored:
+            part=part.lstrip()
+        kept=part[:remaining]
+        if kept:
+            stored.append(kept)
+            remaining-=len(kept)
+        tail=part[len(kept):]
+        # Provider padding is not visible content. Only mark truncation after
+        # seeing omitted non-whitespace; never store overflow while checking.
+        if tail and not tail.isspace():
+            return "".join(stored).rstrip()+"…"
     return "" if stop.is_set() else "".join(stored).strip()

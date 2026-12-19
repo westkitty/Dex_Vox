@@ -115,6 +115,24 @@ class CharacterResponsePolicy(unittest.TestCase):
                 session = self.open_session(text_only=True, no_history=True)
                 self.assertEqual(self.reply(session, "transcript")["reply"], body)
 
+    def test_standard_counts_visible_text_not_provider_padding(self):
+        body = "x" * 2999 + "."
+        for chunks in (["   " + body + "  "], [" ", "  ", body[:17], body[17:], "\n", "\t"],
+                       [body[:2999], ". ", "  "]):
+            with self.subTest(chunks=len(chunks)):
+                self.backend.sequence = chunks
+                session = self.open_session(text_only=True, no_history=True)
+                self.assertEqual(self.reply(session, "transcript")["reply"], body)
+                self.assertFalse(session.heard)
+
+    def test_standard_marks_only_real_truncation(self):
+        body = "x" * 2999 + "."
+        for chunks in ([body + " more"], [body, " ", " more"], [" ", body+" ", "more"]):
+            with self.subTest(chunks=len(chunks)):
+                self.backend.sequence = chunks
+                session = self.open_session(text_only=True, no_history=True)
+                self.assertEqual(self.reply(session, "transcript")["reply"], body + "…")
+
     def test_content_after_space_still_clips_at_the_bound(self):
         self.store.update_settings("codec", {"response_policy": "brief"})
         body = "x" * 649 + "."
