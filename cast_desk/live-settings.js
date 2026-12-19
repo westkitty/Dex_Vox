@@ -30,7 +30,7 @@
   let character=null, session=null, textRun=null, textStarting=false, textClosing=null, voiceStarting=false, lastReceipt=null, loadedRecaps=[], profileSerial=0;
   const modelInfo=el("p","Choose an installed model to load it before you speak.");
   modelInfo.className="hint";modelInfo.setAttribute("role","status");modelRoot.append(modelInfo);
-  let defaultModel=null, catalogKnown=false, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=null, expiryTimer, catalogRevision=0;
+  let defaultModel=null, missingModel=null, catalogKnown=false, menuLoaded=false, listTask=null, preparing=null, wanted=null, prepared=null, expires=null, expiryTimer, catalogRevision=0;
   const MODEL_IDLE_MESSAGE="The model may be idle. Load it again, or start a conversation.";
   const stillWarm=()=>expires!==null&&Date.now()<expires.wall&&performance.now()<expires.monotonic;
   function refreshWarmStatus(){
@@ -38,7 +38,9 @@
   }
   window.addEventListener("focus",refreshWarmStatus);
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshWarmStatus();});
-  const currentModel=()=>models.value||defaultModel;
+  const missingPick=()=>Boolean(missingModel&&models.value===missingModel);
+  const missingNotice=()=>missingModel+" is no longer installed. Choose another model before starting.";
+  const currentModel=()=>missingPick()?null:models.value||defaultModel;
   function currentPick(){
     const model=currentModel(),preset=presets.value;
     return {model,preset,key:JSON.stringify([model,preset])};
@@ -52,7 +54,7 @@
     if(active && Object.hasOwn(modeLabels,active.session_mode))mode.value=active.session_mode;
     modeEffective.hidden=!active;
     modeEffective.textContent=active?"Current purpose: "+(modeLabels[active.session_mode]||"Conversation")+".":"";
-    loadAgain.hidden=models.disabled||!menuLoaded;
+    loadAgain.hidden=models.disabled||!menuLoaded||missingPick();
     effectiveModel.hidden=!active;
     const preset=presetLabels[active?.inference_preset],options=active?.inference_options;
     effectiveModel.textContent=!active?"":(active.model?"Active model: "+active.model+". ":"")
@@ -77,13 +79,19 @@
     listTask=(async()=>{
       try{
         const names=await api("live/models",{},AbortSignal.timeout(8000));
+        const selected=models.value;
         defaultModel=names.default;
-        window.voxSelect.sync(models,[
+        const choices=[
           ["",defaultModel?"Default · "+defaultModel:"No verified default model"],
           ...names.installed.filter(name=>name!==defaultModel&&name!==defaultModel+":latest").map(name=>[name,name])
-        ]);
+        ];
+        missingModel=selected&&!names.installed.includes(selected)&&selected!==defaultModel?selected:null;
+        if(selected&&!choices.some(([id])=>id===selected))
+          choices.push([selected,missingModel?selected+" · not installed":selected]);
+        window.voxSelect.sync(models,choices);
         menuLoaded=names.installed.length>0;
-        if(explicit||!preparing&&(!prepared||prepared!==currentPick().key))modelInfo.textContent=menuLoaded
+        if(missingPick())modelInfo.textContent=missingNotice();
+        else if(explicit||!preparing&&(!prepared||prepared!==currentPick().key))modelInfo.textContent=menuLoaded
           ?"Choose a model to load it before you speak.":"No local model is configured.";
         syncModelControls();
         catalogKnown=true;
@@ -98,6 +106,7 @@
     if(listTask&&!(await listTask))return;
     if(!catalogKnown&&!(await listModels()))return;
     if(session||textRun||models.disabled&&!duringStartup)return;
+    if(missingPick()){modelInfo.textContent=missingNotice();return;}
     const choice=currentPick();if(!choice.model)return;
     if(!force&&!preparing&&prepared===choice.key&&stillWarm())return;
     wanted=choice;
@@ -141,7 +150,8 @@
     })();
     try{await preparing;}finally{preparing=null;}
   }
-  models.onchange=presets.onchange=()=>prepare();
+  models.onchange=()=>{syncModelControls();void prepare();};
+  presets.onchange=()=>prepare();
   modelPane.addEventListener("toggle",()=>{if(modelPane.open&&!menuLoaded)listModels();});
   // Prepare only after an explicit conversation start or model choice. Loading
   // the page, checking services, and opening settings must stay passive.
@@ -153,6 +163,7 @@
       if(!isCurrent())return;
       if(!listed)throw Error("Couldn’t check the conversation model. Try starting again.");
     }
+    if(missingPick())throw Error(missingNotice());
     const choice=currentPick();
     if(!choice.model)return; // Let the host report its unconfigured/fixture state.
     if(preparing||prepared!==choice.key||!stillWarm()){

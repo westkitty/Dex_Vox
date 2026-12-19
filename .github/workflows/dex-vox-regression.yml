@@ -170,6 +170,8 @@ jobs:
             sleep .2
           done
           node tests/inference_preset_browser.cjs
+          DEX_TEST_URL=http://127.0.0.1:44322 node tests/model_catalog_no_substitute_browser.cjs
+          node tests/model_catalog_refresh_fixture.cjs
       - name: Verify local Director and situational conversation purpose
         run: |
           export NODE_PATH="$RUNNER_TEMP/dex-vox-browser/node_modules"
