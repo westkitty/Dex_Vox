@@ -118,7 +118,7 @@
           const result=await api("live/prepare-model",{model,...(preset==="standard"?{}:{inference_preset:preset})});
           if(observedCatalog!==catalogRevision)continue;
           if(result.loaded!==model&&result.loaded!==model+":latest")throw Error("The selected model was not confirmed.");
-          if(preset!=="standard"&&result.inference_preset!==preset)throw Error("The reply length was not confirmed.");
+          if(result.inference_preset!==preset)throw Error("The reply length was not confirmed.");
           if(!Number.isInteger(result.idle_seconds)||result.idle_seconds<1||result.idle_seconds>90)
             throw Error("The paired host did not confirm how long the model stays ready.");
           const wall=Date.now(), mono=performance.now();

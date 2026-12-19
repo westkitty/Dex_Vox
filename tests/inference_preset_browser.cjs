@@ -15,7 +15,7 @@ const {setTimeout:after}=require("node:timers/promises");
     let holdExtended, releaseExtended;
     const extendedReceived=new Promise(resolve=>{holdExtended=resolve;});
     const allowExtended=new Promise(resolve=>{releaseExtended=resolve;});
-    let holdOnce=true, shortLease=false;
+    let holdOnce=true, shortLease=false, changedStandardReceipt="";
     await page.route("**/api/live/prepare-model",async route=>{
       const body=route.request().postDataJSON();
       preparation.push([body.model,body.inference_preset||"standard"]);
@@ -25,6 +25,17 @@ const {setTimeout:after}=require("node:timers/promises");
         holdExtended(result.status());
         await allowExtended;
         return route.fulfill({response:result});
+      }
+      if(changedStandardReceipt && !body.inference_preset){
+        const change=changedStandardReceipt;
+        changedStandardReceipt="";
+        const response=await route.fetch({timeout:5000});
+        assert.equal(response.status(),200);
+        const payload=await response.json();
+        assert.equal(payload.inference_preset,"standard");
+        if(change==="missing")delete payload.inference_preset;
+        else payload.inference_preset=change;
+        return route.fulfill({response,json:payload});
       }
       if(shortLease){
         shortLease=false;
@@ -110,6 +121,15 @@ const {setTimeout:after}=require("node:timers/promises");
     await page.getByRole("button",{name:"Load selected model",exact:true}).click();
     await page.getByText("test · Ready to talk",{exact:true}).waitFor();
     assert.equal(preparation.length,preparationsBeforeReload+2,"explicit retry obtains a new verified ready window");
+    for(const faulty of ["quick","missing"]){
+      changedStandardReceipt=faulty;
+      await page.getByRole("button",{name:"Load selected model",exact:true}).click();
+      await page.getByText("Couldn’t load test. The reply length was not confirmed.",{exact:true}).waitFor();
+      assert.equal(await page.getByText("test · Ready to talk",{exact:true}).count(),0);
+      await page.getByRole("button",{name:"Load selected model",exact:true}).click();
+      await page.getByText("test · Ready to talk",{exact:true}).waitFor();
+    }
+
 
     assert.equal(await page.evaluate(()=>window.micRequests),0);
     assert.deepEqual(errors,[]);
