@@ -212,17 +212,42 @@
   const prompt=field(details,"Character instructions","textarea","profilePrompt");
   const terms=field(details,"Pronunciations: one per line, written = spoken","textarea","profilePronunciations");
   const defaultPrivate=field(details,"Default to no history","input","profileNoHistory");defaultPrivate.type="checkbox";
-  button(details,"Save character settings",wrap(async()=>{
-    const speaker=needCharacter();
-    const pronunciation=terms.value.split("\n").filter(l=>l.trim()).map(line=>{
-      const i=line.indexOf("=");if(i<1)throw Error("Use written = spoken for each pronunciation.");
-      return {text:line.slice(0,i).trim(),spoken:line.slice(i+1).trim()};
-    });
-    const saved=await api("profile/update",{speaker,settings:{prompt:prompt.value,pronunciation,no_history:defaultPrivate.checked}});
-    noteSavedRehearsalRules(speaker,saved?.pronunciation,true);
-    await loadProfile({refreshSettings:true});await loadCharacterRevisions();
-    msg.textContent="Character settings saved. New conversations use these changes.";
-  }));
+  const profileWrites=new Set();
+  function paintProfileEditor(){
+    const ready=styleView?.profileLoaded===true;
+    prompt.disabled=terms.disabled=defaultPrivate.disabled=!ready;
+    saveProfile.disabled=!ready||profileWrites.has(character);
+  }
+  const saveProfile=button(details,"Save character settings",async()=>{
+    const view=styleView,speaker=character;
+    if(!speaker||view?.speaker!==speaker||!view.profileLoaded||profileWrites.has(speaker))return;
+    const draft={prompt:prompt.value,terms:terms.value,privateDefault:defaultPrivate.checked,activePrivacy:noHistory.checked};
+    const isCurrent=()=>styleView===view&&character===speaker;
+    profileWrites.add(speaker);paintProfileEditor();
+    try{
+      const pronunciation=draft.terms.split("\n").filter(l=>l.trim()).map(line=>{
+        const i=line.indexOf("=");if(i<1)throw Error("Use written = spoken for each pronunciation.");
+        return {text:line.slice(0,i).trim(),spoken:line.slice(i+1).trim()};
+      });
+      const saved=await api("profile/update",{speaker,settings:{prompt:draft.prompt,pronunciation,no_history:draft.privateDefault}});
+      if(!isCurrent())return;
+      if(typeof saved?.prompt!=="string"||!Array.isArray(saved.pronunciation)||typeof saved.no_history!=="boolean")
+        throw Error("Dex Vox did not confirm the saved character settings.");
+      noteSavedRehearsalRules(speaker,saved.pronunciation,true);
+      // Normalize only fields that have not been edited during this save.
+      // Its receipt must never reload another character or a newer draft.
+      if(prompt.value===draft.prompt)prompt.value=saved.prompt;
+      if(terms.value===draft.terms)terms.value=saved.pronunciation.map(x=>x.text+" = "+x.spoken).join("\n");
+      if(defaultPrivate.checked===draft.privateDefault)defaultPrivate.checked=saved.no_history;
+      if(!session&&!textRun&&!voiceStarting&&!textStarting&&!textClosing&&noHistory.checked===draft.activePrivacy){
+        noHistory.checked=saved.no_history;
+        paintActivation();loadBookmarks();
+      }
+      await loadCharacterRevisions();
+      if(isCurrent())msg.textContent="Character settings saved. New conversations use these changes.";
+    }catch(error){if(isCurrent())msg.textContent=error.message;}
+    finally{profileWrites.delete(speaker);paintProfileEditor();}
+  });
   const cadence=field(details,"Reply style for the next conversation","select","responsePolicy");
   cadence.parentElement.className="full";
   const styles={standard:"Standard",brief:"Brief and direct",deliberate:"Measured and deliberate"};
@@ -278,6 +303,7 @@
     paintStyle();
   }
   paintStyle();
+  paintProfileEditor();
   const characterHistory=el("details");characterHistory.id="characterRevisionHistory";
   characterHistory.append(el("summary","Earlier instructions and pronunciations"));
   const historySelect=field(characterHistory,"Earlier version to compare","select","characterRevision");
@@ -875,6 +901,7 @@
       prompt.value=s.prompt||"";
       terms.value=s.pronunciation.map(x=>x.text+" = "+x.spoken).join("\n");
       noHistory.checked=s.no_history;defaultPrivate.checked=s.no_history;
+      paintProfileEditor();
     }
     loadedRecaps=result.recaps;
     recap.replaceChildren();
@@ -1035,6 +1062,8 @@
     recapSearch.value="";renderEditor("");paintRecap();paintActivation();
     startStyleView(character);
     const selectedStyleView=styleView;
+    prompt.value=terms.value="";defaultPrivate.checked=false;
+    paintProfileEditor();
     loadProfile({active:"",edit:"",refreshSettings:true}).catch(error=>{
       if(styleView===selectedStyleView){
         selectedStyleView.initialError=error.message;
